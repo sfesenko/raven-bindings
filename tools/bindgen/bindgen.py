@@ -21,9 +21,7 @@ import cparse  # noqa: E402
 # Every language the repository publishes bindings for. A generator that is
 # missing or that cannot be imported is an error: silently skipping it would
 # leave bindings/ stale while --check reports success.
-LANGUAGES = ("python", "cpp", "rust", "csharp", "fsharp", "zig", "go", "luajit", "luajit_classes",
-             "java", "odin", "odin_wrapper", "bun", "c3", "napi", "d", "nim", "swift", "haskell",
-             "lua", "ocaml")
+LANGUAGES = ("fsharp", "ocaml", "luajit", "luajit_classes")
 
 
 def load(language, only):
@@ -45,7 +43,10 @@ def main():
     if unknown:
         raise SystemExit("bindgen: unknown language %s (known: %s)"
                          % (", ".join(unknown), ", ".join(LANGUAGES)))
-    api = cparse.parse(os.path.join(root, "include"))
+    include_dir = os.path.join(root, "Raven", "include")
+    if not os.path.isdir(include_dir):
+        raise SystemExit("bindgen: Raven/include not found; run git submodule update --init")
+    api = cparse.parse(include_dir)
 
     files = {}
     for language in LANGUAGES:

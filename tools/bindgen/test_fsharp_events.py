@@ -27,7 +27,7 @@ TYPED_ELSEWHERE = {
 class EventInventoryTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.api = cparse.parse(os.path.join(ROOT, "include"))
+        cls.api = cparse.parse(os.path.join(ROOT, "Raven", "include"))
         cls.setters = set(gen_fsharp.event_setters(cls.api))
         cls.events = {entry["setter"] for entry in gen_fsharp.FS_EVENTS}
 
