@@ -177,7 +177,7 @@ RAVEN_LIBRARY=/path/to/libraven.so dune runtest
 PKG_CONFIG_PATH=/path/to/raven/lib/pkgconfig RAVEN_STATIC_TESTS=1 dune runtest
 ```
 
-The sample in `RavenSamples/ocaml/widget_factory` runs the same widget factory
+The sample in `samples/ocaml/widget_factory` runs the same widget factory
 against both implementations:
 
 ```sh

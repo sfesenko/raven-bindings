@@ -34,11 +34,15 @@ Generated files are checked in: `bindings/fsharp/src/Generated/*.fs`,
 `bindings/luajit/raven/generated_classes.lua`, and the generated OCaml
 modules. Never hand-edit them; edit the generator and regenerate.
 
+The LuaJIT object API omits methods that would need pointer or array
+marshalling. Those C functions remain available through
+`require("raven.raw")`.
+
 ## Prerequisites
 
-Git, CMake, .NET 10, OCaml 5.1+, dune 3.20+, ctypes 0.23+, LuaJIT and
-Python 3. The OCaml commands assume an active opam switch
-(`eval "$(opam env)"`).
+Git, CMake, .NET 10, OCaml 5.1+, dune 3.20+, ctypes 0.23+, LuaJIT, Fennel
+(for the calculator sample's test) and Python 3. The OCaml commands assume an
+active opam switch (`eval "$(opam env)"`).
 
 ## First checkout
 

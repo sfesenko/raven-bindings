@@ -148,10 +148,10 @@ factory builds the same `Factory` library both ways.
 
 ## Sample and notes
 
-The OCaml widget-factory port is in `RavenSamples/ocaml/widget_factory`:
+The OCaml widget-factory port is in `samples/ocaml/widget_factory`:
 
 ```sh
-cd RavenSamples/ocaml/widget_factory
+cd samples/ocaml/widget_factory
 ./build.sh --test           # the binding's regression tests, then the sample
 ./build.sh
 ./build.sh --static --test  # clean static build, direct stubs, sample

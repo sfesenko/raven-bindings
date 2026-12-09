@@ -42,7 +42,7 @@ Manual static build:
 
 ```sh
 cd samples/nim/widget_factory
-RAVEN_LIB_DIR=../../Raven/build \
+RAVEN_LIB_DIR=../../../Raven/build \
   nim c --passL:-lX11 -r widget_factory.nim
 ```
 

@@ -32,8 +32,8 @@ python3 tools/bindgen/bindgen.py fsharp
 python3 tools/bindgen/bindgen.py --check fsharp
 ```
 
-The second command fails when the checked-in output is stale; the CI
-`fsharp (linux)` job runs it on every push.
+The second command fails when the checked-in output is stale; the `bindgen`
+CI job runs it on every push.
 
 ## Requirements
 
@@ -73,10 +73,11 @@ the final native link.
   <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
   <RavenStatic>true</RavenStatic>
   <RavenDir>/path/to/Raven</RavenDir>
+  <BindingsDir>/path/to/raven-bindings</BindingsDir>
   <RavenStaticLibrary>$(RavenDir)/build-static/libraven.a</RavenStaticLibrary>
 </PropertyGroup>
 
-<Import Project="$(RavenDir)/bindings/fsharp/Raven.FSharp.Static.targets" />
+<Import Project="$(BindingsDir)/bindings/fsharp/Raven.FSharp.Static.targets" />
 ```
 
 Build the archive in a separate directory so the shared build stays available:
@@ -233,8 +234,8 @@ one case, and two different names that sanitize to the same case are an error.
 layout is missing.
 
 `samples/fsharp/widget_factory` uses this workflow end to end; its
-`run.sh` checks the generated file before building, and `XmlGen/check.sh` is
-part of the CI job.
+`run.sh` checks the generated file before building. Run `XmlGen/check.sh`
+locally as part of the generator suite.
 
 ## Elmish
 
@@ -278,7 +279,7 @@ App.run initDesc (fun () -> Host.run program) |> exit
   long as it is given a dispatch. `Sub.timer` returns `Result`, so an
   unavailable timer can be omitted instead of failing subscription setup.
 
-`RavenSamples/fsharp/counter_elmish` is the complete sample. `Elmish 5.0.2`
+`samples/fsharp/counter_elmish` is the complete sample. `Elmish 5.0.2`
 is the pinned dependency, and the Elmish package and sample also publish with
 Native AOT (validated on linux-x64).
 
@@ -340,12 +341,11 @@ windows and widgets, and the `App`/`Pipeline` helpers. The Elmish suite drives
 subscription disposal. `XmlGen/check.sh` compares the generator fixture byte
 for byte, checks action/field collisions and XML drift.
 
-The samples in `RavenSamples/fsharp` are the end-to-end tests:
+The samples in `samples/fsharp` are the end-to-end tests:
 `widget_factory/run.sh --test` (JIT and `--static --test` AOT) and
-`counter_elmish/run.sh --test` (Elmish, JIT and `--static --test` AOT). They
-live outside this repository, so the CI job runs the binding, Elmish and
-generator suites only; run the samples locally until the workspace-root
-repository has a remote.
+`counter_elmish/run.sh --test` (Elmish, JIT and `--static --test` AOT). The
+`bindgen` CI job only runs the generator check and the callback unit test; run
+the samples locally with `scripts/test-all.sh --full`.
 
 ## Package
 

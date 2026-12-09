@@ -11,7 +11,7 @@
         <RavenStatic>true</RavenStatic>
         <RavenStaticLibrary>/path/to/libraven.a</RavenStaticLibrary>
       </PropertyGroup>
-      <Import Project="/path/to/Raven/bindings/fsharp/Raven.FSharp.Static.targets" />
+      <Import Project="/path/to/raven-bindings/bindings/fsharp/Raven.FSharp.Static.targets" />
 
     The archive must be built for the same platform and C runtime as the AOT
     application. JIT (`dotnet build` / `dotnet run`) cannot link it.

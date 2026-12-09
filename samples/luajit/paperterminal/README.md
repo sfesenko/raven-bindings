@@ -10,7 +10,7 @@ and a bottom taskbar.
 ## Run
 
 ```bash
-cd RavenSamples/luajit/paperterminal
+cd samples/luajit/paperterminal
 ./run.sh           # open the window
 ./run.sh --test    # headless checks
 ```

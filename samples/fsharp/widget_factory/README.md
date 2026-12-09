@@ -67,9 +67,8 @@ Static linking was validated on Linux x64. The targets file also contains the
 macOS frameworks and Windows system libraries; those platforms need their own
 AOT validation. Static archives are not part of the NuGet package.
 
-The `fsharp (linux)` CI job in Raven runs the binding, Elmish and generator
-tests only: the samples live in the workspace-root repository, which has no
-remote yet, so `run.sh` — JIT and AOT alike — is local until it does.
+The `bindgen` CI job runs only the generator check and callback unit test;
+the samples are local integration tests. Run `scripts/test-all.sh --full`.
 
 The same scenarios and checksums as the other widget-factory samples are
 preserved in both shared and static builds: `text_len=2188890`,

@@ -1,14 +1,14 @@
 # Raven widget-factory benchmark
 
 Reproducible comparison of the five `widget_factory` implementations, including
-a direct C API baseline (`RavenSamples/c/widget_factory`) with no binding
+a direct C API baseline (`samples/c/widget_factory`) with no binding
 layer. The C row is the control: extra time in a language row is binding/runtime
 cost plus that sample's own application code.
 
 ## Run
 
 ```sh
-cd RavenSamples/bench
+cd samples/bench
 ./run_all.sh --build --iterations 9
 python3 aggregate.py
 ```
@@ -124,7 +124,7 @@ OCaml sample has a micro-benchmark that runs the same `label set + get` loop
 through `Raven.Controls` and through `Raven.Raw.Controls`:
 
 ```sh
-cd RavenSamples/ocaml/widget_factory
+cd samples/ocaml/widget_factory
 RAVEN_LIBRARY=/path/to/libraven.so \
   dune exec --root . ./compare.exe
 # compare: {"impl":"ocaml","operation":"label set+get","iterations":100000,

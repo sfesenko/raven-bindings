@@ -16,7 +16,7 @@ The two executables add either the default dynamic implementation or
 ## Run
 
 ```sh
-cd RavenSamples/ocaml/widget_factory
+cd samples/ocaml/widget_factory
 ./build.sh --test     # the binding's regression tests, then dynamic headless test
 ./build.sh            # dynamic, open the window
 ./build.sh --static --test
@@ -39,7 +39,7 @@ section.
 RAVEN_LIBRARY=/path/to/libraven.so dune exec --root . ./compare.exe
 ```
 
-`build.sh` builds the OCaml binding in the sibling `Raven` checkout, installs it
+`build.sh` builds the OCaml binding from `bindings/ocaml`, installs it
 into a sample-local Dune prefix, then builds this demo. Set `RAVEN_DIR` to use a
 different Raven checkout. The static build installs the current Raven build into
 its prefix and cleans the binding first, because Dune caches the flags it got

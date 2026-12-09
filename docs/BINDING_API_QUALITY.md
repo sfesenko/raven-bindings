@@ -2,13 +2,13 @@
 
 A qualitative comparison of the bindings used by the widget-factory benchmark:
 
-- **Nim** — `Raven/bindings/nim`, used by `RavenSamples/nim`
-- **LuaJIT** — `Raven/bindings/luajit`, used by `RavenSamples/luajit`
-- **OCaml** — `Raven/bindings/ocaml`, used by `RavenSamples/ocaml`
-- **F#** — `Raven/bindings/fsharp`, used by `RavenSamples/fsharp` (direct
+- **Nim** — `Raven/bindings/nim`, used by `samples/nim`
+- **LuaJIT** — `bindings/luajit`, used by `samples/luajit`
+- **OCaml** — `bindings/ocaml`, used by `samples/ocaml`
+- **F#** — `bindings/fsharp`, used by `samples/fsharp` (direct
   P/Invoke, no C# project reference)
 
-The C sample (`RavenSamples/c`) is included as the direct-API reference, not as
+The C sample (`samples/c`) is included as the direct-API reference, not as
 a binding. The standard-Lua C module (`Raven/bindings/lua`) is discussed
 separately because the benchmark does **not** use it.
 
@@ -142,7 +142,7 @@ is ownership-aware text.
 
 ### What the API is
 
-[raven.lua](../Raven/bindings/luajit/raven.lua) is essentially a 3,159-line
+[raven.lua](../bindings/luajit/raven.lua) is essentially a 3,159-line
 `ffi.cdef` plus `ffi.load`. It exposes:
 
 - every C function under its C name;
@@ -263,8 +263,8 @@ and the same idiomatic code; choosing static is a link-time choice.
   `Window.get_content`, `Widget.add_child`, `Resources.font_create`,
   `Resources.texture_create`, `Resources.font_set_variant` and
   `Resources.font_measure_text` now use `option`/`result` (see
-  [widget_generated.mli:34](../Raven/bindings/ocaml/src/api/widget_generated.mli),
-  [resources_generated.mli:9](../Raven/bindings/ocaml/src/api/resources_generated.mli)).
+  [widget_generated.mli:34](../bindings/ocaml/src/api/widget_generated.mli),
+  [resources_generated.mli:9](../bindings/ocaml/src/api/resources_generated.mli)).
   Raw-only functions still use `R_INVALID_ID` directly, and a handle can go
   stale after the C object is destroyed; `is_valid` remains a runtime check.
 - **Handle validity is not a compile-time guarantee.** The idiomatic conversions
@@ -288,7 +288,7 @@ architecture.
 
 ### What the API is
 
-`Raven/bindings/fsharp` is a real F# project, not an F# app over the C#
+`bindings/fsharp` is a real F# project, not an F# app over the C#
 binding:
 
 - `src/Generated/Raw.fs` — 1,646 direct `[<DllImport>]` declarations, generated
@@ -569,7 +569,7 @@ or “LuaJIT is well designed.”
    common cases.
 
 6. **F# now has a real binding.**
-   `Raven/bindings/fsharp` has direct P/Invoke over the C headers, typed
+   `bindings/fsharp` has direct P/Invoke over the C headers, typed
    handles/enums, `Result`/`voption`/`option`, `IDisposable` action
    subscriptions and about 1,427 generated functions; the sample no longer
    vendors a C# file. The binding now ships a test executable and a NuGet
