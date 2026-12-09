@@ -30,6 +30,7 @@ python3 -m unittest discover -s "$ROOT/tools/bindgen" -p 'test_*.py'
 "$ROOT/samples/fsharp/counter_elmish/run.sh" --test
 "$ROOT/samples/ocaml/widget_factory/build.sh" --test
 "$ROOT/samples/luajit/widget_factory/run.sh" --test
+"$ROOT/samples/luajit/calc/run.sh" --test
 
 if [[ $FULL == 1 ]]; then
   cmake -S "$RAVEN" -B "$RAVEN/build" -DRAVEN_BUILD_SHARED=OFF
