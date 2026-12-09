@@ -25,8 +25,8 @@ python3 tools/bindgen/bindgen.py fsharp
 python3 tools/bindgen/bindgen.py --check fsharp
 ```
 
-The second command fails when the checked-in output is stale; the `bindgen`
-CI job runs it on every push.
+The second command fails when the checked-in output is stale; CI runs it on
+every push.
 
 ## Requirements
 
@@ -293,9 +293,8 @@ checks the generator fixture, collisions and XML drift.
 
 The samples in `samples/fsharp` are the end-to-end tests:
 `widget_factory/run.sh --test` (JIT and `--static --test` AOT) and
-`counter_elmish/run.sh --test` (Elmish, JIT and `--static --test` AOT). The
-`bindgen` CI job only runs the generator check and the callback unit test; run
-the samples locally with `scripts/test-all.sh --full`.
+`counter_elmish/run.sh --test` (Elmish, JIT and `--static --test` AOT). CI
+runs the full suite with `scripts/test-all.sh --full`.
 
 ## Package
 

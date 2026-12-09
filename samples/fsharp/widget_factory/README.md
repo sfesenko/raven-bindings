@@ -55,5 +55,4 @@ validated; macOS and Windows need their own AOT validation. Static archives
 are not part of the NuGet package.
 
 Both shared and static builds run the same scenarios and checksums. CI runs
-only the generator check and callback unit test; run the full suite with
-`scripts/test-all.sh --full`.
+the full suite with `scripts/test-all.sh --full`.

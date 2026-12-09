@@ -1,4 +1,4 @@
-# raven-bindings
+# Raven GUI bindings
 
 Bindings and samples for [Raven](https://github.com/oscar-soirey/Raven).
 
