@@ -13,10 +13,6 @@ PUMPS = ("Rdraw_frame", "Rwait_frame", "Rpoll_events", "Rdialog_run", "Rmessage_
          "Raction_fire", "Rwidget_destroy", "Rwidget_set_attribute", "Rshutdown")
 
 
-USED_ENUMS = ("RVisibility", "RHAlign", "RVAlign", "RTextAlign", "RButtonStyle",
-              "RCheckboxStyle", "ROrientation", "RBackdrop", "RWidgetType")
-
-
 def enum_aliases(enum):
     """The short names of an enumeration: R_BUTTON_PRIMARY -> primary."""
     parts = []
@@ -126,8 +122,6 @@ def generate(api):
     w("-- the enumerations, with their short names (the object API uses those)")
     w("local enums = {")
     for e in api.enums:
-        if e.name not in USED_ENUMS:
-            continue
         w("\t%s = {" % e.name)
         w("\t\tvalues = {")
         for name, value, doc in e.items:

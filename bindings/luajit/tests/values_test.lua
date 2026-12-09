@@ -18,6 +18,7 @@ return function(h)
 		h.eq(values.bool(nil), false, "bool nil")
 		h.eq(values.text(nil), "", "text nil")
 		h.raises(function() values.enum(raw, "RButtonStyle", "nope") end, "primary")
-		h.raises(function() values.enum(raw, "RKey", "space") end, "unknown enumeration")
+		h.eq(values.enum(raw, "RKey", "space"), raw.R_KEY_SPACE, "RKey enum resolves")
+		h.eq(values.enum_name(raw, "RKey", raw.R_KEY_SPACE), "space", "RKey enum name")
 	end)
 end

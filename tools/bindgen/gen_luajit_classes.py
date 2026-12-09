@@ -79,6 +79,16 @@ def arg_kind(param, api):
     return "any"
 
 
+def method_args(params, api):
+    """Argument kinds for a method, or None when they cannot be marshalled.
+
+    Raw pointers, struct pointers and arrays have no Lua conversion here; the
+    object API omits those methods and leaves them to raven.raw.
+    """
+    kinds = [arg_kind(p, api) for p in params]
+    return None if "any" in kinds else kinds
+
+
 def prop_kind(param, api):
     kind, detail = classify(param.ctype, api)
     if kind == "cstr":
@@ -170,7 +180,9 @@ def extract(funcs, base, api):
                 entry["set"] = f.name
                 entry.setdefault("kind", prop_kind(params[0], api))
             else:
-                methods[rest] = {"fn": f.name, "args": [arg_kind(p, api) for p in params]}
+                args = method_args(params, api)
+                if args is not None:
+                    methods[rest] = {"fn": f.name, "args": args}
         elif rest.startswith("get_"):
             name = rest[4:]
             if params and all(is_out(p.ctype, api) for p in params):
@@ -184,15 +196,19 @@ def extract(funcs, base, api):
                 entry["get"] = f.name
                 entry.setdefault("kind", ret_kind(f.ret, api))
             else:
-                methods[rest] = {"fn": f.name, "args": [arg_kind(p, api) for p in params],
-                                 "returns": ret_kind(f.ret, api)}
+                args = method_args(params, api)
+                if args is not None:
+                    methods[rest] = {"fn": f.name, "args": args,
+                                     "returns": ret_kind(f.ret, api)}
         elif rest.startswith("is_") and len(params) == 0:
             name = rest[3:]
             entry = props.setdefault(name, {})
             entry["get"] = f.name
             entry["kind"] = "bool"
         else:
-            methods[rest] = {"fn": f.name, "args": [arg_kind(p, api) for p in params]}
+            args = method_args(params, api)
+            if args is not None:
+                methods[rest] = {"fn": f.name, "args": args}
     return props, methods, events
 
 
@@ -241,6 +257,8 @@ def generate(api):
     w("-- Class specs for the widgets not hand-written in raven/classes.lua. The")
     w("-- runtime builds these lazily, on first use, and unknown widgets fall back")
     w("-- to the base Widget class.")
+    w("-- Methods that would need pointer or array marshalling are omitted; use")
+    w("-- raven.raw for those C functions.")
     w("return {")
     for base, value in sorted(widgets):
         if base in HANDWRITTEN:
