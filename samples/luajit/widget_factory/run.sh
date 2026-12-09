@@ -21,7 +21,7 @@ if [[ ! -e "$RAVEN_LIBRARY" ]]; then
 fi
 
 export RAVEN_LIBRARY
-export LUA_PATH="$RAVEN_DIR/bindings/luajit/?.lua;$RAVEN_DIR/bindings/luajit/?/init.lua;${LUA_PATH:-;;}"
+export LUA_PATH="$HERE/../../../bindings/luajit/?.lua;$HERE/../../../bindings/luajit/?/init.lua;${LUA_PATH:-;;}"
 
 cd -- "$HERE"
 exec luajit widget_factory.lua "$@"

@@ -96,7 +96,7 @@ handler in `Raven.Helpers.protect` so an exception does not unwind into C.
 cmake -S Raven -B Raven/build-shared -DRAVEN_BUILD_SHARED=ON
 cmake --build Raven/build-shared --parallel
 
-cd Raven/bindings/ocaml
+cd bindings/ocaml
 dune build -p raven-gui @install
 dune install -p raven-gui --prefix "$HOME/.local/ocaml-raven"
 export OCAMLPATH="$HOME/.local/ocaml-raven/lib:${OCAMLPATH:-}"
@@ -116,7 +116,7 @@ cmake -S Raven -B Raven/build -DRAVEN_BUILD_SHARED=OFF
 cmake --build Raven/build --parallel
 cmake --install Raven/build --prefix /path/to/raven-static
 
-cd Raven/bindings/ocaml
+cd bindings/ocaml
 dune clean
 export PKG_CONFIG_PATH="/path/to/raven-static/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 dune build @install
@@ -161,7 +161,7 @@ The regression tests of the binding run on their own too; they need the shared
 library:
 
 ```sh
-cd Raven/bindings/ocaml
+cd bindings/ocaml
 RAVEN_LIBRARY=/path/to/libraven.so dune runtest
 ```
 
@@ -171,7 +171,7 @@ survive a full major GC, and that a callback from a Raven worker thread runs.
 The same tests run against the static implementation:
 
 ```sh
-cd Raven/bindings/ocaml
+cd bindings/ocaml
 PKG_CONFIG_PATH=/path/to/raven-static/lib/pkgconfig RAVEN_STATIC_TESTS=1 dune runtest
 ```
 

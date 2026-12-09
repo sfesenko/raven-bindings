@@ -18,13 +18,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../../Raven/bindings/fsharp-elmish/Raven.FSharp.Elmish.fsproj" />
-    <ProjectReference Include="../../../Raven/bindings/fsharp/Raven.FSharp.fsproj" />
+    <ProjectReference Include="../../../bindings/fsharp-elmish/Raven.FSharp.Elmish.fsproj" />
+    <ProjectReference Include="../../../bindings/fsharp/Raven.FSharp.fsproj" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="ui.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <Import Project="../../../Raven/bindings/fsharp/Raven.FSharp.Static.targets" />
+  <Import Project="../../../bindings/fsharp/Raven.FSharp.Static.targets" />
 </Project>

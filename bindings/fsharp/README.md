@@ -218,10 +218,10 @@ the handle, and re-finds it when the widget became stale after a live reload
 or subtree rebuild.
 
 ```sh
-dotnet run --project Raven/bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
+dotnet run --project bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
   --input ui.xml --output Ui.fs --namespace MyApp
 # verify that a checked-in Ui.fs matches the XML:
-dotnet run --project Raven/bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
+dotnet run --project bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
   --input ui.xml --output Ui.fs --namespace MyApp --check
 ```
 
@@ -232,7 +232,7 @@ one case, and two different names that sanitize to the same case are an error.
 `Ui.mount window` returns `Result<Ui, string list>` naming every widget the
 layout is missing.
 
-`RavenSamples/fsharp/widget_factory` uses this workflow end to end; its
+`samples/fsharp/widget_factory` uses this workflow end to end; its
 `run.sh` checks the generated file before building, and `XmlGen/check.sh` is
 part of the CI job.
 

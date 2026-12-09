@@ -19,7 +19,7 @@ set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 RAVEN_DIR=${RAVEN_DIR:-"$HERE/../../../Raven"}
 RAVEN_DIR=$(cd -- "$RAVEN_DIR" && pwd)
-BINDING_DIR="$RAVEN_DIR/bindings/ocaml"
+BINDING_DIR="$HERE/../../../bindings/ocaml"
 TEST=()
 STATIC=0
 

@@ -45,7 +45,7 @@ fi
 # Generated Ui.fs must match ui.xml before anything is built.
 echo "xmlgen: checking Ui.fs against ui.xml"
 dotnet run \
-  --project "$RAVEN_DIR/bindings/fsharp/tools/XmlGen/XmlGen.fsproj" \
+  --project "$HERE/../../../bindings/fsharp/tools/XmlGen/XmlGen.fsproj" \
   -c Release \
   -- \
   --input "$HERE/ui.xml" \

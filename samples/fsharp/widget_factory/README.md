@@ -1,7 +1,7 @@
 # F# widget factory
 
 A GTK-style widget factory written entirely against the F# binding in
-[`Raven/bindings/fsharp`](../../../Raven/bindings/fsharp). There is no C#
+[`bindings/fsharp`](../../../bindings/fsharp). There is no C#
 project and no vendored P/Invoke file: the sample references the F# project
 directly.
 
@@ -38,26 +38,26 @@ controls.
 before building:
 
 ```sh
-dotnet run --project ../../../Raven/bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
+dotnet run --project ../../../bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
   --input ui.xml --output Ui.fs --namespace WidgetFactory --check
 ```
 
 The binding’s own headless tests are in
-[`Raven/bindings/fsharp/tests`](../../../Raven/bindings/fsharp/tests):
+[`bindings/fsharp/tests`](../../../bindings/fsharp/tests):
 
 ```sh
-../../../Raven/bindings/fsharp/tests/run.sh
+../../../bindings/fsharp/tests/run.sh
 ```
 
 The Elmish/MVU variant of the same generated-UI flow is
 [`../counter_elmish`](../counter_elmish): `Host.start/step/stop/run`,
 `Bindings.apply` and `Sub` subscriptions. See the
-[F# binding README](../../../Raven/bindings/fsharp/README.md#elmish).
+[F# binding README](../../../bindings/fsharp/README.md#elmish).
 
 F# AOT can also link Raven statically. Native AOT resolves the same P/Invoke
 declarations against `libraven.a` through `DirectPInvoke`; JIT cannot link a
 static archive. `run.sh --static` uses
-[`Raven.FSharp.Static.targets`](../../../Raven/bindings/fsharp/Raven.FSharp.Static.targets),
+[`Raven.FSharp.Static.targets`](../../../bindings/fsharp/Raven.FSharp.Static.targets),
 takes the archive from `RAVEN_STATIC_LIB` or `Raven/build-static` /
 `Raven/build`, publishes into `bin/Static/<rid>`, checks that no shared Raven
 library is present, and runs the native binary with `RAVEN_LIBRARY` and

@@ -8,6 +8,7 @@ set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$HERE/.." && pwd)
+BINDINGS_DIR="$HERE/../../bindings"
 ITERATIONS=5
 BUILD=0
 
@@ -20,10 +21,11 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-RAVEN_SHARED=/home/sfesenko/build/lua/imgui/Raven/build-shared/libraven.so
-RAVEN_STATIC=${RAVEN_STATIC:-/home/sfesenko/build/lua/imgui/Raven/build/libraven.a}
+RAVEN_DIR=${RAVEN_DIR:-"$HERE/../../Raven"}
+RAVEN_SHARED=${RAVEN_SHARED:-"$RAVEN_DIR/build-shared/libraven.so"}
+RAVEN_STATIC=${RAVEN_STATIC:-"$RAVEN_DIR/build/libraven.a"}
 if [[ ! -f "$RAVEN_STATIC" ]]; then
-  RAVEN_STATIC=/home/sfesenko/build/lua/imgui/Raven/build-static/libraven.a
+  RAVEN_STATIC="$RAVEN_DIR/build-static/libraven.a"
 fi
 
 sha256_file() {
@@ -130,7 +132,7 @@ run_one "nim-shared" bash -c "cd \"$ROOT/nim/widget_factory\" && exec env BENCH_
 run_one "nim-static" bash -c "cd \"$ROOT/nim/widget_factory\" && exec env BENCH_VARIANT=static \"$ROOT/nim/widget_factory/widget_factory_static\" --bench"
 
 # LuaJIT
-run_one "luajit" bash -c "cd \"$ROOT/luajit/widget_factory\" && exec env RAVEN_LIBRARY=\"$RAVEN_SHARED\" LUA_PATH=\"/home/sfesenko/build/lua/imgui/Raven/bindings/luajit/?.lua;/home/sfesenko/build/lua/imgui/Raven/bindings/luajit/?/init.lua\" BENCH_VARIANT=shared luajit \"$ROOT/luajit/widget_factory/widget_factory.lua\" --bench"
+run_one "luajit" bash -c "cd \"$ROOT/luajit/widget_factory\" && exec env RAVEN_LIBRARY=\"$RAVEN_SHARED\" LUA_PATH=\"$BINDINGS_DIR/luajit/?.lua;$BINDINGS_DIR/luajit/?/init.lua\" BENCH_VARIANT=shared luajit \"$ROOT/luajit/widget_factory/widget_factory.lua\" --bench"
 
 # OCaml dynamic
 run_one "ocaml-dynamic" bash -c "cd \"$ROOT/ocaml/widget_factory\" && exec env RAVEN_LIBRARY=\"$RAVEN_SHARED\" BENCH_VARIANT=dynamic \"$ROOT/ocaml/widget_factory/_build/dune-widget_factory/default/widget_factory.exe\" --bench"

@@ -8,7 +8,7 @@ scripted in Lua so the sample is fun to poke at.
 ## Run
 
 ```sh
-cd /home/sfesenko/build/lua/imgui/RavenSamples/luajit/dreamdeck
+cd samples/luajit/dreamdeck
 ./run.sh            # open the window
 ./run.sh --test     # headless checks
 ```

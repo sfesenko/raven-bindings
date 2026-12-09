@@ -14,7 +14,7 @@ slider. `Ui.fs` is generated from it; `run.sh` checks that the generated file
 is current before building:
 
 ```sh
-dotnet run --project ../../../Raven/bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
+dotnet run --project ../../../bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
   --input ui.xml --output Ui.fs --namespace CounterElmish --check
 ```
 
@@ -37,8 +37,8 @@ background command is applied on the UI thread, and a text binding does not
 steal focus.
 
 The binding’s own tests are in
-[`Raven/bindings/fsharp-elmish/tests`](../../../Raven/bindings/fsharp-elmish/tests):
+[`bindings/fsharp-elmish/tests`](../../../bindings/fsharp-elmish/tests):
 
 ```sh
-../../../Raven/bindings/fsharp-elmish/tests/run.sh
+../../../bindings/fsharp-elmish/tests/run.sh
 ```

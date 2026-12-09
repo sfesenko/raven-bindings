@@ -27,7 +27,7 @@ too.
 The easy way — shared build by default:
 
 ```sh
-cd /home/sfesenko/build/lua/imgui/RavenSamples/nim/widget_factory
+cd samples/nim/widget_factory
 ./build.sh              # shared app, linked against libraven.so
 ./build.sh --run        # build and start it
 ./build.sh --test       # build and run the headless test
@@ -41,8 +41,8 @@ or `build/` (static) folder. Override with `RAVEN_DIR` / `RAVEN_LIB_DIR`.
 Manual static build:
 
 ```sh
-cd /home/sfesenko/build/lua/imgui/RavenSamples/nim/widget_factory
-RAVEN_LIB_DIR=/home/sfesenko/build/lua/imgui/Raven/build \
+cd samples/nim/widget_factory
+RAVEN_LIB_DIR=../../Raven/build \
   nim c --passL:-lX11 -r widget_factory.nim
 ```
 

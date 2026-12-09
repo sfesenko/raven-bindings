@@ -6,7 +6,7 @@ wiring: pages 1–3 plus the docking page.
 ## Run
 
 ```sh
-cd /home/sfesenko/build/lua/imgui/RavenSamples/luajit/widget_factory
+cd samples/luajit/widget_factory
 ./run.sh --test     # headless test
 ./run.sh            # open the window
 ```

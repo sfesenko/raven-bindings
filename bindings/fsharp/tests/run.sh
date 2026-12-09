@@ -2,13 +2,13 @@
 # Run the headless F# binding tests.
 #
 # Environment:
-#   RAVEN_DIR       Raven checkout (default: ../../..)
+#   RAVEN_DIR       Raven checkout (default: ../../../Raven)
 #   RAVEN_LIB_DIR   folder containing the shared library (default: build-shared)
 #   RAVEN_LIBRARY   exact shared-library path, overriding RAVEN_LIB_DIR
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-RAVEN_DIR=${RAVEN_DIR:-"$HERE/../../.."}
+RAVEN_DIR=${RAVEN_DIR:-"$HERE/../../../Raven"}
 RAVEN_LIB_DIR=${RAVEN_LIB_DIR:-"$RAVEN_DIR/build-shared"}
 
 if [[ -n "${RAVEN_LIBRARY:-}" ]]; then
