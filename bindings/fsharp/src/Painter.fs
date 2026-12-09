@@ -1,0 +1,144 @@
+namespace Raven
+
+#nowarn "9"
+
+open System
+open System.Collections.Generic
+open System.Runtime.InteropServices
+open FSharp.NativeInterop
+open Raven.Types
+
+/// Draws into a widget: the immediate-mode painter Raven hands to a custom
+/// paint callback. A Painter is valid only while that callback runs; do not
+/// store it or use it from another thread.
+[<Struct>]
+type Painter =
+    val private pointer : nativeint
+
+    internal new(pointer: nativeint) = { pointer = pointer }
+
+    /// Filled rectangle with rounded corners (radius 0 = sharp).
+    member this.Rect(rect: Rect, radius: float32, color: Color) : unit =
+        Raw.Rdraw_rect(
+            this.pointer,
+            rect.X, rect.Y, rect.Width, rect.Height, radius,
+            color.R, color.G, color.B, color.A)
+
+    /// Outline of a rounded rectangle.
+    member this.RectOutline(rect: Rect, radius: float32, thickness: float32, color: Color) : unit =
+        Raw.Rdraw_rect_outline(
+            this.pointer,
+            rect.X, rect.Y, rect.Width, rect.Height, radius, thickness,
+            color.R, color.G, color.B, color.A)
+
+    /// Filled circle around (x, y).
+    member this.Circle(x: float32, y: float32, radius: float32, color: Color) : unit =
+        Raw.Rdraw_circle(
+            this.pointer, x, y, radius,
+            color.R, color.G, color.B, color.A)
+
+    /// Straight line from (x0, y0) to (x1, y1).
+    member this.Line(x0: float32, y0: float32, x1: float32, y1: float32,
+                     thickness: float32, color: Color) : unit =
+        Raw.Rdraw_line(
+            this.pointer, x0, y0, x1, y1, thickness,
+            color.R, color.G, color.B, color.A)
+
+    /// Cubic Bezier curve from (x0, y0) to (x1, y1) with two control points.
+    member this.Curve(x0: float32, y0: float32, cx0: float32, cy0: float32,
+                      cx1: float32, cy1: float32, x1: float32, y1: float32,
+                      thickness: float32, color: Color) : unit =
+        Raw.Rdraw_curve(
+            this.pointer, x0, y0, cx0, cy0, cx1, cy1, x1, y1, thickness,
+            color.R, color.G, color.B, color.A)
+
+    /// Filled triangle.
+    member this.Triangle(x0: float32, y0: float32, x1: float32, y1: float32,
+                         x2: float32, y2: float32, color: Color) : unit =
+        Raw.Rdraw_triangle(
+            this.pointer, x0, y0, x1, y1, x2, y2,
+            color.R, color.G, color.B, color.A)
+
+    /// Texture stretched over [rect], multiplied by [tint].
+    member this.Image(texture: Texture, rect: Rect, tint: Color) : unit =
+        Raw.Rdraw_image(
+            this.pointer, texture.Value,
+            rect.X, rect.Y, rect.Width, rect.Height,
+            tint.R, tint.G, tint.B, tint.A)
+
+    /// One line of text at (x, y); a missing font uses the theme font.
+    member this.Text(font: Font option, size: float32, x: float32, y: float32,
+                     text: string, color: Color) : unit =
+        let fontId =
+            match font with
+            | Some font -> font.Value
+            | None -> 0u
+        Raw.Rdraw_text(
+            this.pointer, fontId, size, x, y, text,
+            color.R, color.G, color.B, color.A)
+
+    /// Restricts the following drawing to [rect] until PopClip.
+    member this.PushClip(rect: Rect) : unit =
+        Raw.Rdraw_push_clip_rect(this.pointer, rect.X, rect.Y, rect.Width, rect.Height)
+
+    /// Restores the clip rectangle of the matching PushClip.
+    member this.PopClip() : unit =
+        Raw.Rdraw_pop_clip_rect(this.pointer)
+
+/// The delegate currently installed for each (custom widget, callback). A
+/// stale subscription must not clear the callback of a newer one.
+module private CustomTokens =
+    let private tokens = Dictionary<struct (uint32 * string), obj>()
+
+    let rebind (widget: Widget) (event: string) (token: obj) =
+        tokens[struct (widget.Value, event)] <- token
+
+    let unbind (widget: Widget) (event: string) (token: obj) =
+        let key = struct (widget.Value, event)
+        match tokens.TryGetValue key with
+        | true, current when obj.ReferenceEquals(current, token) ->
+            tokens.Remove key |> ignore
+            true
+        | _ -> false
+
+    do Runtime.addCleanup (fun () -> tokens.Clear())
+
+/// Paint and measure callbacks of a WidgetType.Custom widget.
+///
+/// Viewport drawing stays raw: Rviewport_set_draw_callback receives an
+/// RViewportDrawInfo pointer, not a (Painter, width, height) tuple, and the
+/// null backend never runs viewport draw commands.
+module Custom =
+
+    /// Called to paint the widget, with its width and height.
+    let onPaint (widget: Widget) (handler: Painter -> float32 -> float32 -> unit) : IDisposable =
+        let callback =
+            Raw.PaintCallback(fun _widget painter width height _user_data ->
+                Runtime.protect "custom paint" (fun () ->
+                    handler (Painter painter) (width) (height)))
+        let token = callback :> obj
+        CustomTokens.rebind widget "paint" token
+        Raw.Rcustom_set_paint_callback(widget.Value, callback, 0n)
+        Subscription.Create(token, fun () ->
+            if CustomTokens.unbind widget "paint" token then
+                Raw.Rcustom_set_paint_callback(widget.Value, null, 0n)) :> IDisposable
+
+    /// Called to report the desired size of the widget. A throwing handler
+    /// leaves the size at 0 x 0.
+    let onMeasure (widget: Widget) (handler: unit -> float32 * float32) : IDisposable =
+        let callback =
+            Raw.MeasureCallback(fun _widget width height _user_data ->
+                let widthPointer = NativePtr.ofNativeInt<float32> width
+                let heightPointer = NativePtr.ofNativeInt<float32> height
+                NativePtr.write widthPointer 0.0f
+                NativePtr.write heightPointer 0.0f
+                Runtime.protect "custom measure" (fun () ->
+                    let measuredWidth, measuredHeight = handler ()
+                    NativePtr.write widthPointer measuredWidth
+                    NativePtr.write heightPointer measuredHeight))
+        let token = callback :> obj
+        CustomTokens.rebind widget "measure" token
+        Raw.Rcustom_set_measure_callback(widget.Value, callback, 0n)
+        Subscription.Create(token, fun () ->
+            if CustomTokens.unbind widget "measure" token then
+                Raw.Rcustom_set_measure_callback(widget.Value, null, 0n)) :> IDisposable

@@ -1,0 +1,15 @@
+; The same regression tests, against the static implementation. The static
+; library needs Raven installed and found by pkg-config, so the test is only
+; enabled when RAVEN_STATIC_TESTS is set (the sample's build.sh --static --test
+; does it); a tree without Raven still builds.
+
+(rule
+ (targets test_raven.ml)
+ (deps ../test_raven.ml)
+ (action (copy %{deps} %{targets})))
+
+(test
+ (name test_raven)
+ (modules test_raven)
+ (libraries raven-gui-static ctypes ctypes-foreign unix)
+ (enabled_if (<> %{env:RAVEN_STATIC_TESTS=} "")))

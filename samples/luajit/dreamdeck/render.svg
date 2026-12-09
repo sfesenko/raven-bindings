@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b1233"/>
+      <stop offset="0.48" stop-color="#6b2a54"/>
+      <stop offset="0.78" stop-color="#d4707e"/>
+      <stop offset="1" stop-color="#e8925a"/>
+    </linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5d2542"/>
+      <stop offset="1" stop-color="#241432"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="300" fill="url(#sky)"/>
+  <circle cx="386" cy="196" r="46" fill="#f5d76e" opacity="0.95"/>
+  <circle cx="372" cy="186" r="7" fill="#c6a143" opacity="0.45"/>
+  <circle cx="400" cy="208" r="4" fill="#c6a143" opacity="0.45"/>
+  <g fill="#2a1538">
+    <path d="M0 300 L0 224 L74 268 L132 206 L214 300 Z"/>
+    <path d="M122 300 L246 194 L352 300 Z"/>
+    <path d="M292 300 L414 174 L520 300 Z"/>
+    <path d="M448 300 L558 214 L640 258 L640 300 Z"/>
+  </g>
+  <rect y="300" width="640" height="100" fill="url(#ground)"/>
+  <g fill="#f5d76e" opacity="0.35">
+    <path d="M336 310 L436 310 L520 400 L252 400 Z"/>
+  </g>
+  <g stroke="#f5d76e" stroke-width="2" opacity="0.3">
+    <line x1="120" y1="344" x2="520" y2="344"/>
+    <line x1="88" y1="368" x2="552" y2="368"/>
+  </g>
+</svg>

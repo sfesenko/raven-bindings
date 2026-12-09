@@ -1,0 +1,149 @@
+(executable
+ (name stub_generator)
+ (modules stub_generator)
+ (libraries ctypes.stubs raven_static_desc))
+
+(executable
+ (name configure)
+ (modules configure)
+ (libraries dune-configurator))
+
+(rule
+ (targets
+  raven_static_accessibility_stubs.c
+  raven_static_accessibility_bindings.ml
+  raven_static_controls_stubs.c
+  raven_static_controls_bindings.ml
+  raven_static_core_stubs.c
+  raven_static_core_bindings.ml
+  raven_static_device_stubs.c
+  raven_static_device_bindings.ml
+  raven_static_dialogs_stubs.c
+  raven_static_dialogs_bindings.ml
+  raven_static_draw_stubs.c
+  raven_static_draw_bindings.ml
+  raven_static_host_stubs.c
+  raven_static_host_bindings.ml
+  raven_static_layout_stubs.c
+  raven_static_layout_bindings.ml
+  raven_static_locale_stubs.c
+  raven_static_locale_bindings.ml
+  raven_static_resources_stubs.c
+  raven_static_resources_bindings.ml
+  raven_static_script_stubs.c
+  raven_static_script_bindings.ml
+  raven_static_shader_stubs.c
+  raven_static_shader_bindings.ml
+  raven_static_shell_stubs.c
+  raven_static_shell_bindings.ml
+  raven_static_style_stubs.c
+  raven_static_style_bindings.ml
+  raven_static_testing_stubs.c
+  raven_static_testing_bindings.ml
+  raven_static_text_editor_stubs.c
+  raven_static_text_editor_bindings.ml
+  raven_static_tools_stubs.c
+  raven_static_tools_bindings.ml
+  raven_static_touch_stubs.c
+  raven_static_touch_bindings.ml
+  raven_static_viewport_stubs.c
+  raven_static_viewport_bindings.ml
+  raven_static_widget_stubs.c
+  raven_static_widget_bindings.ml
+  raven_static_window_stubs.c
+  raven_static_window_bindings.ml
+  raven_static_xml_stubs.c
+  raven_static_xml_bindings.ml)
+ (deps stub_generator.exe)
+ (action (run ./stub_generator.exe)))
+
+(rule
+ (targets c_flags.sexp c_library_flags.sexp)
+ (action (run ./configure.exe)))
+
+(library
+ (name raven_static)
+ (public_name raven-gui-static)
+ (implements raven)
+ (modules :standard \ stub_generator configure)
+ (private_modules
+  raven_static_accessibility_bindings
+  raven_static_controls_bindings
+  raven_static_controls_direct
+  raven_static_core_bindings
+  raven_static_core_direct
+  raven_static_device_bindings
+  raven_static_dialogs_bindings
+  raven_static_draw_bindings
+  raven_static_host_bindings
+  raven_static_layout_bindings
+  raven_static_locale_bindings
+  raven_static_resources_bindings
+  raven_static_script_bindings
+  raven_static_shader_bindings
+  raven_static_shell_bindings
+  raven_static_style_bindings
+  raven_static_testing_bindings
+  raven_static_text_editor_bindings
+  raven_static_tools_bindings
+  raven_static_touch_bindings
+  raven_static_viewport_bindings
+  raven_static_widget_bindings
+  raven_static_window_bindings
+  raven_static_window_direct
+  raven_static_xml_bindings)
+ (libraries raven_common raven_static_desc ctypes ctypes-foreign ctypes.stubs)
+ (foreign_stubs
+  (language c)
+  (names
+   raven_static_accessibility_stubs
+   raven_static_controls_stubs
+   raven_static_core_stubs
+   raven_static_device_stubs
+   raven_static_dialogs_stubs
+   raven_static_draw_stubs
+   raven_static_host_stubs
+   raven_static_layout_stubs
+   raven_static_locale_stubs
+   raven_static_resources_stubs
+   raven_static_script_stubs
+   raven_static_shader_stubs
+   raven_static_shell_stubs
+   raven_static_style_stubs
+   raven_static_testing_stubs
+   raven_static_text_editor_stubs
+   raven_static_tools_stubs
+   raven_static_touch_stubs
+   raven_static_viewport_stubs
+   raven_static_widget_stubs
+   raven_static_window_stubs
+   raven_static_xml_stubs)
+  (flags
+   :standard
+   (:include c_flags.sexp)
+   ; Ctypes writes the parameters of a callback as its own types: an enum is
+   ; an int (RError, RAppEvent...) and a text is a char* (const char* in the
+   ; header), so a callback with an enum or a text parameter has an
+   ; incompatible function pointer type on purpose. A wrong number of
+   ; arguments in a call, a wrong scalar type or an undeclared function is
+   ; still an error; a wrong pointer type is not, so the descriptions are
+   ; checked by hand and by the tests.
+   -Wno-incompatible-pointer-types
+   -Wno-discarded-qualifiers
+   -Werror=implicit-function-declaration))
+ (foreign_stubs
+  (language c)
+  (names
+   raven_direct_controls_stubs
+   raven_direct_core_stubs
+   raven_direct_window_stubs)
+  (include_dirs
+   (lib integers))
+  (flags
+   :standard
+   (:include c_flags.sexp)
+   -Werror=incompatible-pointer-types
+   -Werror=implicit-function-declaration))
+ (c_library_flags
+  :standard
+  (:include c_library_flags.sexp)))

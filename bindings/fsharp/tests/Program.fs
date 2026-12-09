@@ -1,0 +1,2169 @@
+module Raven.FSharp.Tests
+
+open System
+open System.IO
+open System.Runtime.InteropServices
+open Raven
+open Raven.Types
+
+let mutable failures = 0
+
+let check name condition =
+    if condition then
+        printfn "ok   %s" name
+    else
+        failures <- failures + 1
+        eprintfn "FAIL %s" name
+
+let withTestWindow (body: Window -> unit) =
+    match Window.create "event-test" 320 200 WindowFlags.Default with
+    | Error error ->
+        eprintfn "FAIL test window: %s" (Error.toString error)
+        failures <- failures + 1
+    | Ok window ->
+        try
+            Core.drawFrame() |> ignore
+            Core.waitFrame 0.0 |> ignore
+            body window
+        finally
+            Window.destroy window
+
+let withMountedWidget (kind: WidgetType) (name: string) (body: Widget -> unit) =
+    withTestWindow (fun window ->
+        match Widget.create kind with
+        | Error error ->
+            eprintfn "FAIL test widget: %s" (Error.toString error)
+            failures <- failures + 1
+        | Ok widget ->
+            Widget.setName widget name
+            Window.setContent window widget
+            Core.drawFrame() |> ignore
+            Core.waitFrame 0.0 |> ignore
+            body widget)
+
+[<EntryPoint>]
+let main _ =
+    check "version" (not (String.IsNullOrEmpty(Core.getVersion())))
+
+    match Core.init { Core.defaultInitDesc with
+                        Backend = Backend.Null
+                        Headless = true
+                        WorkerThreads = 0 } with
+    | Error error ->
+        eprintfn "cannot start Raven: %s" (Error.toString error)
+        1
+    | Ok () ->
+        check "initialized" (Core.isInitialized())
+        check "running" (Core.isRunning())
+        check "no last error" ((Error.getLast ()).IsNone)
+
+        check "blank action is an error" ((Action.bind "" (fun _ _ -> ())).IsError)
+
+        let mutable actions = 0
+        match Action.bind "test.action" (fun _ _ -> actions <- actions + 1) with
+        | Error error ->
+            eprintfn "FAIL Action.bind: %s" (Error.toString error)
+            failures <- failures + 1
+        | Ok subscription ->
+            Action.fire "test.action"
+            check "action fires" (actions = 1)
+            subscription.Dispose()
+            Action.fire "test.action"
+            check "action unsubscribe" (actions = 1)
+
+        let mutable rebound = 0
+        match Action.bind "test.rebind" (fun _ _ -> rebound <- rebound + 1) with
+        | Error error ->
+            eprintfn "FAIL Action.bind: %s" (Error.toString error)
+            failures <- failures + 1
+        | Ok first ->
+            match Action.bind "test.rebind" (fun _ _ -> rebound <- rebound + 10) with
+            | Error error ->
+                eprintfn "FAIL Action.bind: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok second ->
+                first.Dispose()
+                Action.fire "test.rebind"
+                check "stale subscription keeps the new binding" (rebound = 10)
+                second.Dispose()
+
+        let mutable unboundActions = []
+        let defaultAction =
+            Action.setDefaultHandler (fun sender name ->
+                unboundActions <- (Widget.isValid sender, name) :: unboundActions)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        Action.fire "unbound.test"
+        check "default action handler survives GC and receives the name"
+            (unboundActions = [(false, "unbound.test")])
+        defaultAction.Dispose()
+        Action.fire "unbound.test"
+        check "default action handler unsubscribes" (List.length unboundActions = 1)
+
+        let mutable staleDefault = 0
+        let mutable currentDefault = 0
+        let staleDefaultHandler =
+            Action.setDefaultHandler (fun _ _ -> staleDefault <- staleDefault + 1)
+        let currentDefaultHandler =
+            Action.setDefaultHandler (fun _ _ -> currentDefault <- currentDefault + 1)
+        staleDefaultHandler.Dispose()
+        Action.fire "unbound.stale.default"
+        check "stale default handler keeps the newer one"
+            (staleDefault = 0 && currentDefault = 1)
+        currentDefaultHandler.Dispose()
+
+        let throwingDefault =
+            Action.setDefaultHandler (fun _ _ -> failwith "default handler failure")
+        let defaultThrew =
+            try
+                Action.fire "unbound.throwing.default"
+                false
+            with _ -> true
+        check "default action handler exception is contained" (not defaultThrew)
+        throwingDefault.Dispose()
+        let mutable afterDefaultThrow = 0
+        let recoveredDefault =
+            Action.setDefaultHandler (fun _ _ -> afterDefaultThrow <- afterDefaultThrow + 1)
+        Action.fire "unbound.recovered.default"
+        check "default action handler exception does not break later actions"
+            (afterDefaultThrow = 1)
+        recoveredDefault.Dispose()
+
+        match Window.create "tests" 320 200 WindowFlags.Default with
+        | Error error ->
+            eprintfn "FAIL Window.create: %s" (Error.toString error)
+            failures <- failures + 1
+        | Ok window ->
+            check "new window has no content" ((Window.getContent window).IsNone)
+            let windowSize = Window.getSize window
+            check "window size" (windowSize = { Width = 320; Height = 200 })
+            check "window getSize returns a typed Size"
+                (windowSize.Width = 320 && windowSize.Height = 200)
+
+            check "Window.setOwner takes a window option"
+                (match Window.create "owner" 100 80 WindowFlags.Default with
+                 | Error _ -> false
+                 | Ok owner ->
+                     ignore (Window.setOwner window (Some owner))
+                     let got =
+                         match Window.getOwner window with
+                         | ValueSome got -> got.Value = owner.Value
+                         | ValueNone -> false
+                     ignore (Window.setOwner window None)
+                     let detached = (Window.getOwner window).IsNone
+                     Window.destroy owner
+                     got && detached)
+            check "Raven.Types.Window.FromRaw round-trips"
+                (Window.FromRaw window.Value = window)
+            check "Raven.Types.Font.FromRaw round-trips"
+                ((Font.FromRaw 123u).Value = 123u)
+            check "Raven.Types.Texture.FromRaw round-trips"
+                ((Texture.FromRaw 124u).Value = 124u)
+            check "Raven.Types.Document.FromRaw round-trips"
+                ((Document.FromRaw 125u).Value = 125u)
+            check "Raven.Types.XmlNode.FromRaw round-trips"
+                ((XmlNode.FromRaw 126u).Value = 126u)
+            check "Raven.Types.Shader.FromRaw round-trips"
+                ((Shader.FromRaw 127u).Value = 127u)
+            check "Raven.Types.Size keeps a width and a height"
+                ((({ Width = 7; Height = 9 } : Size).Width) = 7)
+            check "Raven.Types.Insets keeps the four edges"
+                ((({ Top = 1.0f; Right = 2.0f; Bottom = 3.0f; Left = 4.0f } : Insets).Left) = 4.0f)
+            check "Resources.fontCreate takes bytes"
+                ((Resources.fontCreate (System.Text.Encoding.UTF8.GetBytes "not a font")).IsError)
+
+            match Xml.documentCreate "Window" with
+            | Error _ -> check "Xml.nodeAddChild takes a node" false
+            | Ok document ->
+                let added =
+                    match Xml.documentGetRoot document with
+                    | ValueNone -> false
+                    | ValueSome root ->
+                        let child =
+                            match Xml.nodeAddChild root "Button" -1 with
+                            | Ok node -> Xml.nodeGetTag node = "Button"
+                            | Error _ -> false
+                        let xml =
+                            match Xml.nodeAddXml root "<Label Text='x'/>" -1 with
+                            | Ok node -> Xml.nodeGetTag node = "Label"
+                            | Error _ -> false
+                        child && xml
+                Xml.documentDestroy document
+                check "Xml.nodeAddChild takes a node" added
+
+            match Widget.create WidgetType.TreeView with
+            | Error _ -> check "treeViewAddItem accepts a top-level item" false
+            | Ok tree ->
+                check "treeViewAddItem accepts a top-level item"
+                    (match Controls.treeViewAddItem tree None "top" with
+                     | Ok item ->
+                         Controls.treeViewGetItemCount tree = 1
+                         && (Controls.treeItemGetParent item).IsNone
+                     | Error _ -> false)
+
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "panel" DockSide.Left None 0.5f
+                check "dockAreaAddPanel accepts the whole area" true
+            | _ -> check "dockAreaAddPanel accepts the whole area" false
+
+            Style.themeSetWallpaper None
+            check "themeGetWallpaper is an option" ((Style.themeGetWallpaper ()).IsNone)
+            check "trayCreate returns a result (compile-time)"
+                (ignore (Shell.trayCreate () : Result<Resource, RavenError>); true)
+
+            match Window.createFromXml
+                      "<Window Title='testing' Width='120' Height='80'><Label Name='x' Text='y'/></Window>" with
+            | Error _ -> check "Testing.testFind accepts a window target" false
+            | Ok testWindow ->
+                check "Testing.testFind accepts a window target"
+                    (match Testing.testFind (WindowTarget testWindow) "x" with
+                     | ValueSome widget -> Controls.labelGetText widget = "y"
+                     | ValueNone -> false)
+                Window.destroy testWindow
+
+            match Xml.documentCreate "Window" with
+            | Error _ -> check "Xml.nodeGetWidget returns the window target" false
+            | Ok document ->
+                let found =
+                    match Xml.documentCreateWindow document with
+                    | Error _ -> false
+                    | Ok builtWindow ->
+                        let result =
+                            match Xml.documentGetRoot document with
+                            | ValueNone -> false
+                            | ValueSome root ->
+                                (match Xml.nodeGetWidget root with
+                                 | ValueSome (WindowTarget got) -> got.Value = builtWindow.Value
+                                 | _ -> false)
+                        Window.destroy builtWindow
+                        result
+                Xml.documentDestroy document
+                check "Xml.nodeGetWidget returns the window target" found
+
+            match Widget.create WidgetType.Label with
+            | Error error ->
+                eprintfn "FAIL Widget.create: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok label ->
+                Widget.setName label "counter.label"
+                Window.setContent window label
+                check "find label"
+                    (match Widget.find window "counter.label" with
+                     | ValueSome found -> Widget.equal found label
+                     | ValueNone -> false)
+                check "find missing" ((Widget.find window "counter.missing").IsNone)
+                check "content is in voption"
+                    (match Window.getContent window with
+                     | ValueSome content -> Widget.equal content label
+                     | ValueNone -> false)
+                Widget.setEnabled label false
+                check "disabled" (not (Widget.isEnabled label))
+                Widget.setVisibility label Visibility.Hidden
+                check "hidden" (Widget.getVisibility label = Visibility.Hidden)
+
+            Window.destroy window
+
+        check "font loader reports a missing file"
+            ((Resources.fontCreateFromFile "/nonexistent/raven-font.ttf").IsError)
+        check "theme font measures text"
+            (let width, height = Resources.fontMeasureText None 0.0f "hello"
+             width >= 0.0f && height >= 0.0f)
+        check "fontMeasureText accepts a Font"
+            (let width, height =
+                 Resources.fontMeasureText (Some (Resources.fontGetDefault ())) 0.0f "hello"
+             width >= 0.0f && height >= 0.0f)
+        Resources.fontSetVariant (Resources.fontGetDefault ()) FontStyle.Bold None
+        check "font variant accepts the derived default" true
+        check "fontGetVariant returns a Font voption (compile-time)"
+            (ignore (Resources.fontGetVariant (Resources.fontGetDefault ()) FontStyle.Bold
+                     : Font voption)
+             true)
+        check "fontSetFallback takes two Fonts (compile-time)"
+            (ignore (Resources.fontSetFallback
+                         (Resources.fontGetDefault ()) (Resources.fontGetMonospace ())
+                     : unit)
+             true)
+        check "shaderCreate returns a Shader (compile-time)"
+            (ignore (Shader.create [||] (enum<ShaderFlags> 0) : Result<Shader, RavenError>)
+             true)
+
+        match Core.timerStart 0.01 true (fun () -> ()) with
+        | Ok timer ->
+            Core.timerStop timer
+            check "timer start and stop" true
+        | Error error ->
+            eprintfn "FAIL timerStart: %s" (Error.toString error)
+            failures <- failures + 1
+
+        let mutable fired = 0
+        match Core.timerStart 0.005 false (fun () -> fired <- fired + 1) with
+        | Ok _ ->
+            // Force a collection between start and fire: the binding must
+            // keep the delegate alive (mirrors the OCaml major-GC test).
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            let deadline = DateTime.UtcNow.AddSeconds(1.0)
+            while fired = 0 && DateTime.UtcNow < deadline do
+                Core.waitFrame 0.01 |> ignore
+            check "one-shot timer fires" (fired = 1)
+        | Error error ->
+            eprintfn "FAIL one-shot timerStart: %s" (Error.toString error)
+            failures <- failures + 1
+
+        // The action delegate must survive a GC between bind and fire.
+        let mutable gcActions = 0
+        match Action.bind "test.gc" (fun _ _ -> gcActions <- gcActions + 1) with
+        | Error error ->
+            eprintfn "FAIL Action.bind gc: %s" (Error.toString error)
+            failures <- failures + 1
+        | Ok subscription ->
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Action.fire "test.gc"
+            check "action survives GC" (gcActions = 1)
+            subscription.Dispose()
+
+        // So must the error callback: it stays installed across a GC and
+        // fires for the invalid-handle call below.
+        let mutable gcErrors = 0
+        Error.setCallback (Some (fun _ -> gcErrors <- gcErrors + 1))
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        Raven.Raw.Rwindow_set_title(Raven.Raw.R_INVALID_ID, "no such window")
+        check "error callback survives GC" (gcErrors > 0)
+        Error.setCallback None
+
+        let mutable unbinds = 0
+        let subscription = Subscription.Create(obj (), fun () -> unbinds <- unbinds + 1)
+        subscription.Dispose()
+        subscription.Dispose()
+        check "subscription unbinds once" (unbinds = 1)
+
+        let makeHeld () =
+            let keep = obj ()
+            let weak = System.WeakReference(keep)
+            let held = Subscription.Create(keep, fun () -> ())
+            held, weak
+
+        let held, weak = makeHeld ()
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        check "subscription roots its delegate" weak.IsAlive
+        held.Dispose()
+
+        let mutable frames = 0
+        let frameSubscription = CoreEvents.onFrame (fun _ -> frames <- frames + 1)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        Core.drawFrame() |> ignore
+        check "core frame callback survives GC" (frames = 1)
+        frameSubscription.Dispose()
+        Core.drawFrame() |> ignore
+        check "core frame callback unsubscribes" (frames = 1)
+
+        // The null backend cannot lose the GPU device, click a tray icon or
+        // deliver a notification: these tests take the delegate the wrapper
+        // installed and invoke it as Raven would.
+        let coreCallback (name: string) =
+            match EventTestHooks.core name with
+            | Some callback -> callback
+            | None -> failwith ("no core callback for " + name)
+
+        let resourceCallback (resource: Resource) (name: string) =
+            match EventTestHooks.resource resource name with
+            | Some callback -> callback
+            | None -> failwith ("no resource callback for " + name)
+
+        let widgetCallback (widget: Widget) (name: string) =
+            match EventTestHooks.widget widget name with
+            | Some callback -> callback
+            | None -> failwith ("no widget callback for " + name)
+
+        let readFloat32 (pointer: nativeint) =
+            Marshal.PtrToStructure<float32> pointer
+
+        let invokeNotification (tag: string) (event: NotificationEvent)
+                (action: string option) =
+            let callback =
+                coreCallback "notificationEvent" :?> Raven.Raw.NotificationCallback
+            Runtime.withUtf8 tag (fun tagPointer ->
+                match action with
+                | Some text ->
+                    Runtime.withUtf8 text (fun actionPointer ->
+                        callback.Invoke(
+                            tagPointer,
+                            enum<Raven.Raw.NotificationEvent> (int event),
+                            actionPointer,
+                            0n))
+                | None ->
+                    callback.Invoke(
+                        tagPointer,
+                        enum<Raven.Raw.NotificationEvent> (int event),
+                        0n,
+                        0n))
+
+        let mutable languages = []
+        let localeChanged =
+            LocaleEvents.onChanged (fun language -> languages <- language :: languages)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        Locale.setLanguage "fr" |> ignore
+        check "locale changed callback survives GC and receives the language"
+            (List.contains "fr" languages)
+        localeChanged.Dispose()
+        check "locale changed callback unsubscribes"
+            ((EventTestHooks.core "changed").IsNone)
+        Locale.setLanguage "en" |> ignore
+        check "locale changed callback stays unbound"
+            (not (List.contains "en" languages))
+
+        let mutable staleLanguages = 0
+        let mutable currentLanguages = 0
+        let staleLocale =
+            LocaleEvents.onChanged (fun _ -> staleLanguages <- staleLanguages + 1)
+        let currentLocale =
+            LocaleEvents.onChanged (fun _ -> currentLanguages <- currentLanguages + 1)
+        staleLocale.Dispose()
+        Locale.setLanguage "de" |> ignore
+        check "stale locale subscription keeps the newer callback"
+            (staleLanguages = 0 && currentLanguages = 1)
+        currentLocale.Dispose()
+
+        let throwingLocale =
+            LocaleEvents.onChanged (fun _ -> failwith "locale failure")
+        let localeThrew =
+            try
+                Locale.setLanguage "es" |> ignore
+                false
+            with _ -> true
+        check "locale changed exception is contained" (not localeThrew)
+        throwingLocale.Dispose()
+        let mutable afterLocale = 0
+        let recoveredLocale =
+            LocaleEvents.onChanged (fun _ -> afterLocale <- afterLocale + 1)
+        Locale.setLanguage "it" |> ignore
+        check "locale changed exception does not break later callbacks"
+            (afterLocale = 1)
+        recoveredLocale.Dispose()
+
+        let mutable notifications = []
+        let notificationEvent =
+            NotificationEvents.onEvent (fun tag event action ->
+                notifications <- (tag, event, action) :: notifications)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        invokeNotification "chat-42" NotificationEvent.Activated None
+        invokeNotification "chat-42" NotificationEvent.ActionInvoked (Some "reply")
+        check "notification callback survives GC and marshals its arguments"
+            (notifications =
+                [ ("chat-42", NotificationEvent.ActionInvoked, Some "reply")
+                  ("chat-42", NotificationEvent.Activated, None) ])
+        notificationEvent.Dispose()
+        check "notification callback unsubscribes"
+            ((EventTestHooks.core "notificationEvent").IsNone)
+
+        let throwingNotification =
+            NotificationEvents.onEvent (fun _ _ _ -> failwith "notification failure")
+        let notificationThrew =
+            try
+                invokeNotification "chat-42" NotificationEvent.Dismissed None
+                false
+            with _ -> true
+        check "notification callback exception is contained" (not notificationThrew)
+        throwingNotification.Dispose()
+        let mutable afterNotification = 0
+        let recoveredNotification =
+            NotificationEvents.onEvent (fun _ _ _ ->
+                afterNotification <- afterNotification + 1)
+        invokeNotification "chat-42" NotificationEvent.Dismissed None
+        check "notification callback exception does not break later callbacks"
+            (afterNotification = 1)
+        recoveredNotification.Dispose()
+
+        let mutable notificationClicks = 0
+        let notificationClicked =
+            NotificationEvents.onClicked (fun () ->
+                notificationClicks <- notificationClicks + 1)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        (coreCallback "notificationClicked"
+         :?> Raven.Raw.NotificationClickedCallback).Invoke(0n)
+        check "notification clicked callback survives GC" (notificationClicks = 1)
+        notificationClicked.Dispose()
+        check "notification clicked callback unsubscribes"
+            ((EventTestHooks.core "notificationClicked").IsNone)
+
+        let throwingClicked =
+            NotificationEvents.onClicked (fun () -> failwith "clicked failure")
+        let clickedThrew =
+            try
+                (coreCallback "notificationClicked"
+                 :?> Raven.Raw.NotificationClickedCallback).Invoke(0n)
+                false
+            with _ -> true
+        check "notification clicked exception is contained" (not clickedThrew)
+        throwingClicked.Dispose()
+        let mutable afterClicked = 0
+        let recoveredClicked =
+            NotificationEvents.onClicked (fun () -> afterClicked <- afterClicked + 1)
+        (coreCallback "notificationClicked"
+         :?> Raven.Raw.NotificationClickedCallback).Invoke(0n)
+        check "notification clicked exception does not break later callbacks"
+            (afterClicked = 1)
+        recoveredClicked.Dispose()
+
+        let mutable logs = []
+        let scriptLog = ScriptEvents.onLog (fun message -> logs <- message :: logs)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        let scriptLoaded =
+            Script.load
+                "fn test.log() { app.log(\"logged from script\"); }"
+                (Some "log.rvs")
+        check "script log fixture loads" scriptLoaded
+        if scriptLoaded then
+            Action.fire "test.log"
+            check "script log callback receives app.log"
+                (logs = ["logged from script"])
+        scriptLog.Dispose()
+        check "script log callback unsubscribes" ((EventTestHooks.core "log").IsNone)
+        if scriptLoaded then
+            Action.fire "test.log"
+            check "script log callback stays unbound" (List.length logs = 1)
+
+        if scriptLoaded then
+            let throwingLog = ScriptEvents.onLog (fun _ -> failwith "log failure")
+            let logThrew =
+                try
+                    Action.fire "test.log"
+                    false
+                with _ -> true
+            check "script log exception is contained" (not logThrew)
+            throwingLog.Dispose()
+            let mutable recoveredLogs = 0
+            let recoveredLog =
+                ScriptEvents.onLog (fun _ -> recoveredLogs <- recoveredLogs + 1)
+            Action.fire "test.log"
+            check "script log exception does not break later callbacks"
+                (recoveredLogs = 1)
+            recoveredLog.Dispose()
+
+        Script.reset ()
+
+        let mutable diagnostics = []
+        let scriptDiagnostics =
+            ScriptEvents.onDiagnostic (fun diagnostic ->
+                diagnostics <- diagnostic :: diagnostics)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        let diagnosticErrors =
+            Script.check "let broken: number = \"text\";" (Some "diagnostic.rvs")
+        check "script check reports a type error" (diagnosticErrors > 0)
+        check "script diagnostic callback survives GC and receives a diagnostic"
+            (not diagnostics.IsEmpty)
+        check "script diagnostic marshals the severity, code and text"
+            (diagnostics |> List.exists (fun diagnostic ->
+                diagnostic.Severity = Severity.Error
+                && not (String.IsNullOrEmpty diagnostic.Code)
+                && not (String.IsNullOrEmpty diagnostic.Text)))
+        check "script diagnostic marshals the file"
+            (diagnostics |> List.exists (fun diagnostic ->
+                diagnostic.File = Some "diagnostic.rvs"))
+        check "script diagnostic marshals the location"
+            (diagnostics |> List.exists (fun diagnostic ->
+                diagnostic.Line > 0 && diagnostic.Column > 0))
+        scriptDiagnostics.Dispose()
+        check "script diagnostic callback unsubscribes"
+            ((EventTestHooks.core "diagnostic").IsNone)
+        let beforeDiagnostics = List.length diagnostics
+        Script.check "let broken: number = \"text\";" None |> ignore
+        check "script diagnostic callback stays unbound"
+            (List.length diagnostics = beforeDiagnostics)
+
+        let throwingDiagnostic =
+            ScriptEvents.onDiagnostic (fun _ -> failwith "diagnostic failure")
+        let diagnosticThrew =
+            try
+                Script.check "let broken: number = \"text\";" None |> ignore
+                false
+            with _ -> true
+        check "script diagnostic exception is contained" (not diagnosticThrew)
+        throwingDiagnostic.Dispose()
+        let mutable recoveredDiagnostics = 0
+        let recoveredDiagnostic =
+            ScriptEvents.onDiagnostic (fun _ ->
+                recoveredDiagnostics <- recoveredDiagnostics + 1)
+        Script.check "let broken: number = \"text\";" None |> ignore
+        check "script diagnostic exception does not break later callbacks"
+            (recoveredDiagnostics > 0)
+        recoveredDiagnostic.Dispose()
+
+        let mutable reloads = []
+        let xmlReload =
+            XmlEvents.onReload (fun path ok -> reloads <- (path, ok) :: reloads)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        let invokeReload (path: string) (ok: bool) =
+            let callback = coreCallback "reload" :?> Raven.Raw.XmlReloadCallback
+            Runtime.withUtf8 path (fun pointer ->
+                callback.Invoke(pointer, (if ok then 1 else 0), 0n))
+        invokeReload "ui.xml" true
+        invokeReload "ui.xml" false
+        check "xml reload callback survives GC and marshals its arguments"
+            (reloads = [("ui.xml", false); ("ui.xml", true)])
+        xmlReload.Dispose()
+        check "xml reload callback unsubscribes" ((EventTestHooks.core "reload").IsNone)
+
+        let throwingReload =
+            XmlEvents.onReload (fun _ _ -> failwith "reload failure")
+        let reloadThrew =
+            try
+                invokeReload "ui.xml" true
+                false
+            with _ -> true
+        check "xml reload exception is contained" (not reloadThrew)
+        throwingReload.Dispose()
+        let mutable afterReload = 0
+        let recoveredReload =
+            XmlEvents.onReload (fun _ _ -> afterReload <- afterReload + 1)
+        invokeReload "ui.xml" true
+        check "xml reload exception does not break later callbacks" (afterReload = 1)
+        recoveredReload.Dispose()
+
+        let mutable resets = 0
+        let deviceReset = CoreEvents.onDeviceReset (fun () -> resets <- resets + 1)
+        GC.Collect()
+        GC.WaitForPendingFinalizers()
+        (coreCallback "deviceReset" :?> Raven.Raw.DeviceResetCallback).Invoke(0n)
+        check "device reset callback survives GC" (resets = 1)
+        deviceReset.Dispose()
+        check "device reset callback unsubscribes"
+            ((EventTestHooks.core "deviceReset").IsNone)
+
+        let mutable staleReset = 0
+        let mutable currentReset = 0
+        let staleDeviceReset =
+            CoreEvents.onDeviceReset (fun () -> staleReset <- staleReset + 1)
+        let currentDeviceReset =
+            CoreEvents.onDeviceReset (fun () -> currentReset <- currentReset + 1)
+        staleDeviceReset.Dispose()
+        (coreCallback "deviceReset" :?> Raven.Raw.DeviceResetCallback).Invoke(0n)
+        check "stale device reset subscription keeps the newer callback"
+            (staleReset = 0 && currentReset = 1)
+        currentDeviceReset.Dispose()
+
+        let throwingReset =
+            CoreEvents.onDeviceReset (fun () -> failwith "device reset failure")
+        let resetThrew =
+            try
+                (coreCallback "deviceReset" :?> Raven.Raw.DeviceResetCallback).Invoke(0n)
+                false
+            with _ -> true
+        check "device reset exception is contained" (not resetThrew)
+        throwingReset.Dispose()
+        let mutable afterReset = 0
+        let recoveredReset =
+            CoreEvents.onDeviceReset (fun () -> afterReset <- afterReset + 1)
+        (coreCallback "deviceReset" :?> Raven.Raw.DeviceResetCallback).Invoke(0n)
+        check "device reset exception does not break later callbacks" (afterReset = 1)
+        recoveredReset.Dispose()
+
+        match Shell.trayCreate () with
+        | Error error ->
+            eprintfn "FAIL trayCreate: %s" (Error.toString error)
+            failures <- failures + 1
+        | Ok tray ->
+            check "tray handle is valid" (Shell.trayIsValid tray)
+            let mutable buttons = []
+            let trayClicked =
+                TrayEvents.onClicked tray (fun button -> buttons <- button :: buttons)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            (resourceCallback tray "clicked"
+             :?> Raven.Raw.TrayClickedCallback).Invoke(
+                tray.Value,
+                enum<Raven.Raw.MouseButton> (int MouseButton.Left),
+                0n)
+            check "tray click callback survives GC and receives the button"
+                (buttons = [MouseButton.Left])
+            trayClicked.Dispose()
+            check "tray click callback unsubscribes"
+                ((EventTestHooks.resource tray "clicked").IsNone)
+
+            let mutable staleClicks = 0
+            let mutable currentClicks = 0
+            let staleTray =
+                TrayEvents.onClicked tray (fun _ -> staleClicks <- staleClicks + 1)
+            let currentTray =
+                TrayEvents.onClicked tray (fun _ -> currentClicks <- currentClicks + 1)
+            staleTray.Dispose()
+            (resourceCallback tray "clicked"
+             :?> Raven.Raw.TrayClickedCallback).Invoke(
+                tray.Value,
+                enum<Raven.Raw.MouseButton> (int MouseButton.Right),
+                0n)
+            check "stale tray subscription keeps the newer callback"
+                (staleClicks = 0 && currentClicks = 1)
+            currentTray.Dispose()
+
+            let throwingTray =
+                TrayEvents.onClicked tray (fun _ -> failwith "tray failure")
+            let trayThrew =
+                try
+                    (resourceCallback tray "clicked"
+                     :?> Raven.Raw.TrayClickedCallback).Invoke(
+                        tray.Value,
+                        enum<Raven.Raw.MouseButton> 0,
+                        0n)
+                    false
+                with _ -> true
+            check "tray click exception is contained" (not trayThrew)
+            throwingTray.Dispose()
+            let mutable afterTray = 0
+            let recoveredTray =
+                TrayEvents.onClicked tray (fun _ -> afterTray <- afterTray + 1)
+            (resourceCallback tray "clicked"
+             :?> Raven.Raw.TrayClickedCallback).Invoke(
+                tray.Value,
+                enum<Raven.Raw.MouseButton> 0,
+                0n)
+            check "tray click exception does not break later callbacks"
+                (afterTray = 1)
+            recoveredTray.Dispose()
+            Shell.trayDestroy tray
+
+        withTestWindow (fun window ->
+            let mutable sizes = []
+            let subscription =
+                WindowEvents.onResize window (fun width height ->
+                    sizes <- (width, height) :: sizes)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Window.setSize window 400 300
+            check "window resize callback receives the logical size" (sizes = [(400, 300)])
+            subscription.Dispose()
+            Window.setSize window 420 320
+            check "window resize callback unsubscribes" (sizes = [(400, 300)]))
+
+        withMountedWidget WidgetType.Button "callback" (fun button ->
+            let mutable clicks = 0
+            let callback = Button.onClicked button (fun () -> clicks <- clicks + 1)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testClick button |> ignore
+            check "button callback survives GC" (clicks = 1)
+            callback.Dispose()
+            Testing.testClick button |> ignore
+            check "button callback unsubscribes" (clicks = 1)
+
+            let mutable afterThrow = 0
+            let throwing = Button.onClicked button (fun () -> failwith "callback failure")
+            Testing.testClick button |> ignore
+            throwing.Dispose()
+            let okay = Button.onClicked button (fun () -> afterThrow <- afterThrow + 1)
+            Testing.testClick button |> ignore
+            check "callback exception does not break later events" (afterThrow = 1)
+            okay.Dispose()
+
+            let mutable staleClicks = 0
+            let mutable currentClicks = 0
+            let stale = Button.onClicked button (fun () -> staleClicks <- staleClicks + 1)
+            let current = Button.onClicked button (fun () -> currentClicks <- currentClicks + 1)
+            stale.Dispose()
+            Testing.testClick button |> ignore
+            check "stale subscription keeps the new callback"
+                (staleClicks = 0 && currentClicks = 1)
+            current.Dispose())
+
+        withMountedWidget WidgetType.ListView "list.itemColor" (fun listView ->
+            let mutable nextColor =
+                ValueSome { R = 0.125f; G = 0.25f; B = 0.5f; A = 0.75f }
+            let mutable indices = []
+            let subscription =
+                ListView.onItemColor listView (fun index ->
+                    indices <- index :: indices
+                    nextColor)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            let callback =
+                widgetCallback listView "itemColor"
+                :?> Raven.Raw.ListItemColorCallback
+            let r = Marshal.AllocHGlobal(sizeof<float32>)
+            let g = Marshal.AllocHGlobal(sizeof<float32>)
+            let b = Marshal.AllocHGlobal(sizeof<float32>)
+            let a = Marshal.AllocHGlobal(sizeof<float32>)
+            try
+                let result =
+                    callback.Invoke(listView.Value, 4, r, g, b, a, 0n)
+                check "list view item color returns 1" (result = 1)
+                check "list view item color receives the index" (indices = [4])
+                check "list view item color writes all four components"
+                    (readFloat32 r = 0.125f && readFloat32 g = 0.25f
+                     && readFloat32 b = 0.5f && readFloat32 a = 0.75f)
+                nextColor <- ValueNone
+                check "list view item color ValueNone returns 0"
+                    (callback.Invoke(listView.Value, 5, r, g, b, a, 0n) = 0)
+            finally
+                Marshal.FreeHGlobal r
+                Marshal.FreeHGlobal g
+                Marshal.FreeHGlobal b
+                Marshal.FreeHGlobal a
+            subscription.Dispose()
+            check "list view item color unsubscribes"
+                ((EventTestHooks.widget listView "itemColor").IsNone)
+
+            let throwing =
+                ListView.onItemColor listView (fun _ -> failwith "color failure")
+            let throwingCallback =
+                widgetCallback listView "itemColor"
+                :?> Raven.Raw.ListItemColorCallback
+            let r = Marshal.AllocHGlobal(sizeof<float32>)
+            let g = Marshal.AllocHGlobal(sizeof<float32>)
+            let b = Marshal.AllocHGlobal(sizeof<float32>)
+            let a = Marshal.AllocHGlobal(sizeof<float32>)
+            try
+                check "list view item color exception falls back to 0"
+                    (throwingCallback.Invoke(listView.Value, 6, r, g, b, a, 0n) = 0)
+            finally
+                Marshal.FreeHGlobal r
+                Marshal.FreeHGlobal g
+                Marshal.FreeHGlobal b
+                Marshal.FreeHGlobal a
+            throwing.Dispose())
+
+        withMountedWidget WidgetType.Table "table.cellColor" (fun table ->
+            let mutable nextColor =
+                ValueSome { R = 1.0f; G = 0.5f; B = 0.25f; A = 0.125f }
+            let mutable cells = []
+            let subscription =
+                Table.onCellColor table (fun row column ->
+                    cells <- (row, column) :: cells
+                    nextColor)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            let callback =
+                widgetCallback table "cellColor"
+                :?> Raven.Raw.TableCellColorCallback
+            let r = Marshal.AllocHGlobal(sizeof<float32>)
+            let g = Marshal.AllocHGlobal(sizeof<float32>)
+            let b = Marshal.AllocHGlobal(sizeof<float32>)
+            let a = Marshal.AllocHGlobal(sizeof<float32>)
+            try
+                let result =
+                    callback.Invoke(table.Value, 2, 3, r, g, b, a, 0n)
+                check "table cell color returns 1" (result = 1)
+                check "table cell color receives the row and column"
+                    (cells = [(2, 3)])
+                check "table cell color writes all four components"
+                    (readFloat32 r = 1.0f && readFloat32 g = 0.5f
+                     && readFloat32 b = 0.25f && readFloat32 a = 0.125f)
+                nextColor <- ValueNone
+                check "table cell color ValueNone returns 0"
+                    (callback.Invoke(table.Value, 4, 5, r, g, b, a, 0n) = 0)
+            finally
+                Marshal.FreeHGlobal r
+                Marshal.FreeHGlobal g
+                Marshal.FreeHGlobal b
+                Marshal.FreeHGlobal a
+            subscription.Dispose()
+            check "table cell color unsubscribes"
+                ((EventTestHooks.widget table "cellColor").IsNone)
+
+            let throwing =
+                Table.onCellColor table (fun _ _ -> failwith "color failure")
+            let throwingCallback =
+                widgetCallback table "cellColor"
+                :?> Raven.Raw.TableCellColorCallback
+            let r = Marshal.AllocHGlobal(sizeof<float32>)
+            let g = Marshal.AllocHGlobal(sizeof<float32>)
+            let b = Marshal.AllocHGlobal(sizeof<float32>)
+            let a = Marshal.AllocHGlobal(sizeof<float32>)
+            try
+                check "table cell color exception falls back to 0"
+                    (throwingCallback.Invoke(table.Value, 6, 7, r, g, b, a, 0n) = 0)
+            finally
+                Marshal.FreeHGlobal r
+                Marshal.FreeHGlobal g
+                Marshal.FreeHGlobal b
+                Marshal.FreeHGlobal a
+            throwing.Dispose())
+
+        withMountedWidget WidgetType.Button "touch" (fun button ->
+            let mutable touches = []
+            let subscription =
+                WidgetEvents.onTouch button (fun event ->
+                    touches <- event :: touches
+                    false)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testTap button |> ignore
+            let phases = touches |> List.map (fun event -> event.Phase) |> List.rev
+            check "widget touch callback receives down and up"
+                (phases = [ TouchPhase.Down; TouchPhase.Up ])
+            check "widget touch callback marshals the target"
+                (touches |> List.forall (fun event -> event.Target = button))
+            subscription.Dispose()
+            Testing.testTap button |> ignore
+            check "widget touch callback unsubscribes" (List.length touches = 2)
+
+            let throwing = WidgetEvents.onTouch button (fun _ -> failwith "callback failure")
+            Testing.testTap button |> ignore
+            throwing.Dispose()
+            let mutable afterThrow = 0
+            let okay =
+                WidgetEvents.onTouch button (fun _ ->
+                    afterThrow <- afterThrow + 1
+                    false)
+            Testing.testTap button |> ignore
+            check "widget touch callback exception does not break later events" (afterThrow = 2)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.TextInput "input.event" (fun input ->
+            let mutable events = []
+            let subscription =
+                WidgetEvents.onEvent input (fun event ->
+                    events <- event :: events
+                    false)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testKey (WidgetTarget input) Key.A (enum<Modifier> 0) |> ignore
+            check "widget event callback receives the key"
+                (events |> List.exists (fun event ->
+                    event.Type = EventType.KeyDown && event.Key = Key.A
+                    && event.Target = input))
+            check "widget event callback marshals the window"
+                (match Widget.getWindow input with
+                 | ValueSome window -> events |> List.forall (fun event -> event.Window = window)
+                 | ValueNone -> false)
+            subscription.Dispose()
+            let before = List.length events
+            Testing.testKey (WidgetTarget input) Key.B (enum<Modifier> 0) |> ignore
+            check "widget event callback unsubscribes" (List.length events = before)
+
+            let throwing = WidgetEvents.onEvent input (fun _ -> failwith "callback failure")
+            Testing.testKey (WidgetTarget input) Key.C (enum<Modifier> 0) |> ignore
+            throwing.Dispose()
+            let mutable afterThrow = 0
+            let okay =
+                WidgetEvents.onEvent input (fun _ ->
+                    afterThrow <- afterThrow + 1
+                    false)
+            Testing.testKey (WidgetTarget input) Key.D (enum<Modifier> 0) |> ignore
+            check "widget event callback exception does not break later events" (afterThrow > 0)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.NodeGraph "graph.connect" (fun graph ->
+            let nodeA = Tools.nodeGraphAddNode graph "A" 40.0f 40.0f
+            let nodeB = Tools.nodeGraphAddNode graph "B" 200.0f 40.0f
+            let outPin = Tools.nodeGraphAddOutput graph nodeA "out" "number"
+            let inPin = Tools.nodeGraphAddInput graph nodeB "in" (Some "number")
+            Core.drawFrame() |> ignore
+            Core.waitFrame 0.0 |> ignore
+            match Widget.getWindow graph with
+            | ValueNone -> check "node graph connect callback" false
+            | ValueSome window ->
+                // The testing API has no drag from a point: inject the mouse
+                // events a wire drag sends, from the output pin to the input.
+                let windowPoint pin =
+                    let canvasX, canvasY = Tools.nodeGraphGetPinPosition graph pin
+                    let x, y = Tools.nodeGraphFromCanvas graph canvasX canvasY
+                    let wx, wy, _, _ = Widget.getRect graph
+                    wx + x, wy + y
+                let dragWire () =
+                    let outX, outY = windowPoint outPin
+                    let inX, inY = windowPoint inPin
+                    Raven.Raw.Rwindow_inject_mouse_move(window.Value, outX, outY)
+                    Raven.Raw.Rwindow_inject_mouse_button(
+                        window.Value, Raven.Raw.MouseButton.Left, 1)
+                    for step in 1..4 do
+                        let t = float32 step / 4.0f
+                        Raven.Raw.Rwindow_inject_mouse_move(
+                            window.Value,
+                            outX + (inX - outX) * t,
+                            outY + (inY - outY) * t)
+                    Raven.Raw.Rwindow_inject_mouse_button(
+                        window.Value, Raven.Raw.MouseButton.Left, 0)
+                    Core.drawFrame() |> ignore
+                let mutable calls = []
+                let first =
+                    NodeGraph.onConnect graph (fun output input ->
+                        calls <- (output, input) :: calls
+                        true)
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                dragWire ()
+                check "node graph connect callback receives the pins"
+                    (calls = [(outPin, inPin)] && Tools.nodeGraphGetLinkCount graph = 1)
+                let link = Tools.nodeGraphGetLink graph 0
+                Tools.nodeGraphDisconnect graph link
+                check "node graph connect callback true makes the link"
+                    (Tools.nodeGraphGetLinkCount graph = 0)
+                first.Dispose()
+                dragWire ()
+                check "node graph connect callback unsubscribes"
+                    (calls = [(outPin, inPin)])
+                // With no callback the wire links: remove it for the next drag.
+                if Tools.nodeGraphGetLinkCount graph > 0 then
+                    Tools.nodeGraphDisconnect graph (Tools.nodeGraphGetLink graph 0)
+
+                let throwing =
+                    NodeGraph.onConnect graph (fun _ _ -> failwith "callback failure")
+                dragWire ()
+                throwing.Dispose()
+                check "node graph connect exception refuses the link"
+                    (Tools.nodeGraphGetLinkCount graph = 0)
+
+                let mutable refusals = 0
+                let refused =
+                    NodeGraph.onConnect graph (fun _ _ ->
+                        refusals <- refusals + 1
+                        false)
+                dragWire ()
+                refused.Dispose()
+                check "node graph connect false refuses the link"
+                    (refusals = 1 && Tools.nodeGraphGetLinkCount graph = 0)
+
+                let mutable accepted = 0
+                let okay =
+                    NodeGraph.onConnect graph (fun _ _ ->
+                        accepted <- accepted + 1
+                        true)
+                dragWire ()
+                check "node graph connect exception does not break later callbacks"
+                    (accepted = 1 && Tools.nodeGraphGetLinkCount graph = 1)
+                okay.Dispose())
+
+        withMountedWidget WidgetType.MapView "map.view" (fun map ->
+            let mutable views = []
+            let subscription =
+                MapView.onViewChanged map (fun latitude longitude zoom ->
+                    views <- (latitude, longitude, zoom) :: views)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testKey (WidgetTarget map) Key.Right (enum<Modifier> 0) |> ignore
+            check "map view changed callback receives the typed view"
+                (match views with
+                 | [(latitude, longitude, zoom)] ->
+                     abs latitude < 1e-6
+                     && abs (longitude - 56.25) < 0.01
+                     && zoom = 1.0
+                 | _ -> false)
+            subscription.Dispose()
+            Testing.testKey (WidgetTarget map) Key.Right (enum<Modifier> 0) |> ignore
+            check "map view changed callback unsubscribes" (List.length views = 1)
+
+            let throwing =
+                MapView.onViewChanged map (fun _ _ _ -> failwith "callback failure")
+            Testing.testKey (WidgetTarget map) Key.Right (enum<Modifier> 0) |> ignore
+            throwing.Dispose()
+            let mutable afterThrow = 0
+            let okay =
+                MapView.onViewChanged map (fun _ _ _ -> afterThrow <- afterThrow + 1)
+            Testing.testKey (WidgetTarget map) Key.Right (enum<Modifier> 0) |> ignore
+            check "map view changed exception does not break later events" (afterThrow = 1)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.Label "destroy.callback" (fun label ->
+            let mutable destroyed = 0
+            let subscription =
+                WidgetEvents.onDestroy label (fun () -> destroyed <- destroyed + 1)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Widget.destroy label
+            check "widget destroy callback survives GC" (destroyed = 1)
+            subscription.Dispose())
+
+        withMountedWidget WidgetType.Label "destroy.disposed" (fun label ->
+            let mutable destroyed = 0
+            let subscription =
+                WidgetEvents.onDestroy label (fun () -> destroyed <- destroyed + 1)
+            subscription.Dispose()
+            Widget.destroy label
+            check "widget destroy callback unsubscribes" (destroyed = 0))
+
+        withMountedWidget WidgetType.Vbox "destroy.exception" (fun box ->
+            let mountLabel name =
+                match Widget.create WidgetType.Label with
+                | Error error ->
+                    eprintfn "FAIL test label: %s" (Error.toString error)
+                    failures <- failures + 1
+                    None
+                | Ok label ->
+                    Widget.setName label name
+                    Widget.addChild box label |> ignore
+                    Core.drawFrame() |> ignore
+                    Some label
+            match mountLabel "destroy.throwing" with
+            | None -> ()
+            | Some label ->
+                let throwing =
+                    WidgetEvents.onDestroy label (fun () -> failwith "callback failure")
+                Widget.destroy label
+                throwing.Dispose()
+                match mountLabel "destroy.after" with
+                | None -> ()
+                | Some next ->
+                    let mutable destroyed = 0
+                    let subscription =
+                        WidgetEvents.onDestroy next (fun () -> destroyed <- destroyed + 1)
+                    Widget.destroy next
+                    subscription.Dispose()
+                    check "widget destroy exception does not break later callbacks"
+                        (destroyed = 1))
+
+        withTestWindow (fun window ->
+            match Widget.create WidgetType.TextInput with
+            | Error error ->
+                eprintfn "FAIL test input: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok input ->
+                Window.setContent window input
+                Core.drawFrame() |> ignore
+                Core.waitFrame 0.0 |> ignore
+                let mutable widgetKeys = 0
+                let widgetSubscription =
+                    WidgetEvents.onEvent input (fun event ->
+                        if event.Type = EventType.KeyDown then
+                            widgetKeys <- widgetKeys + 1
+                        false)
+                let mutable seen = []
+                let hook =
+                    WindowEvents.onEventHook window (fun event ->
+                        seen <- event :: seen
+                        true)
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                Testing.testKey (WidgetTarget input) Key.A (enum<Modifier> 0) |> ignore
+                check "window event hook receives the typed event"
+                    (seen |> List.exists (fun event ->
+                        event.Type = EventType.KeyDown
+                        && event.Key = Key.A
+                        && event.Window = window))
+                check "window event hook returning true consumes the event"
+                    (widgetKeys = 0)
+                hook.Dispose()
+                Testing.testKey (WidgetTarget input) Key.B (enum<Modifier> 0) |> ignore
+                check "window event hook unsubscribes" (widgetKeys > 0)
+
+                let throwing =
+                    WindowEvents.onEventHook window (fun _ -> failwith "callback failure")
+                let before = widgetKeys
+                Testing.testKey (WidgetTarget input) Key.C (enum<Modifier> 0) |> ignore
+                check "window event hook exception falls back to not handled"
+                    (widgetKeys > before)
+                throwing.Dispose()
+
+                let mutable later = 0
+                let okay =
+                    WindowEvents.onEventHook window (fun _ ->
+                        later <- later + 1
+                        false)
+                Testing.testKey (WidgetTarget input) Key.D (enum<Modifier> 0) |> ignore
+                check "window event hook exception does not break later hooks" (later > 0)
+                okay.Dispose()
+                widgetSubscription.Dispose())
+
+        withMountedWidget WidgetType.Checkbox "check" (fun checkbox ->
+            let mutable changed = ValueNone
+            let sub = Checkbox.onChanged checkbox (fun value -> changed <- ValueSome value)
+            Testing.testClick checkbox |> ignore
+            check "checkbox changed callback" (changed = ValueSome true)
+            sub.Dispose())
+
+        withMountedWidget WidgetType.SpinBox "spin" (fun spinBox ->
+            Controls.spinBoxSetRange spinBox 0.0 10.0
+            Controls.spinBoxSetStep spinBox 1.0
+            Controls.spinBoxSetValue spinBox 0.0
+            Core.drawFrame() |> ignore
+            let mutable values = []
+            let sub = SpinBox.onChanged spinBox (fun value -> values <- value :: values)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testKey (WidgetTarget spinBox) Key.Up (enum<Modifier> 0) |> ignore
+            check "spin box changed callback receives the new value" (values = [1.0])
+            sub.Dispose()
+            Testing.testKey (WidgetTarget spinBox) Key.Up (enum<Modifier> 0) |> ignore
+            check "spin box callback unsubscribes" (values = [1.0])
+
+            let mutable afterThrow = 0
+            let throwing = SpinBox.onChanged spinBox (fun _ -> failwith "callback failure")
+            Testing.testKey (WidgetTarget spinBox) Key.Up (enum<Modifier> 0) |> ignore
+            throwing.Dispose()
+            let okay = SpinBox.onChanged spinBox (fun _ -> afterThrow <- afterThrow + 1)
+            Testing.testKey (WidgetTarget spinBox) Key.Up (enum<Modifier> 0) |> ignore
+            check "spin box callback exception does not break later events" (afterThrow = 1)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.ComboBox "combo" (fun comboBox ->
+            Controls.comboBoxAddItem comboBox "first" |> ignore
+            Controls.comboBoxAddItem comboBox "second" |> ignore
+            Controls.comboBoxAddItem comboBox "third" |> ignore
+            Controls.comboBoxSetSelected comboBox 0
+            Core.drawFrame() |> ignore
+            let mutable selected = []
+            let sub = ComboBox.onChanged comboBox (fun index -> selected <- index :: selected)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testKey (WidgetTarget comboBox) Key.Down (enum<Modifier> 0) |> ignore
+            check "combo box changed callback receives the new index" (selected = [1])
+            sub.Dispose()
+            Testing.testKey (WidgetTarget comboBox) Key.Down (enum<Modifier> 0) |> ignore
+            check "combo box callback unsubscribes" (selected = [1])
+
+            let mutable afterThrow = 0
+            Controls.comboBoxSetSelected comboBox 0
+            let throwing = ComboBox.onChanged comboBox (fun _ -> failwith "callback failure")
+            Testing.testKey (WidgetTarget comboBox) Key.Down (enum<Modifier> 0) |> ignore
+            throwing.Dispose()
+            Controls.comboBoxSetSelected comboBox 0
+            let okay = ComboBox.onChanged comboBox (fun _ -> afterThrow <- afterThrow + 1)
+            Testing.testKey (WidgetTarget comboBox) Key.Down (enum<Modifier> 0) |> ignore
+            check "combo box callback exception does not break later events" (afterThrow = 1)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.MenuItem "menu.item" (fun item ->
+            Controls.menuItemSetShortcut item Key.F5 (enum<Modifier> 0)
+            Core.drawFrame() |> ignore
+            Core.waitFrame 0.0 |> ignore
+            let mutable clicks = 0
+            let sub = MenuItem.onClicked item (fun () -> clicks <- clicks + 1)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testKey (WidgetTarget item) Key.F5 (enum<Modifier> 0) |> ignore
+            check "menu item callback survives GC" (clicks = 1)
+            sub.Dispose()
+            Testing.testKey (WidgetTarget item) Key.F5 (enum<Modifier> 0) |> ignore
+            check "menu item callback unsubscribes" (clicks = 1)
+
+            let mutable afterThrow = 0
+            let throwing = MenuItem.onClicked item (fun () -> failwith "callback failure")
+            Testing.testKey (WidgetTarget item) Key.F5 (enum<Modifier> 0) |> ignore
+            throwing.Dispose()
+            let okay = MenuItem.onClicked item (fun () -> afterThrow <- afterThrow + 1)
+            Testing.testKey (WidgetTarget item) Key.F5 (enum<Modifier> 0) |> ignore
+            check "menu item callback exception does not break later events" (afterThrow = 1)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.Table "table" (fun table ->
+            Controls.tableAddColumn table "name" 120.0f |> ignore
+            Controls.tableAddRow table (Some "first") |> ignore
+            Controls.tableAddRow table (Some "second") |> ignore
+            Core.drawFrame() |> ignore
+            Core.waitFrame 0.0 |> ignore
+            let mutable rows = []
+            let sub = Table.onSelectionChanged table (fun row -> rows <- row :: rows)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testKey (WidgetTarget table) Key.Down (enum<Modifier> 0) |> ignore
+            check "table selection callback receives the row" (rows = [0])
+            sub.Dispose()
+            Testing.testKey (WidgetTarget table) Key.Down (enum<Modifier> 0) |> ignore
+            check "table selection callback unsubscribes" (rows = [0])
+
+            let mutable afterThrow = 0
+            let throwing = Table.onSelectionChanged table (fun _ -> failwith "callback failure")
+            Testing.testKey (WidgetTarget table) Key.Up (enum<Modifier> 0) |> ignore
+            throwing.Dispose()
+            let okay = Table.onSelectionChanged table (fun row -> afterThrow <- afterThrow + row)
+            Testing.testKey (WidgetTarget table) Key.Down (enum<Modifier> 0) |> ignore
+            check "table selection callback exception does not break later events" (afterThrow = 1)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.Timeline "timeline" (fun timeline ->
+            let mutable times = []
+            let sub = Timeline.onTime timeline (fun time -> times <- time :: times)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testKey (WidgetTarget timeline) Key.Right (enum<Modifier> 0) |> ignore
+            check "timeline callback receives the time"
+                (times = [Tools.timelineGetTime timeline])
+            let firstTime = Tools.timelineGetTime timeline
+            sub.Dispose()
+            Testing.testKey (WidgetTarget timeline) Key.Right (enum<Modifier> 0) |> ignore
+            check "timeline callback unsubscribes"
+                (times = [firstTime])
+
+            let mutable afterThrow = 0
+            let throwing = Timeline.onTime timeline (fun _ -> failwith "callback failure")
+            Testing.testKey (WidgetTarget timeline) Key.Right (enum<Modifier> 0) |> ignore
+            throwing.Dispose()
+            let okay = Timeline.onTime timeline (fun _ -> afterThrow <- afterThrow + 1)
+            Testing.testKey (WidgetTarget timeline) Key.Right (enum<Modifier> 0) |> ignore
+            check "timeline callback exception does not break later events" (afterThrow = 1)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.TextEditor "editor.changed" (fun editor ->
+            let mutable changes = 0
+            let sub = TextEditorEvents.onChanged editor (fun () -> changes <- changes + 1)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testTypeText (WidgetTarget editor) "a" |> ignore
+            check "text editor changed callback survives GC" (changes = 1)
+            sub.Dispose()
+            Testing.testTypeText (WidgetTarget editor) "b" |> ignore
+            check "text editor changed callback unsubscribes" (changes = 1)
+
+            let mutable afterThrow = 0
+            let throwing = TextEditorEvents.onChanged editor (fun () -> failwith "callback failure")
+            Testing.testTypeText (WidgetTarget editor) "c" |> ignore
+            throwing.Dispose()
+            let okay = TextEditorEvents.onChanged editor (fun () -> afterThrow <- afterThrow + 1)
+            Testing.testTypeText (WidgetTarget editor) "d" |> ignore
+            check "text editor changed callback exception does not break later events"
+                (afterThrow = 1)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.TextEditor "editor.hover" (fun editor ->
+            let mutable hover : string option = Some "first tooltip"
+            let mutable positions = []
+            let subscription =
+                TextEditorEvents.onHover editor (fun line column ->
+                    positions <- (line, column) :: positions
+                    hover)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            let callback =
+                widgetCallback editor "hover"
+                :?> Raven.Raw.TextEditorHoverCallback
+            try
+                let first = callback.Invoke(editor.Value, 2, 3, 0n)
+                check "hover returns a UTF-8 copy"
+                    (Marshal.PtrToStringUTF8 first = "first tooltip")
+                check "hover receives the line and column" (positions = [(2, 3)])
+                hover <- Some "second tooltip"
+                let second = callback.Invoke(editor.Value, 4, 5, 0n)
+                check "hover replacement allocates a new buffer"
+                    (second <> 0n && second <> first)
+                check "hover copies the replacement"
+                    (Marshal.PtrToStringUTF8 second = "second tooltip")
+                hover <- None
+                check "hover None returns null"
+                    (callback.Invoke(editor.Value, 6, 7, 0n) = 0n)
+            finally
+                subscription.Dispose()
+            check "hover unsubscribes"
+                ((EventTestHooks.widget editor "hover").IsNone)
+
+            let stale = TextEditorEvents.onHover editor (fun _ _ -> Some "stale")
+            let staleCallback =
+                widgetCallback editor "hover"
+                :?> Raven.Raw.TextEditorHoverCallback
+            let stalePointer = staleCallback.Invoke(editor.Value, 0, 0, 0n)
+            check "stale hover returns a UTF-8 copy"
+                (Marshal.PtrToStringUTF8 stalePointer = "stale")
+            let current = TextEditorEvents.onHover editor (fun _ _ -> Some "current")
+            let currentCallback =
+                widgetCallback editor "hover"
+                :?> Raven.Raw.TextEditorHoverCallback
+            let currentPointer = currentCallback.Invoke(editor.Value, 1, 1, 0n)
+            check "current hover returns a UTF-8 copy"
+                (Marshal.PtrToStringUTF8 currentPointer = "current")
+            stale.Dispose()
+            check "stale hover dispose keeps the newer callback"
+                (match EventTestHooks.widget editor "hover" with
+                 | Some token -> obj.ReferenceEquals(token, currentCallback)
+                 | None -> false)
+            check "stale hover dispose keeps the newer buffer"
+                (Marshal.PtrToStringUTF8 currentPointer = "current")
+            current.Dispose()
+
+            let throwing =
+                TextEditorEvents.onHover editor (fun _ _ -> failwith "hover failure")
+            let throwingCallback =
+                widgetCallback editor "hover"
+                :?> Raven.Raw.TextEditorHoverCallback
+            check "hover exception falls back to null"
+                (throwingCallback.Invoke(editor.Value, 0, 0, 0n) = 0n)
+            throwing.Dispose())
+
+        withMountedWidget WidgetType.TileView "tile.dragData" (fun tileView ->
+            let mutable data : string option = Some "first payload"
+            let subscription = TileView.onDragData tileView (fun () -> data)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            let callback =
+                widgetCallback tileView "dragData"
+                :?> Raven.Raw.TileDragDataCallback
+            try
+                let first = callback.Invoke(tileView.Value, 0n)
+                check "tile drag data returns a UTF-8 copy"
+                    (Marshal.PtrToStringUTF8 first = "first payload")
+                data <- Some "second payload"
+                let second = callback.Invoke(tileView.Value, 0n)
+                check "tile drag data replacement allocates a new buffer"
+                    (second <> 0n && second <> first)
+                check "tile drag data copies the replacement"
+                    (Marshal.PtrToStringUTF8 second = "second payload")
+                data <- None
+                check "tile drag data None returns null"
+                    (callback.Invoke(tileView.Value, 0n) = 0n)
+            finally
+                subscription.Dispose()
+            check "tile drag data unsubscribes"
+                ((EventTestHooks.widget tileView "dragData").IsNone)
+
+            let throwing =
+                TileView.onDragData tileView (fun () -> failwith "drag data failure")
+            let throwingCallback =
+                widgetCallback tileView "dragData"
+                :?> Raven.Raw.TileDragDataCallback
+            check "tile drag data exception falls back to null"
+                (throwingCallback.Invoke(tileView.Value, 0n) = 0n)
+            throwing.Dispose())
+
+        withMountedWidget WidgetType.Table "table.activated" (fun table ->
+            Controls.tableAddColumn table "name" 120.0f |> ignore
+            Controls.tableAddRow table (Some "first") |> ignore
+            Controls.tableAddRow table (Some "second") |> ignore
+            Core.drawFrame() |> ignore
+            Core.waitFrame 0.0 |> ignore
+            Testing.testKey (WidgetTarget table) Key.Down (enum<Modifier> 0) |> ignore
+            let mutable rows = []
+            let sub = Table.onActivated table (fun row -> rows <- row :: rows)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            Testing.testKey (WidgetTarget table) Key.Enter (enum<Modifier> 0) |> ignore
+            check "table activated callback receives the row" (rows = [0])
+            sub.Dispose()
+            Testing.testKey (WidgetTarget table) Key.Enter (enum<Modifier> 0) |> ignore
+            check "table activated callback unsubscribes" (rows = [0])
+
+            let mutable afterThrow = 0
+            let throwing = Table.onActivated table (fun _ -> failwith "callback failure")
+            Testing.testKey (WidgetTarget table) Key.Enter (enum<Modifier> 0) |> ignore
+            throwing.Dispose()
+            let okay = Table.onActivated table (fun _ -> afterThrow <- afterThrow + 1)
+            Testing.testKey (WidgetTarget table) Key.Enter (enum<Modifier> 0) |> ignore
+            check "table activated callback exception does not break later events"
+                (afterThrow = 1)
+            okay.Dispose())
+
+        withMountedWidget WidgetType.TabView "tabs.close" (fun tabs ->
+            Layout.tabViewSetDocuments tabs 1
+            let addPage title =
+                match Widget.create WidgetType.Label with
+                | Error error ->
+                    eprintfn "FAIL test page: %s" (Error.toString error)
+                    failures <- failures + 1
+                    None
+                | Ok page ->
+                    Layout.tabViewAddTab tabs title page |> ignore
+                    Some page
+            let closeTab () =
+                Testing.testClickAt (WidgetTarget tabs) 10.0f 5.0f MouseButton.Middle 1
+                    (enum<Modifier> 0) |> ignore
+            match addPage "one" with
+            | None -> ()
+            | Some page ->
+                Core.drawFrame() |> ignore
+                Core.waitFrame 0.0 |> ignore
+                let mutable closed = []
+                let sub =
+                    TabView.onClose tabs (fun index content ->
+                        closed <- (index, content) :: closed
+                        true)
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                closeTab ()
+                check "tab close callback receives the index and the page"
+                    (closed = [(0, page)])
+                check "tab close callback true deletes the page"
+                    (Layout.tabViewGetTabCount tabs = 0)
+                sub.Dispose()
+
+                match addPage "two" with
+                | None -> ()
+                | Some _ ->
+                    Core.drawFrame() |> ignore
+                    Core.waitFrame 0.0 |> ignore
+                    closeTab ()
+                    check "tab close callback unsubscribes"
+                        (closed = [(0, page)] && Layout.tabViewGetTabCount tabs = 0)
+
+                    match addPage "three" with
+                    | None -> ()
+                    | Some _ ->
+                        Core.drawFrame() |> ignore
+                        Core.waitFrame 0.0 |> ignore
+                        let throwing =
+                            TabView.onClose tabs (fun _ _ -> failwith "callback failure")
+                        closeTab ()
+                        check "tab close callback exception keeps the page"
+                            (Layout.tabViewGetTabCount tabs = 1)
+                        throwing.Dispose()
+                        let mutable afterThrow = 0
+                        let okay =
+                            TabView.onClose tabs (fun _ _ ->
+                                afterThrow <- afterThrow + 1
+                                true)
+                        closeTab ()
+                        check "tab close callback exception does not break later events"
+                            (afterThrow = 1 && Layout.tabViewGetTabCount tabs = 0)
+                        okay.Dispose())
+
+        withMountedWidget WidgetType.Vbox "link" (fun box ->
+            match Widget.create WidgetType.Label with
+            | Error error ->
+                eprintfn "FAIL test label: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok label ->
+                Controls.labelSetText label "[task8](action:test.task8)"
+                Controls.labelSetMarkdown label true
+                Widget.addChild box label |> ignore
+                Core.drawFrame() |> ignore
+                Core.waitFrame 0.0 |> ignore
+                let _, _, _, height = Widget.getRect label
+                let clickLink () =
+                    Testing.testClickAt (WidgetTarget label) 4.0f (height * 0.5f)
+                        MouseButton.Left 1 (enum<Modifier> 0) |> ignore
+                let mutable links = []
+                let sub = Label.onLink label (fun url -> links <- url :: links)
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                clickLink ()
+                check "label link callback receives the address" (links = ["action:test.task8"])
+                sub.Dispose()
+                clickLink ()
+                check "label link callback unsubscribes" (links = ["action:test.task8"])
+
+                let mutable afterThrow = 0
+                let throwing = Label.onLink label (fun _ -> failwith "callback failure")
+                clickLink ()
+                throwing.Dispose()
+                let okay = Label.onLink label (fun _ -> afterThrow <- afterThrow + 1)
+                clickLink ()
+                check "label link callback exception does not break later events" (afterThrow = 1)
+                okay.Dispose())
+
+        withMountedWidget WidgetType.Slider "payload.number" (fun slider ->
+            Controls.sliderSetValue slider 0.75f
+            let mutable got = ValueNone
+            match Action.bindNumber "test.number" (fun value -> got <- ValueSome value) with
+            | Error error ->
+                eprintfn "FAIL Action.bindNumber: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok subscription ->
+                Action.fireFrom slider "test.number"
+                check "number action receives 0.75" (got = ValueSome 0.75)
+                subscription.Dispose()
+                Action.fireFrom slider "test.number"
+                check "number action unsubscribes" (got = ValueSome 0.75))
+
+        withMountedWidget WidgetType.TextInput "payload.text" (fun input ->
+            Controls.textInputSetText input "payload"
+            let mutable got = ValueNone
+            match Action.bindText "test.text" (fun value -> got <- ValueSome value) with
+            | Error error ->
+                eprintfn "FAIL Action.bindText: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok subscription ->
+                Action.fireFrom input "test.text"
+                check "text action receives payload" (got = ValueSome "payload")
+                subscription.Dispose()
+                Action.fireFrom input "test.text"
+                check "text action unsubscribes" (got = ValueSome "payload"))
+
+        withMountedWidget WidgetType.Checkbox "payload.flag" (fun checkbox ->
+            Controls.checkboxSetChecked checkbox true
+            let mutable got = ValueNone
+            match Action.bindFlag "test.flag" (fun value -> got <- ValueSome value) with
+            | Error error ->
+                eprintfn "FAIL Action.bindFlag: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok subscription ->
+                Action.fireFrom checkbox "test.flag"
+                check "flag action receives true" (got = ValueSome true)
+                subscription.Dispose()
+                Action.fireFrom checkbox "test.flag"
+                check "flag action unsubscribes" (got = ValueSome true))
+
+        withMountedWidget WidgetType.Slider "payload.rebind" (fun slider ->
+            let mutable plain = 0
+            let mutable typed = 0
+            match Action.bind "test.rebind.payload" (fun _ _ -> plain <- plain + 1) with
+            | Error error ->
+                eprintfn "FAIL Action.bind: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok plainSubscription ->
+                match Action.bindNumber "test.rebind.payload" (fun _ -> typed <- typed + 1) with
+                | Error error ->
+                    eprintfn "FAIL Action.bindNumber: %s" (Error.toString error)
+                    failures <- failures + 1
+                | Ok numberSubscription ->
+                    plainSubscription.Dispose()
+                    Action.fireFrom slider "test.rebind.payload"
+                    check "disposing the replaced plain binding keeps the payload binding"
+                        (plain = 0 && typed = 1)
+                    numberSubscription.Dispose())
+
+        withMountedWidget WidgetType.Slider "payload.reverse" (fun slider ->
+            let mutable plain = 0
+            match Action.bindNumber "test.reverse" (fun _ -> ()) with
+            | Error error ->
+                eprintfn "FAIL Action.bindNumber: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok numberSubscription ->
+                match Action.bind "test.reverse" (fun _ _ -> plain <- plain + 1) with
+                | Error error ->
+                    eprintfn "FAIL Action.bind: %s" (Error.toString error)
+                    failures <- failures + 1
+                | Ok plainSubscription ->
+                    numberSubscription.Dispose()
+                    Action.fireFrom slider "test.reverse"
+                    check "disposing the replaced payload binding keeps the plain binding"
+                        (plain = 1)
+                    plainSubscription.Dispose())
+
+        withTestWindow (fun window ->
+            let makeLabel name =
+                match Widget.create WidgetType.Label with
+                | Ok label ->
+                    Widget.setName label name
+                    Window.setContent window label
+                    Core.waitFrame 0.0 |> ignore
+                    label
+                | Error error -> failwith (Error.toString error)
+
+            let first = makeLabel "ref.status"
+            let reference = WidgetRef(window, "ref.status")
+            check "WidgetRef gets the widget" (reference.Get().Value = first.Value)
+
+            Widget.destroy first
+            let second = makeLabel "ref.status"
+            check "WidgetRef refreshes a stale handle" (reference.Get().Value = second.Value)
+
+            let missing = WidgetRef(window, "ref.missing")
+            check "WidgetRef.TryGet missing" (missing.TryGet().IsNone)
+            check "WidgetRef.Get missing throws"
+                (try missing.Get() |> ignore; false
+                 with :? InvalidOperationException -> true))
+
+        check "number action with an empty name is an error"
+            ((Action.bindNumber "" (fun _ -> ())).IsError)
+        check "text action with an empty name is an error"
+            ((Action.bindText "" (fun _ -> ())).IsError)
+        check "flag action with an empty name is an error"
+            ((Action.bindFlag "" (fun _ -> ())).IsError)
+
+        let red : Pixels =
+            { Data = [| 255uy; 0uy; 0uy; 255uy |]
+              Width = 1
+              Height = 1 }
+        match Resources.imageEncodePng red with
+        | ValueNone -> check "PNG round trip encodes" false
+        | ValueSome png ->
+            check "PNG round trip encodes" (png.Length > 0)
+            match Resources.imageDecode png with
+            | ValueNone -> check "PNG round trip decodes" false
+            | ValueSome decoded ->
+                check "PNG round trip keeps the size"
+                    (decoded.Width = 1 && decoded.Height = 1)
+                check "PNG round trip keeps the RGBA bytes" (decoded.Data = red.Data)
+
+        let twoByTwo : Pixels =
+            { Data = Array.init 16 (fun index -> byte (index * 16))
+              Width = 2
+              Height = 2 }
+        match Resources.textureCreateFromPixels twoByTwo with
+        | Error error ->
+            eprintfn "FAIL textureCreateFromPixels: %s" (Error.toString error)
+            failures <- failures + 1
+        | Ok texture ->
+            check "textureCreateFromPixels is valid" (Resources.textureIsValid texture)
+            check "textureCreateFromPixels keeps the size"
+                (Resources.textureGetSize texture = (2, 2))
+            check "texture handles are Texture values (compile-time)"
+                (ignore (texture : Texture); true)
+            withMountedWidget WidgetType.Image "texture.image" (fun image ->
+                Controls.imageSetTexture image (Some texture)
+                check "imageSetTexture accepts a Texture option" (Resources.textureIsValid texture))
+            try
+                Resources.textureUpdate texture
+                    { twoByTwo with Data = Array.create 16 7uy }
+                check "textureUpdate accepts new pixels"
+                    (Resources.textureIsValid texture
+                     && Resources.textureGetSize texture = (2, 2))
+            with error ->
+                eprintfn "FAIL textureUpdate: %s" error.Message
+                failures <- failures + 1
+            Resources.textureDestroy texture
+
+        check "fileRead of a missing file is ValueNone"
+            ((Resources.fileRead "/nonexistent/raven-fsharp-task-11").IsNone)
+
+        let emptyPath = Path.GetTempFileName()
+        try
+            match Resources.fileRead emptyPath with
+            | ValueSome bytes ->
+                check "fileRead of an empty file gives an empty array" (bytes.Length = 0)
+            | ValueNone ->
+                check "fileRead of an empty file gives an empty array" false
+        finally
+            File.Delete emptyPath
+
+        // The event marshalling helpers are internal so the tests can call
+        // them with raw structs of their own: the null backend sends no pen,
+        // gesture or external drop, and Raven owns the pointers during the
+        // callback only.
+        let penPointer = Marshal.AllocHGlobal(sizeof<Raven.Raw.PenEvent>)
+        try
+            let mutable rawPen = Unchecked.defaultof<Raven.Raw.PenEvent>
+            rawPen.phase <- Raven.Raw.PenPhase.Move
+            rawPen.window <- 71u
+            rawPen.target <- 72u
+            rawPen.x <- 1.5f
+            rawPen.y <- 2.5f
+            rawPen.local_x <- 3.5f
+            rawPen.local_y <- 4.5f
+            rawPen.pressure <- 0.75f
+            rawPen.raw_pressure <- 0.5f
+            rawPen.tilt_x <- 10.0f
+            rawPen.tilt_y <- -20.0f
+            rawPen.rotation <- 45.0f
+            rawPen.eraser <- 1
+            rawPen.buttons <- uint32 (int Raven.Raw.PenButton.Barrel)
+            rawPen.modifiers <- uint32 (int Raven.Raw.Modifier.Shift)
+            Marshal.StructureToPtr(rawPen, penPointer, false)
+            let pen = EventMarshal.pen penPointer
+            check "EventMarshal.pen converts every field"
+                (pen.Phase = PenPhase.Move
+                 && pen.Window = Window.FromRaw 71u
+                 && pen.Target = Widget.FromRaw 72u
+                 && pen.X = 1.5f
+                 && pen.Y = 2.5f
+                 && pen.LocalX = 3.5f
+                 && pen.LocalY = 4.5f
+                 && pen.Pressure = 0.75f
+                 && pen.RawPressure = 0.5f
+                 && pen.TiltX = 10.0f
+                 && pen.TiltY = -20.0f
+                 && pen.Rotation = 45.0f
+                 && pen.Eraser
+                 && pen.Buttons = PenButton.Barrel
+                 && pen.Modifiers = Modifier.Shift)
+        finally
+            Marshal.FreeHGlobal penPointer
+
+        let gesturePointer = Marshal.AllocHGlobal(sizeof<Raven.Raw.GestureEvent>)
+        try
+            let mutable rawGesture = Unchecked.defaultof<Raven.Raw.GestureEvent>
+            rawGesture.phase <- Raven.Raw.GesturePhase.Update
+            rawGesture.window <- 73u
+            rawGesture.target <- 74u
+            rawGesture.x <- 5.0f
+            rawGesture.y <- 6.0f
+            rawGesture.local_x <- 7.0f
+            rawGesture.local_y <- 8.0f
+            rawGesture.scale <- 1.5f
+            rawGesture.scale_delta <- 1.1f
+            rawGesture.pan_x <- 9.0f
+            rawGesture.pan_y <- 10.0f
+            rawGesture.rotation <- 30.0f
+            rawGesture.kind <- Raven.Raw.GestureKind.Pinch
+            rawGesture.device <- Raven.Raw.GestureDevice.Touchscreen
+            rawGesture.fingers <- 2
+            rawGesture.total_x <- 11.0f
+            rawGesture.total_y <- 12.0f
+            rawGesture.rotation_delta <- 5.0f
+            rawGesture.cancelled <- 1
+            Marshal.StructureToPtr(rawGesture, gesturePointer, false)
+            let gesture = EventMarshal.gesture gesturePointer
+            check "EventMarshal.gesture converts every field"
+                (gesture.Phase = GesturePhase.Update
+                 && gesture.Window = Window.FromRaw 73u
+                 && gesture.Target = Widget.FromRaw 74u
+                 && gesture.X = 5.0f
+                 && gesture.Y = 6.0f
+                 && gesture.LocalX = 7.0f
+                 && gesture.LocalY = 8.0f
+                 && gesture.Scale = 1.5f
+                 && gesture.ScaleDelta = 1.1f
+                 && gesture.PanX = 9.0f
+                 && gesture.PanY = 10.0f
+                 && gesture.Rotation = 30.0f
+                 && gesture.Kind = GestureKind.Pinch
+                 && gesture.Device = GestureDevice.Touchscreen
+                 && gesture.Fingers = 2
+                 && gesture.TotalX = 11.0f
+                 && gesture.TotalY = 12.0f
+                 && gesture.RotationDelta = 5.0f
+                 && gesture.Cancelled)
+        finally
+            Marshal.FreeHGlobal gesturePointer
+
+        let firstPathPointer = Marshal.StringToCoTaskMemUTF8("/tmp/raven-one")
+        let secondPathPointer = Marshal.StringToCoTaskMemUTF8("/tmp/raven-two")
+        let dropTextPointer = Marshal.StringToCoTaskMemUTF8("dropped text")
+        let pathArray = Marshal.AllocHGlobal(2 * IntPtr.Size)
+        Marshal.WriteIntPtr(pathArray, 0, firstPathPointer)
+        Marshal.WriteIntPtr(pathArray, IntPtr.Size, secondPathPointer)
+        let dropPointer = Marshal.AllocHGlobal(sizeof<Raven.Raw.DropEvent>)
+        try
+            let mutable rawDrop = Unchecked.defaultof<Raven.Raw.DropEvent>
+            rawDrop.phase <- Raven.Raw.DropPhase.Dropped
+            rawDrop.window <- 75u
+            rawDrop.x <- 13.0f
+            rawDrop.y <- 14.0f
+            rawDrop.local_x <- 15.0f
+            rawDrop.local_y <- 16.0f
+            rawDrop.paths <- pathArray
+            rawDrop.path_count <- 2
+            rawDrop.text <- dropTextPointer
+            rawDrop.drag_type <- 0n
+            rawDrop.drag_source <- 76u
+            Marshal.StructureToPtr(rawDrop, dropPointer, false)
+            let drop = EventMarshal.drop dropPointer
+            check "EventMarshal.drop copies the paths"
+                (drop.Paths = ["/tmp/raven-one"; "/tmp/raven-two"])
+            check "EventMarshal.drop copies the text and the widget"
+                (drop.Text = Some "dropped text"
+                 && drop.DragType = None
+                 && drop.DragSource = Some (Widget.FromRaw 76u))
+            check "EventMarshal.drop converts every field"
+                (drop.Phase = DropPhase.Dropped
+                 && drop.Window = Window.FromRaw 75u
+                 && drop.X = 13.0f
+                 && drop.Y = 14.0f
+                 && drop.LocalX = 15.0f
+                 && drop.LocalY = 16.0f)
+        finally
+            Marshal.FreeHGlobal dropPointer
+            Marshal.FreeHGlobal pathArray
+            Marshal.FreeCoTaskMem firstPathPointer
+            Marshal.FreeCoTaskMem secondPathPointer
+            Marshal.FreeCoTaskMem dropTextPointer
+
+        let dialogDesc : FileDialogDesc =
+            { Parent = None
+              Title = Some "raven file dialog"
+              Directory = Some "/tmp"
+              FileName = Some "raven.txt"
+              Filters =
+                [ { Name = "Images"; Patterns = "*.png;*.jpg" }
+                  { Name = "Text"; Patterns = "*.txt" } ]
+              DefaultExtension = Some "txt"
+              Flags = FileDialogFlags.Multiple ||| FileDialogFlags.ShowHidden }
+
+        // Constructing a pin registers it; Dispose removes it exactly once.
+        let directPins = new DeviceFilesImpl.PinnedFileDialog(dialogDesc)
+        check "pinned file dialog is active after construction"
+            (DeviceFilesImpl.activeRequestCount () = 1)
+        check "pinned file dialog exposes its native structure"
+            (directPins.Pointer <> 0n)
+        (directPins :> IDisposable).Dispose()
+        check "pinned file dialog is inactive after dispose"
+            (DeviceFilesImpl.activeRequestCount () = 0)
+        let repeatedDisposeThrew =
+            try
+                (directPins :> IDisposable).Dispose()
+                false
+            with _ -> true
+        check "pinned file dialog dispose is repeatable" (not repeatedDisposeThrew)
+        check "repeated dispose leaves no active request"
+            (DeviceFilesImpl.activeRequestCount () = 0)
+
+        FileDialogDesc.withRaw dialogDesc (fun raw ->
+            check "file dialog parent is R_INVALID_ID without a window"
+                (raw.parent = Raven.Raw.R_INVALID_ID)
+            check "file dialog pins the optional strings"
+                (Marshal.PtrToStringUTF8 raw.title = "raven file dialog"
+                 && Marshal.PtrToStringUTF8 raw.directory = "/tmp"
+                 && Marshal.PtrToStringUTF8 raw.file_name = "raven.txt"
+                 && Marshal.PtrToStringUTF8 raw.default_extension = "txt")
+            check "file dialog pins every filter" (raw.filter_count = 2)
+            let first =
+                Marshal.PtrToStructure<Raven.Raw.FileFilter>(raw.filters)
+            let second =
+                Marshal.PtrToStructure<Raven.Raw.FileFilter>(
+                    raw.filters + nativeint (sizeof<Raven.Raw.FileFilter>))
+            check "file dialog filter names round-trip"
+                (Marshal.PtrToStringUTF8 first.name = "Images"
+                 && Marshal.PtrToStringUTF8 second.name = "Text")
+            check "file dialog filter patterns round-trip"
+                ((Marshal.PtrToStringUTF8 first.patterns = "*.png;*.jpg")
+                 && (Marshal.PtrToStringUTF8 second.patterns = "*.txt"))
+            check "file dialog copies the flags"
+                (raw.flags = uint32 (int dialogDesc.Flags)))
+
+        withTestWindow (fun window ->
+            let parentDesc = { dialogDesc with Parent = Some window }
+            FileDialogDesc.withRaw parentDesc (fun raw ->
+                check "file dialog passes the parent window" (raw.parent = window.Value))
+
+            // The null backend has no file picker: the Raven browser opens.
+            // Cancel it from a timer so the request completes before the
+            // timeout; no user can answer in a headless run.
+            let timer =
+                match Core.timerStart 0.01 true (fun () ->
+                    Testing.testKey (WindowTarget window) Key.Escape
+                        (enum<Modifier> 0) |> ignore) with
+                | Ok value -> Some value
+                | Error error ->
+                    eprintfn "FAIL openFileAsync timer: %s" (Error.toString error)
+                    failures <- failures + 1
+                    None
+            let desc = { parentDesc with Flags = FileDialogFlags.Raven }
+            let request = Async.StartImmediateAsTask(DeviceFiles.openFileAsync desc)
+            let guarded =
+                async {
+                    let! child = Async.StartChild(Async.AwaitTask request, 5000)
+                    return! child
+                }
+            let task = Async.StartImmediateAsTask guarded
+            let deadline = DateTime.UtcNow.AddSeconds 6.0
+            while not task.IsCompleted && DateTime.UtcNow < deadline do
+                Core.waitFrame 0.01 |> ignore
+            match timer with
+            | Some value -> Core.timerStop value
+            | None -> ()
+            if task.IsCompletedSuccessfully then
+                let files, result = task.Result
+                check "openFileAsync completes with Unsupported or Cancelled"
+                    ((result = DeviceResult.Unsupported || result = DeviceResult.Cancelled)
+                     && files.IsEmpty)
+                if result <> DeviceResult.Unsupported && result <> DeviceResult.Cancelled then
+                    eprintfn "openFileAsync returned %A with %d file(s)" result files.Length
+            else
+                if task.IsFaulted then
+                    eprintfn "FAIL openFileAsync: %s" task.Exception.Message
+                else
+                    eprintfn "FAIL openFileAsync: no completion before the timeout"
+                check "openFileAsync completes with Unsupported or Cancelled" false
+
+            // The callback disposed the pin; no request stays active.
+            check "openFileAsync leaves no active request"
+                (DeviceFilesImpl.activeRequestCount () = 0))
+
+        withTestWindow (fun window ->
+            match Window.capture window with
+            | ValueSome pixels ->
+                check "Window.capture has a positive size"
+                    (pixels.Width > 0 && pixels.Height > 0)
+            | ValueNone -> check "Window.capture has a positive size" false)
+
+        check "Pixels.validate rejects a wrong length"
+            (try
+                Pixels.validate { Data = Array.zeroCreate 3; Width = 1; Height = 1 }
+                false
+             with :? ArgumentException -> true)
+
+        withMountedWidget WidgetType.Custom "custom.measure" (fun widget ->
+            // The content of a window fills it by default; align the custom
+            // widget so its measured size is the size of its rect.
+            Widget.slotSetHalign widget HAlign.Left
+            Widget.slotSetValign widget VAlign.Top
+            let mutable measures = 0
+            let subscribe () =
+                Custom.onMeasure widget (fun () ->
+                    measures <- measures + 1
+                    40.0f, 20.0f)
+            let subscription = subscribe ()
+            Core.drawFrame() |> ignore
+            let _x, _y, width, height = Widget.getRect widget
+            check "custom measure sizes the widget"
+                (abs (width - 40.0f) <= 1.0f && abs (height - 20.0f) <= 1.0f)
+
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            GC.Collect()
+            Widget.invalidate widget
+            Core.drawFrame() |> ignore
+            check "custom measure survives GC" (measures >= 2)
+
+            let before = measures
+            subscription.Dispose()
+            Widget.invalidate widget
+            Core.drawFrame() |> ignore
+            check "custom measure unsubscribes" (measures = before))
+
+        withMountedWidget WidgetType.Custom "custom.measure.rebind" (fun widget ->
+            let mutable replaced = 0
+            let mutable newer = 0
+            let first =
+                Custom.onMeasure widget (fun () ->
+                    replaced <- replaced + 1
+                    10.0f, 10.0f)
+            let second =
+                Custom.onMeasure widget (fun () ->
+                    newer <- newer + 1
+                    40.0f, 20.0f)
+            first.Dispose()
+            Widget.invalidate widget
+            Core.drawFrame() |> ignore
+            check "disposing a replaced measure callback keeps the newer one"
+                (replaced = 0 && newer > 0)
+            second.Dispose())
+
+        withMountedWidget WidgetType.Custom "custom.measure.failure" (fun widget ->
+            Widget.slotSetHalign widget HAlign.Left
+            Widget.slotSetValign widget VAlign.Top
+            let subscription =
+                Custom.onMeasure widget (fun () -> failwith "measure failure")
+            Core.drawFrame() |> ignore
+            let _x, _y, width, height = Widget.getRect widget
+            check "throwing measure handler leaves 0 x 0" (width = 0.0f && height = 0.0f)
+            subscription.Dispose())
+
+        withMountedWidget WidgetType.Custom "custom.paint" (fun widget ->
+            let mutable paints = 0
+            let subscribe () =
+                Custom.onPaint widget (fun painter width height ->
+                    // Every method must reach the raw draw functions; the
+                    // geometry is not read back by the null backend.
+                    let color = { R = 1.0f; G = 0.5f; B = 0.25f; A = 1.0f }
+                    let rect = { X = 1.0f; Y = 2.0f; Width = width - 2.0f; Height = height - 4.0f }
+                    painter.Rect(rect, 2.0f, color)
+                    painter.RectOutline(rect, 2.0f, 1.0f, color)
+                    painter.Circle(width / 2.0f, height / 2.0f, 3.0f, color)
+                    painter.Line(0.0f, 0.0f, width, height, 1.0f, color)
+                    painter.Curve(0.0f, 0.0f, 1.0f, 0.0f, 2.0f, 3.0f, 4.0f, 4.0f, 1.0f, color)
+                    painter.Triangle(0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, color)
+                    painter.Text(None, 12.0f, 0.0f, 12.0f, "paint", color)
+                    painter.PushClip(rect)
+                    painter.PopClip()
+                    paints <- paints + 1)
+            let subscription = subscribe ()
+            Core.drawFrame() |> ignore
+            check "custom paint fires once per frame" (paints = 1)
+
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            GC.Collect()
+            Widget.invalidate widget
+            Core.drawFrame() |> ignore
+            check "custom paint survives GC" (paints = 2)
+
+            subscription.Dispose()
+            Widget.invalidate widget
+            Core.drawFrame() |> ignore
+            check "custom paint unsubscribes" (paints = 2))
+
+        withMountedWidget WidgetType.Custom "custom.paint.image" (fun widget ->
+            let pixels : Pixels =
+                { Data = Array.create 16 255uy
+                  Width = 2
+                  Height = 2 }
+            match Resources.textureCreateFromPixels pixels with
+            | Error error ->
+                eprintfn "FAIL textureCreateFromPixels: %s" (Error.toString error)
+                failures <- failures + 1
+                check "custom paint draws an image" false
+            | Ok texture ->
+                try
+                    let mutable painted = 0
+                    use subscription =
+                        Custom.onPaint widget (fun painter _ _ ->
+                            painter.Image(
+                                texture,
+                                { X = 0.0f; Y = 0.0f; Width = 2.0f; Height = 2.0f },
+                                { R = 1.0f; G = 1.0f; B = 1.0f; A = 1.0f })
+                            painted <- painted + 1)
+                    let frameThrew =
+                        try
+                            Core.drawFrame() |> ignore
+                            false
+                        with _ -> true
+                    check "custom paint draws an image without throwing"
+                        (not frameThrew)
+                    check "custom paint image callback fires" (painted = 1)
+                finally
+                    Resources.textureDestroy texture)
+
+        withMountedWidget WidgetType.Custom "custom.paint.rebind" (fun widget ->
+            let mutable replaced = 0
+            let mutable newer = 0
+            let first = Custom.onPaint widget (fun _ _ _ -> replaced <- replaced + 1)
+            let second = Custom.onPaint widget (fun _ _ _ -> newer <- newer + 1)
+            first.Dispose()
+            Core.drawFrame() |> ignore
+            check "disposing a replaced paint callback keeps the newer one"
+                (replaced = 0 && newer = 1)
+            second.Dispose())
+
+        withMountedWidget WidgetType.Custom "custom.paint.failure" (fun widget ->
+            let throwing =
+                Custom.onPaint widget (fun _ _ _ -> failwith "paint failure")
+            Core.drawFrame() |> ignore
+            let mutable painted = 0
+            let next = Custom.onPaint widget (fun _ _ _ -> painted <- painted + 1)
+            Core.drawFrame() |> ignore
+            check "throwing paint handler keeps the next frame painting" (painted = 1)
+            next.Dispose()
+            throwing.Dispose())
+
+        withMountedWidget WidgetType.Label "pipeline.widget" (fun label ->
+            label |> Pipeline.Widget.setEnabled false
+            check "Pipeline.Widget.setEnabled disables a label" (not (Widget.isEnabled label))
+            label |> Pipeline.Widget.setEnabled true
+            check "Pipeline.Widget.setEnabled enables a label" (Widget.isEnabled label)
+            label |> Pipeline.Widget.setVisible Visibility.Hidden
+            check "Pipeline.Widget.setVisible hides a label"
+                (Widget.getVisibility label = Visibility.Hidden)
+            label |> Pipeline.Widget.setName "pipeline.renamed"
+            check "Pipeline.Widget.setName renames a label"
+                (Widget.getName label = "pipeline.renamed"))
+
+        let mutable scopedWindow : Window voption = ValueNone
+        let scopedResult =
+            App.withWindow (fun window ->
+                scopedWindow <- ValueSome window
+                41)
+        check "App.withWindow returns the body result" (scopedResult = 41)
+        check "App.withWindow destroys the window"
+            (match scopedWindow with
+             | ValueSome window -> not (Window.isValid window)
+             | ValueNone -> false)
+
+        let mutable throwingWindow : Window voption = ValueNone
+        let windowThrew =
+            try
+                App.withWindow (fun window ->
+                    throwingWindow <- ValueSome window
+                    failwith "window scope") |> ignore
+                false
+            with _ -> true
+        check "App.withWindow destroys the window when the body throws"
+            (windowThrew
+             && match throwingWindow with
+                | ValueSome window -> not (Window.isValid window)
+                | ValueNone -> false)
+
+        // A pin with no callback must be freed by the shutdown cleanup after
+        // Rshutdown, which is why Dispose touches no Raven API.
+        let pendingPins = new DeviceFilesImpl.PinnedFileDialog(dialogDesc)
+        check "pending file dialog is active before shutdown"
+            (DeviceFilesImpl.activeRequestCount () = 1)
+        // Allocate the pinned structure too, so shutdown must free it.
+        check "pending file dialog exposes its native structure"
+            (pendingPins.Pointer <> 0n)
+        Core.shutdown()
+        check "shutdown releases pending file dialog pins"
+            (DeviceFilesImpl.activeRequestCount () = 0)
+        check "shutdown" (not (Core.isInitialized()))
+
+        let appCode =
+            App.run { Core.defaultInitDesc with Backend = Backend.Null; Headless = true } (fun () -> 7)
+        check "App.run returns the body code" (appCode = 7)
+        check "App.run leaves Raven shut down" (not (Core.isInitialized()))
+
+        let appFailureCode =
+            App.run { Core.defaultInitDesc with Backend = Backend.Null; Headless = true } (fun () ->
+                failwith "app body")
+        check "App.run converts a body exception to 1" (appFailureCode = 1)
+        check "App.run leaves Raven shut down after an exception"
+            (not (Core.isInitialized()))
+
+        let appLoopCode =
+            App.run { Core.defaultInitDesc with Backend = Backend.Null; Headless = true } (fun () ->
+                Core.quit 9
+                App.runLoop ())
+        check "App.runLoop returns the exit code" (appLoopCode = 9)
+        check "App.runLoop leaves Raven shut down" (not (Core.isInitialized()))
+
+        if failures = 0 then
+            printfn "raven F# tests: ok"
+            0
+        else
+            eprintfn "raven F# tests: %d failure(s)" failures
+            1

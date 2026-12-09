@@ -1,0 +1,29 @@
+opam-version: "2.0"
+name: "raven-gui-static"
+version: "0.3.1"
+synopsis: "Static OCaml bindings for Raven"
+description: """
+The static implementation of the functional OCaml API of raven-gui. Add
+raven-gui-static to an executable's Dune libraries to link libraven.a instead
+of loading the shared library; PKG_CONFIG_PATH must find the installed
+raven.pc.
+"""
+maintainer: "Oscar Soirey <oscarsoirey.contact@gmail.com>"
+authors: "Oscar Soirey"
+license: "Apache-2.0"
+homepage: "https://github.com/oscar-soirey/Raven"
+bug-reports: "https://github.com/oscar-soirey/Raven/issues"
+dev-repo: "git+https://github.com/oscar-soirey/Raven.git"
+depends: [
+  "ocaml" {>= "5.1"}
+  "dune" {>= "3.20"}
+  "raven-gui" {= version}
+  "ctypes" {>= "0.23"}
+  "ctypes-foreign" {>= "0.23"}
+  "integers"
+  "dune-configurator"
+  "conf-pkg-config"
+]
+build: [
+  ["dune" "build" "-p" "raven-gui,raven-gui-static" "-j" jobs "@install"]
+]

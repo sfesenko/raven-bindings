@@ -1,0 +1,17 @@
+; Regression tests of the generated binding. They run against the dynamic
+; implementation and need the Raven shared library:
+;
+;   RAVEN_LIBRARY=/path/to/libraven.so dune runtest
+;
+; Without RAVEN_LIBRARY the rule is disabled: the tests are not part of the
+; installed packages and a tree without Raven still builds.
+
+(executable
+ (name test_raven)
+ (modules test_raven)
+ (libraries raven-gui ctypes ctypes-foreign unix))
+
+(rule
+ (alias runtest)
+ (enabled_if (<> %{env:RAVEN_LIBRARY=} ""))
+ (action (run ./test_raven.exe)))

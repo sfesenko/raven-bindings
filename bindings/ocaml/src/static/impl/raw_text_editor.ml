@@ -1,0 +1,79 @@
+(* Generated from the C headers by tools/bindgen: do not edit. *)
+
+open Ctypes
+
+module Raw = struct
+  module Impl = Raven_static_desc.Raven_static_text_editor_desc.Functions (Raven_static_text_editor_bindings)
+  include Impl
+end
+
+include Raw
+
+let rtext_editor_set_cursor editor ~line ~column =
+  Raw.rtext_editor_set_cursor editor line column
+
+let rtext_editor_get_cursor editor =
+  let line_out = allocate int (0) in
+  let column_out = allocate int (0) in
+  Raw.rtext_editor_get_cursor editor line_out column_out;
+  (!@line_out, !@column_out)
+
+let rtext_editor_select editor ~from_line ~from_column ~to_line ~to_column =
+  Raw.rtext_editor_select editor from_line from_column to_line to_column
+
+let rtext_editor_get_selection editor =
+  let from_line_out = allocate int (0) in
+  let from_column_out = allocate int (0) in
+  let to_line_out = allocate int (0) in
+  let to_column_out = allocate int (0) in
+  let result = Raw.rtext_editor_get_selection editor from_line_out from_column_out to_line_out to_column_out in
+  (result, !@from_line_out, !@from_column_out, !@to_line_out, !@to_column_out)
+
+let rtext_editor_add_cursor editor ~line ~column =
+  Raw.rtext_editor_add_cursor editor line column
+
+let rtext_editor_add_selection editor ~from_line ~from_column ~to_line ~to_column =
+  Raw.rtext_editor_add_selection editor from_line from_column to_line to_column
+
+let rtext_editor_get_cursor_at editor index =
+  let line_out = allocate int (0) in
+  let column_out = allocate int (0) in
+  let anchor_line_out = allocate int (0) in
+  let anchor_column_out = allocate int (0) in
+  let result = Raw.rtext_editor_get_cursor_at editor index line_out column_out anchor_line_out anchor_column_out in
+  (result, !@line_out, !@column_out, !@anchor_line_out, !@anchor_column_out)
+
+let rtext_editor_set_font ~editor ~font size =
+  Raw.rtext_editor_set_font editor font size
+
+let rlanguage_get name =
+  let desc_out = Raven_common.Helpers.make_zeroed Raven_common.Types.r_language_desc in
+  let result = Raw.rlanguage_get name (addr desc_out) in
+  (result, desc_out)
+
+let rtext_editor_get_token editor ~line ~column =
+  Raw.rtext_editor_get_token editor line column
+
+let rtext_editor_add_completion_insert editor text ~detail ~insert =
+  Raw.rtext_editor_add_completion_insert editor text detail insert
+
+let rtext_editor_add_marker editor ~line ~from_column ~to_column ~kind message =
+  Raw.rtext_editor_add_marker editor line from_column to_column kind message
+
+let rtext_editor_get_match editor index =
+  let line_out = allocate int (0) in
+  let from_column_out = allocate int (0) in
+  let to_column_out = allocate int (0) in
+  let result = Raw.rtext_editor_get_match editor index line_out from_column_out to_column_out in
+  (result, !@line_out, !@from_column_out, !@to_column_out)
+
+let rtheme_set_token_color token ~r ~g ~b ~a =
+  Raw.rtheme_set_token_color token r g b a
+
+let rtheme_get_token_color token =
+  let r_out = allocate float (0.0) in
+  let g_out = allocate float (0.0) in
+  let b_out = allocate float (0.0) in
+  let a_out = allocate float (0.0) in
+  Raw.rtheme_get_token_color token r_out g_out b_out a_out;
+  (!@r_out, !@g_out, !@b_out, !@a_out)

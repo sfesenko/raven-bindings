@@ -1,0 +1,731 @@
+-- The class system: declarative specs in, objects with properties and methods out.
+local ffi = require("ffi")
+local values = require("raven.values")
+
+local M = {}
+
+M.specials = {}
+
+-- Reusable out-parameter buffers for the multi-value getters. The UI runs on a
+-- single thread and each getter copies the values into a fresh table before
+-- returning, so sharing these is safe and avoids a per-call ffi.new.
+local f4 = ffi.new("float[4]")
+local f3 = ffi.new("float[3]")
+local f2 = ffi.new("float[2]")
+local i2 = ffi.new("int[2]")
+
+local function off(fn)
+	if jit then jit.off(fn) end
+	return fn
+end
+
+local function as_spec(value)
+	if type(value) == "string" then return { fn = value } end
+	return value or {}
+end
+
+local function convert_to(raw, kind, value)
+	if kind == "string" then
+		if value == nil then return nil end
+		return tostring(value)
+	elseif kind == "bool" then
+		return value and 1 or 0
+	elseif kind == "number" or kind == "int" then
+		return tonumber(value)
+	elseif kind and kind:sub(1, 5) == "enum:" then
+		return values.enum(raw, kind:sub(6), value)
+	end
+	return value
+end
+
+local function convert_from(raw, kind, value)
+	if kind == "string" then
+		return values.text(value)
+	elseif kind == "bool" then
+		return values.bool(value)
+	elseif kind == "number" or kind == "int" then
+		return tonumber(value)
+	elseif kind and kind:sub(1, 5) == "enum:" then
+		return values.enum_name(raw, kind:sub(6), value)
+	end
+	return value
+end
+
+local function convert_event(kind, value)
+	if kind == "string" then
+		return values.text(value)
+	elseif kind == "bool" then
+		return values.bool(value)
+	elseif kind == "index" then
+		return tonumber(value) + 1
+	elseif kind == "number" then
+		return tonumber(value)
+	end
+	return value
+end
+
+local function is_valid(raw, class, id)
+	if class.kind == "window" then
+		return raw.Rwindow_is_valid(id) ~= 0
+	end
+	return raw.Rwidget_is_valid(id) ~= 0
+end
+
+function M.check(object)
+	local app = rawget(object, "_app")
+	if not app then return end
+	local class = rawget(object, "_class")
+	local id = rawget(object, "_id")
+	if not is_valid(app._raw, class, id) then
+		error(("%s %s is gone"):format(class.name, tostring(id)), 3)
+	end
+end
+
+local function compile_property(raw, name, class, spec)
+	local get_spec = spec.get and as_spec(spec.get)
+	local set_spec = spec.set and as_spec(spec.set)
+	local kind = spec.kind
+
+	local get
+	if get_spec then
+		if get_spec.special then
+			local special = assert(M.specials[get_spec.special], "no special " .. get_spec.special)
+			get = function(self)
+				M.check(self)
+				return special(self, nil, false)
+			end
+		elseif get_spec.out then
+			local fn = assert(raw[get_spec.fn], "no C function " .. tostring(get_spec.fn))
+			local scalars = get_spec.out
+			local names = get_spec.names or {}
+			local count = #scalars
+			local buffers = {}
+			for index = 1, count do buffers[index] = ffi.new(scalars[index] .. "[1]") end
+			get = function(self)
+				M.check(self)
+				fn(rawget(self, "_id"), unpack(buffers, 1, count))
+				local result = {}
+				for index = 1, count do
+					local value = buffers[index][0]
+					result[index] = value
+					local field = names[index]
+					if field then result[field] = value end
+				end
+				return result
+			end
+		else
+			local fn = assert(raw[get_spec.fn], "no C function " .. tostring(get_spec.fn))
+			get = function(self)
+				M.check(self)
+				return convert_from(raw, kind, fn(rawget(self, "_id")))
+			end
+		end
+	else
+		get = function()
+			error(("%s.%s is write-only"):format(class.name, name), 2)
+		end
+	end
+
+	local set
+	if set_spec then
+		if set_spec.special then
+			local special = assert(M.specials[set_spec.special], "no special " .. set_spec.special)
+			set = function(self, value)
+				M.check(self)
+				return special(self, value, true)
+			end
+		else
+			local fn = assert(raw[set_spec.fn], "no C function " .. tostring(set_spec.fn))
+			set = function(self, value)
+				M.check(self)
+				return fn(rawget(self, "_id"), convert_to(raw, kind, value))
+			end
+		end
+	else
+		set = function()
+			error(("%s.%s is read-only"):format(class.name, name), 2)
+		end
+	end
+
+	return { get = get, set = set, kind = kind, read_only = set_spec == nil, write_only = get_spec == nil }
+end
+
+local function compile_method(raw, class, name, spec)
+	if spec.special then
+		local special = assert(M.specials[spec.special], "no special " .. spec.special)
+		if spec.check == false then
+			return function(self, ...)
+				return special(self, ...)
+			end
+		end
+		return function(self, ...)
+			M.check(self)
+			return special(self, ...)
+		end
+	end
+
+	local fn = assert(raw[spec.fn], "no C function " .. tostring(spec.fn))
+	local args = spec.args or {}
+	local returns = spec.returns
+	return function(self, ...)
+		M.check(self)
+		local given = { ... }
+		local converted = {}
+		for index, kind in ipairs(args) do
+			converted[index] = convert_to(raw, kind, given[index])
+		end
+		local result = fn(rawget(self, "_id"), unpack(converted))
+		if returns then return convert_from(raw, returns, result) end
+		return result
+	end
+end
+
+local function compile_event(raw, class, name, spec)
+	local fn = assert(raw[spec.fn], "no C function " .. tostring(spec.fn))
+	local args = spec.args or {}
+	local method = spec.method or ("on_" .. name)
+
+	return method, function(self, handler)
+		M.check(self)
+		local app = rawget(self, "_app")
+		if not app then error("events need an App", 2) end
+		local id = rawget(self, "_id")
+		local registry = app._callbacks[id] or {}
+		app._callbacks[id] = registry
+
+		if handler == nil then
+			fn(id, nil, nil)
+			local previous = registry[name]
+			registry[name] = nil
+			if previous and previous.callback and app._release then app:_release(previous.callback) end
+			return self
+		end
+		if type(handler) ~= "function" then
+			error(("%s:%s expects a function or nil"):format(class.name, method), 2)
+		end
+
+		local argc = #args
+		local trampoline = function(widget_id, ...)
+			local widget = app.wrap and app:wrap(widget_id) or widget_id
+			local ok, result
+			if argc == 0 then
+				ok, result = xpcall(handler, debug.traceback, widget)
+			else
+				local received = { ... }
+				local callback_args = {}
+				for index = 1, argc do
+					callback_args[index] = convert_event(args[index], received[index])
+				end
+				ok, result = xpcall(handler, debug.traceback, widget, unpack(callback_args))
+			end
+			if not ok then
+				if app._report_lua_error then
+					app:_report_lua_error(result)
+				else
+					io.stderr:write("[raven] lua error: ", tostring(result), "\n")
+				end
+				if spec.returns == "allow_close" then return 1 end
+				return
+			end
+			if spec.returns == "allow_close" then
+				return result == false and 0 or 1
+			end
+		end
+		off(trampoline)
+		local callback = ffi.cast(spec.ctype, trampoline)
+		local previous = registry[name]
+		registry[name] = { callback = callback, handler = handler }
+		if previous and previous.callback and app._release then app:_release(previous.callback) end
+		fn(id, callback, nil)
+		return self
+	end
+end
+
+local function build_one(specs, raw, classes, name, building)
+	if classes[name] then return classes[name] end
+	local spec = assert(specs[name], "no class spec " .. name)
+	if building[name] then error("class inheritance cycle at " .. name) end
+
+	local class = {
+		name = name,
+		properties = {},
+		methods = {},
+		events = {},
+		widget_type = spec.widget_type,
+		type_name = spec.type_name,
+		kind = spec.kind,
+		base = spec.base,
+	}
+
+	if spec.base then
+		building[name] = true
+		local base = build_one(specs, raw, classes, spec.base, building)
+		building[name] = nil
+		class.widget_type = class.widget_type or base.widget_type
+		class.type_name = class.type_name or base.type_name
+		class.kind = class.kind or base.kind
+		for key, value in pairs(base.properties) do class.properties[key] = value end
+		for key, value in pairs(base.methods) do class.methods[key] = value end
+		for key, value in pairs(base.events) do class.events[key] = value end
+	end
+
+	for key, property in pairs(spec.properties or {}) do
+		class.properties[key] = compile_property(raw, key, class, property)
+	end
+	for key, method in pairs(spec.methods or {}) do
+		class.methods[key] = compile_method(raw, class, key, method)
+	end
+	for key, event in pairs(spec.events or {}) do
+		class.events[key] = event
+		local method_name, method = compile_event(raw, class, key, event)
+		class.methods[method_name] = method
+	end
+
+	if type(class.widget_type) == "string" then
+		class.widget_type = raw[class.widget_type]
+	end
+
+	classes[name] = class
+	return class
+end
+
+function M.build(specs, raw)
+	local classes = { _specs = specs, _raw = raw, by_widget_type = {}, _by_type = {} }
+	-- Base and mixin classes (no concrete widget type) are cheap and always needed.
+	for name, spec in pairs(specs) do
+		if spec.widget_type == nil then
+			build_one(specs, raw, classes, name, {})
+		end
+	end
+	-- Concrete widgets are built on first use by class_for, not up front.
+	for name, spec in pairs(specs) do
+		local widget_type = spec.widget_type
+		if widget_type ~= nil then
+			if type(widget_type) == "string" then widget_type = raw[widget_type] end
+			if widget_type ~= nil then classes._by_type[tonumber(widget_type)] = name end
+		end
+	end
+	return classes
+end
+
+-- The class for a widget type, built on first sight and memoized.
+function M.class_for(classes, widget_type)
+	local name = classes._by_type[widget_type]
+	if not name then return classes.Widget end
+	local class = classes[name]
+	if not class then
+		class = build_one(classes._specs, classes._raw, classes, name, {})
+		classes[name] = class
+		classes.by_widget_type[widget_type] = class
+	end
+	return class
+end
+
+local object_mt = {
+	__index = function(self, key)
+		local class = rawget(self, "_class")
+		local name = type(key) == "string" and key:gsub("%-", "_") or key
+		local property = class.properties[name]
+		if property then return property.get(self) end
+		local method = class.methods[name]
+		if method then return method end
+		error(("%s has no property or method '%s'"):format(class.name, tostring(key)), 2)
+	end,
+	__newindex = function(self, key, value)
+		if type(key) == "string" and key:sub(1, 1) == "_" then
+			rawset(self, key, value)
+			return
+		end
+		local class = rawget(self, "_class")
+		local name = type(key) == "string" and key:gsub("%-", "_") or key
+		local property = class.properties[name]
+		if not property then
+			error(("%s has no property '%s'"):format(class.name, tostring(key)), 2)
+		end
+		property.set(self, value)
+	end,
+	__tostring = function(self)
+		return ("%s(%s)"):format(rawget(self, "_class").name, tostring(rawget(self, "_id")))
+	end,
+	__eq = function(a, b)
+		return rawget(a, "_id") == rawget(b, "_id") and rawget(a, "_class") == rawget(b, "_class")
+	end,
+}
+
+function M.new_object(app, id, class)
+	return setmetatable({ _app = app, _id = id, _class = class }, object_mt)
+end
+
+local function app_of(object)
+	return rawget(object, "_app")
+end
+
+M.specials.id = function(self)
+	return rawget(self, "_id")
+end
+
+M.specials.type = function(self)
+	local class = rawget(self, "_class")
+	if class.type_name then return class.type_name end
+	local raw = app_of(self)._raw
+	local widget_type = tonumber(raw.Rwidget_get_type(rawget(self, "_id")))
+	return raw.enums.RWidgetType.names[widget_type] or tostring(widget_type)
+end
+
+M.specials.parent = function(self)
+	local class = rawget(self, "_class")
+	if class.kind == "window" then return nil end
+	local app = app_of(self)
+	local raw = app._raw
+	local parent = raw.Rwidget_get_parent(rawget(self, "_id"))
+	if parent == 0 or parent == raw.R_INVALID_ID then return nil end
+	return app:wrap(parent)
+end
+
+M.specials.window = function(self)
+	local class = rawget(self, "_class")
+	if class.kind == "window" then return self end
+	local app = app_of(self)
+	return app:wrap(app._raw.Rwidget_get_window(rawget(self, "_id")))
+end
+
+M.specials.find = function(self, name)
+	local app = app_of(self)
+	local raw = app._raw
+	local found = raw.Rwidget_find(rawget(self, "_id"), name)
+	if found == 0 or found == raw.R_INVALID_ID then return nil end
+	return app:wrap(found)
+end
+
+M.specials.children = function(self)
+	local app = app_of(self)
+	local raw = app._raw
+	local id = rawget(self, "_id")
+	M.check(self)
+	local count = raw.Rwidget_get_child_count(id)
+	local index = 0
+	return function()
+		while index < count do
+			local child = raw.Rwidget_get_child(id, index)
+			index = index + 1
+			local wrapped = app:wrap(child)
+			if wrapped then return wrapped end
+		end
+		return nil
+	end
+end
+
+M.specials.is_valid = function(self)
+	return is_valid(app_of(self)._raw, rawget(self, "_class"), rawget(self, "_id"))
+end
+
+M.specials.rect = function(self)
+	local raw = app_of(self)._raw
+	raw.Rwidget_get_rect(rawget(self, "_id"), f4, f4 + 1, f4 + 2, f4 + 3)
+	return {
+		x = f4[0], y = f4[1], width = f4[2], height = f4[3],
+		f4[0], f4[1], f4[2], f4[3],
+	}
+end
+
+M.specials.desired_size = function(self)
+	local raw = app_of(self)._raw
+	raw.Rwidget_get_desired_size(rawget(self, "_id"), f2, f2 + 1)
+	return { width = f2[0], height = f2[1], f2[0], f2[1] }
+end
+
+M.specials.padding = function(self, value)
+	local raw = app_of(self)._raw
+	local left, top, right, bottom
+	if type(value) == "number" then
+		left, top, right, bottom = value, value, value, value
+	elseif type(value) == "table" then
+		if value.left or value.top or value.right or value.bottom then
+			left, top, right, bottom = value.left or 0, value.top or 0, value.right or 0, value.bottom or 0
+		elseif #value == 4 then
+			left, top, right, bottom = value[1], value[2], value[3], value[4]
+		elseif #value == 2 then
+			left, right = value[1], value[1]
+			top, bottom = value[2], value[2]
+		elseif #value == 1 then
+			left, top, right, bottom = value[1], value[1], value[1], value[1]
+		else
+			error("padding expects a number or a table", 2)
+		end
+	else
+		error("padding expects a number or a table", 2)
+	end
+	raw.Rslot_set_padding(rawget(self, "_id"), left, top, right, bottom)
+end
+
+M.specials.set_grid = function(self, column, row, column_span, row_span)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	raw.Rslot_set_grid(id, column or 0, row or 0)
+	if column_span or row_span then
+		raw.Rslot_set_grid_span(id, column_span or 1, row_span or 1)
+	end
+end
+
+M.specials.window_size = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		raw.Rwindow_get_size(id, i2, i2 + 1)
+		return { width = i2[0], height = i2[1], i2[0], i2[1] }
+	end
+	local width = value.width or value[1] or value.w
+	local height = value.height or value[2] or value.h
+	if not width or not height then error("size expects { width, height }", 2) end
+	if width <= 0 or height <= 0 then error("size must be positive", 2) end
+	raw.Rwindow_set_size(id, width, height)
+end
+
+M.specials.window_position = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		raw.Rwindow_get_position(id, i2, i2 + 1)
+		return { x = i2[0], y = i2[1], i2[0], i2[1] }
+	end
+	local x = value.x or value[1]
+	local y = value.y or value[2]
+	if not x or not y then error("position expects { x, y }", 2) end
+	raw.Rwindow_set_position(id, x, y)
+end
+
+M.specials.window_theme = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then return values.text(raw.Rwindow_get_theme(id)) end
+	if raw.Rwindow_set_theme(id, value) == 0 then
+		error("unknown theme '" .. tostring(value) .. "'", 2)
+	end
+end
+
+M.specials.window_opacity = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then return tonumber(raw.Rwindow_get_opacity(id)) end
+	if raw.Rwindow_set_opacity(id, value) == 0 then
+		error("this window cannot be transparent", 2)
+	end
+end
+
+M.specials.window_topmost = function(self, value)
+	local raw = app_of(self)._raw
+	if raw.Rwindow_set_topmost(rawget(self, "_id"), value and 1 or 0) == 0 then
+		error("this window cannot stay on top", 2)
+	end
+end
+
+M.specials.window_backdrop = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		return values.enum_name(raw, "RBackdrop", raw.Rwindow_get_backdrop(id))
+	end
+	local backdrop = values.enum(raw, "RBackdrop", value)
+	if raw.Rwindow_set_backdrop(id, backdrop) == 0 then
+		error("this window cannot use backdrop '" .. tostring(value) .. "'", 2)
+	end
+end
+
+M.specials.window_content = function(self, value, is_set)
+	local app = app_of(self)
+	local raw = app._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		return app:wrap(raw.Rwindow_get_content(id))
+	end
+		local child
+		if value == nil then
+			child = raw.R_INVALID_ID
+		elseif type(value) == "table" then
+			child = rawget(value, "_id")
+		else
+			child = value
+		end
+		raw.Rwindow_set_content(id, child)
+end
+
+M.specials.slider_range = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		raw.Rslider_get_range(id, f3, f3 + 1, f3 + 2)
+		return {
+			min = f3[0], max = f3[1], step = f3[2],
+			f3[0], f3[1], f3[2],
+		}
+	end
+	local minimum = value.min or value[1]
+	local maximum = value.max or value[2]
+	local step = value.step or value[3]
+	if not minimum or not maximum then error("range expects { min, max, step? }", 2) end
+	raw.Rslider_set_range(id, minimum, maximum)
+	if step ~= nil then raw.Rslider_set_step(id, step) end
+end
+
+local function items_get(raw, count, getter, id)
+	local items = {}
+	for index = 0, count - 1 do
+		items[index + 1] = values.text(getter(id, index))
+	end
+	return items
+end
+
+local function items_set(raw, clear, add, id, value)
+	if type(value) ~= "table" then error("items expects a table", 2) end
+	clear(id)
+	for index = 1, #value do add(id, tostring(value[index])) end
+end
+
+M.specials.combo_items = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		return items_get(raw, raw.Rcombo_box_get_item_count(id), raw.Rcombo_box_get_item_text, id)
+	end
+	items_set(raw, raw.Rcombo_box_clear_items, raw.Rcombo_box_add_item, id, value)
+end
+
+M.specials.combo_selected = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		local index = raw.Rcombo_box_get_selected(id)
+		if index < 0 then return nil end
+		return index + 1
+	end
+	if value == nil then
+		raw.Rcombo_box_set_selected(id, -1)
+		return
+	end
+	local count = raw.Rcombo_box_get_item_count(id)
+	value = tonumber(value)
+	if not value or value < 1 or value > count then
+		error(("selected out of range 1..%d"):format(count), 2)
+	end
+	raw.Rcombo_box_set_selected(id, value - 1)
+end
+
+M.specials.combo_add_item = function(self, text)
+	local raw = app_of(self)._raw
+	local index = raw.Rcombo_box_add_item(rawget(self, "_id"), tostring(text))
+	if index < 0 then error("cannot add the item", 2) end
+	return index + 1
+end
+
+M.specials.combo_clear_items = function(self)
+	app_of(self)._raw.Rcombo_box_clear_items(rawget(self, "_id"))
+end
+
+M.specials.combo_item = function(self, index)
+	local raw = app_of(self)._raw
+	local count = raw.Rcombo_box_get_item_count(rawget(self, "_id"))
+	index = tonumber(index)
+	if not index or index < 1 or index > count then
+		error(("item index out of range 1..%d"):format(count), 2)
+	end
+	return values.text(raw.Rcombo_box_get_item_text(rawget(self, "_id"), index - 1))
+end
+
+M.specials.list_items = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		return items_get(raw, raw.Rlist_view_get_item_count(id), raw.Rlist_view_get_item_text, id)
+	end
+	items_set(raw, raw.Rlist_view_clear_items, raw.Rlist_view_add_item, id, value)
+end
+
+M.specials.list_selected = function(self, value, is_set)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	if not is_set then
+		local index = raw.Rlist_view_get_selected(id)
+		if index < 0 then return nil end
+		return index + 1
+	end
+	if value == nil then
+		raw.Rlist_view_set_selected(id, -1)
+		return
+	end
+	local count = raw.Rlist_view_get_item_count(id)
+	value = tonumber(value)
+	if not value or value < 1 or value > count then
+		error(("selected out of range 1..%d"):format(count), 2)
+	end
+	raw.Rlist_view_set_selected(id, value - 1)
+end
+
+M.specials.list_add_item = function(self, text)
+	local raw = app_of(self)._raw
+	local index = raw.Rlist_view_add_item(rawget(self, "_id"), tostring(text))
+	if index < 0 then error("cannot add the item", 2) end
+	return index + 1
+end
+
+M.specials.list_remove_item = function(self, index)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	local count = raw.Rlist_view_get_item_count(id)
+	index = tonumber(index)
+	if not index or index < 1 or index > count then
+		error(("item index out of range 1..%d"):format(count), 2)
+	end
+	raw.Rlist_view_remove_item(id, index - 1)
+end
+
+M.specials.list_clear_items = function(self)
+	app_of(self)._raw.Rlist_view_clear_items(rawget(self, "_id"))
+end
+
+M.specials.list_scroll_to_item = function(self, index)
+	local raw = app_of(self)._raw
+	local id = rawget(self, "_id")
+	local count = raw.Rlist_view_get_item_count(id)
+	index = tonumber(index)
+	if not index or index < 1 or index > count then
+		error(("item index out of range 1..%d"):format(count), 2)
+	end
+	raw.Rlist_view_scroll_to_item(id, index - 1)
+end
+
+M.specials.list_item = function(self, index)
+	local raw = app_of(self)._raw
+	local count = raw.Rlist_view_get_item_count(rawget(self, "_id"))
+	index = tonumber(index)
+	if not index or index < 1 or index > count then
+		error(("item index out of range 1..%d"):format(count), 2)
+	end
+	return values.text(raw.Rlist_view_get_item_text(rawget(self, "_id"), index - 1))
+end
+
+function M.wrap(app, id)
+	if id == nil then return nil end
+	local raw = app._raw
+	if id == 0 or id == raw.R_INVALID_ID then return nil end
+	local cached = app._wrappers[id]
+	if cached then
+		if is_valid(raw, rawget(cached, "_class"), id) then return cached end
+		app._wrappers[id] = nil
+	end
+
+	local classes = app._classes
+	local class
+	if raw.Rwidget_is_valid(id) ~= 0 then
+		class = M.class_for(classes, tonumber(raw.Rwidget_get_type(id)))
+	elseif raw.Rwindow_is_valid(id) ~= 0 then
+		class = classes.Window
+	else
+		return nil
+	end
+
+	local object = M.new_object(app, id, class)
+	app._wrappers[id] = object
+	return object
+end
+
+return M

@@ -1,0 +1,73 @@
+include Core_generated
+
+open Ctypes
+
+type init_desc = {
+  app_name : string;
+  backend : Types.Backend.t;
+  worker_threads : int;
+  disable_render_thread : bool;
+  disable_vsync : bool;
+  enable_validation : bool;
+  headless : bool;
+  ui_scale : float;
+}
+
+let default_init_desc = {
+  app_name = "Raven application";
+  backend = Types.Backend.Default;
+  worker_threads = 0;
+  disable_render_thread = false;
+  disable_vsync = false;
+  enable_validation = false;
+  headless = false;
+  ui_scale = 1.0;
+}
+
+let init ?(desc = default_init_desc) () =
+  let settings = Raven_common.Helpers.make_zeroed Raven_common.Types.r_init_desc in
+  let open Raven_common.Types in
+  setf settings r_init_desc_backend (Types.Backend.to_int desc.backend);
+  setf settings r_init_desc_worker_threads desc.worker_threads;
+  setf settings r_init_desc_disable_render_thread (if desc.disable_render_thread then 1 else 0);
+  setf settings r_init_desc_disable_vsync (if desc.disable_vsync then 1 else 0);
+  setf settings r_init_desc_enable_validation (if desc.enable_validation then 1 else 0);
+  setf settings r_init_desc_headless (if desc.headless then 1 else 0);
+  setf settings r_init_desc_ui_scale desc.ui_scale;
+  let started =
+    Raven_common.Helpers.with_c_string desc.app_name (fun app_name ->
+      setf settings r_init_desc_app_name app_name;
+      Raw_core.rinit_ex (addr settings))
+  in
+  if started then Ok () else Error (Error.last_or "Core.init")
+
+let shutdown () =
+  Raw_core.rshutdown ();
+  Raw_core.clear_callbacks ();
+  Action.clear ()
+
+type memory_stats = {
+  used_bytes : int64;
+  peak_bytes : int64;
+  reserved_bytes : int64;
+  allocation_count : int64;
+  total_allocations : int64;
+}
+
+let memory_stats () =
+  let stats = Raw_core.rmemory_get_stats () in
+  let open Raven_common.Types in
+  {
+    used_bytes = Unsigned.Size_t.to_int64 (getf stats r_memory_stats_used_bytes);
+    peak_bytes = Unsigned.Size_t.to_int64 (getf stats r_memory_stats_peak_bytes);
+    reserved_bytes = Unsigned.Size_t.to_int64 (getf stats r_memory_stats_reserved_bytes);
+    allocation_count = Unsigned.Size_t.to_int64 (getf stats r_memory_stats_allocation_count);
+    total_allocations = Unsigned.UInt64.to_int64 (getf stats r_memory_stats_total_allocations);
+  }
+let timer_start seconds ~repeating handler =
+  try Ok (Internal.timer_of_rid (Raw_core.timer_start seconds ~repeating handler))
+  with Invalid_argument message ->
+    Error (Error.last_or ("Core.timer_start: " ^ message))
+
+let timer_stop timer =
+  Raw_core.timer_stop (Internal.timer_to_rid timer)

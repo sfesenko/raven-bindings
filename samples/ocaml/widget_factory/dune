@@ -1,0 +1,25 @@
+(library
+ (name widget_factory_lib)
+ (wrapped false)
+ (modules factory)
+ (libraries raven-gui unix))
+
+(executable
+ (name widget_factory)
+ (modules widget_factory)
+ (libraries widget_factory_lib raven-gui unix))
+
+(executable
+ (name widget_factory_static)
+ (modules widget_factory_static)
+ (libraries widget_factory_lib raven-gui raven-gui-static unix))
+
+(executable
+ (name direct_pilot_test)
+ (modules direct_pilot_test)
+ (libraries raven-gui raven-gui-static))
+
+(executable
+ (name compare)
+ (modules compare)
+ (libraries raven-gui unix))

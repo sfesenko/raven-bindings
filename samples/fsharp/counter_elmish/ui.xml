@@ -1,0 +1,8 @@
+<Window Title="Counter Elmish" Width="420" Height="240">
+    <VBox>
+        <Label Name="count" Text="0" TextSize="28"/>
+        <Button Name="increment" Text="+1"/>
+        <Slider Name="volume" Min="0" Max="1" Value="0.5" Width="240"/>
+        <Label Name="status" Text="ready"/>
+    </VBox>
+</Window>

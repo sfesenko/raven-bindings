@@ -1,0 +1,5 @@
+(library
+ (name raven_common)
+ (public_name raven-gui.common)
+ (modules :standard)
+ (libraries ctypes ctypes-foreign))

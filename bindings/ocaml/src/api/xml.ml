@@ -1,0 +1,24 @@
+include Xml_generated
+
+let window_from_xml xml =
+  let rid = Raw_xml.rwindow_create_from_xml xml in
+  if Internal.is_valid_rid rid then Ok (Internal.window_of_rid rid)
+  else Error (Error.last_or "Xml.window_from_xml")
+
+let window_from_xml_file path =
+  let rid = Raw_xml.rwindow_create_from_xml_file path in
+  if Internal.is_valid_rid rid then Ok (Internal.window_of_rid rid)
+  else Error (Error.last_or "Xml.window_from_xml_file")
+
+let widget_from_xml xml =
+  let rid = Raw_xml.rwidget_create_from_xml xml in
+  if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)
+  else Error (Error.last_or "Xml.widget_from_xml")
+
+let node_get_widget node =
+  let rid = Raw_xml.rxml_node_get_widget (Internal.resource_to_rid node) in
+  if not (Internal.is_valid_rid rid) then None
+  else if Raw_window.rwindow_is_valid rid then
+    Some (Types.Window_target (Internal.window_of_rid rid))
+  else
+    Some (Types.Widget_target (Internal.widget_of_rid rid))

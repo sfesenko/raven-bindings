@@ -1,0 +1,3188 @@
+"""F#: a raw P/Invoke layer and the typed types of the idiomatic layer."""
+
+import os
+import re
+
+from cparse import classify, doc_lines
+import gen_ocaml as ocaml
+
+SCALAR = {
+    "int": "int",
+    "float": "float32",
+    "double": "float",
+    "char": "byte",
+    "size_t": "unativeint",
+    "uint64": "uint64",
+    "uintptr": "unativeint",
+    "uint32": "uint32",
+    "uint8": "byte",
+    "id": "uint32",
+}
+
+KEYWORDS = set("""abstract and as assert base begin class default delegate do done downcast
+downto elif else end exception extern false finally fixed for fun function global if in
+inherit inline interface internal lazy let match member module mutable namespace new not
+null of open or override private public rec return sig static struct then to true try type
+upcast use val void when while with yield params checked""".split())
+_ESCAPES = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+
+
+def safe(name):
+    safe_name = re.sub(r"[^A-Za-z0-9_']", "_", name)
+    if not safe_name or safe_name[0].isdigit():
+        safe_name = "value_" + safe_name
+    if safe_name in KEYWORDS or not re.match(r"^[A-Za-z_][A-Za-z0-9_']*$", safe_name):
+        return "``%s``" % safe_name
+    return safe_name
+
+
+def doc(out, text, indent=""):
+    for line in doc_lines(text):
+        line = "".join(_ESCAPES.get(character, character) for character in line)
+        out.append(("%s/// %s" % (indent, line)).rstrip())
+
+
+def enum_name(name):
+    value = name[1:] if name.startswith("R") else name
+    return value
+
+
+def enum_member(enum, item):
+    base = item[2:] if item.startswith("R_") else item
+    stripped = [name[2:] if name.startswith("R_") else name for name, _v, _d in enum.items]
+    prefix = os.path.commonprefix(stripped)
+    cut = prefix.rfind("_")
+    if cut >= 0:
+        prefix = prefix[:cut + 1]
+        if base.startswith(prefix):
+            base = base[len(prefix):]
+    parts = [part for part in base.split("_") if part]
+    name = "".join(part[:1].upper() + part[1:].lower() for part in parts)
+    if not name:
+        name = "Value"
+    if name[0].isdigit():
+        name = "Value" + name
+    return name
+
+
+def field_type(api, field):
+    kind, detail = classify(field.ctype, api)
+    if kind == "scalar":
+        return SCALAR[detail]
+    if kind == "enum":
+        return enum_name(detail)
+    if kind == "struct":
+        return enum_name(detail)
+    return "nativeint"
+
+
+def callback_type(api, name):
+    return enum_name(name)
+
+
+def parameter_type(api, function, index):
+    p = function.params[index]
+    kind, detail = classify(p.ctype, api)
+    if kind == "scalar":
+        return SCALAR[detail]
+    if kind == "enum":
+        return enum_name(detail)
+    if kind == "callback":
+        return callback_type(api, detail)
+    if kind == "struct":
+        return enum_name(detail)
+    if kind == "cstr":
+        following = function.params[index + 1] if index + 1 < len(function.params) else None
+        if following is not None and following.ctype == "size_t":
+            return "nativeint"
+        return "string"
+    return "nativeint"
+
+
+def return_type(api, ctype):
+    kind, detail = classify(ctype, api)
+    if kind == "void":
+        return "unit"
+    if kind == "scalar":
+        return SCALAR[detail]
+    if kind == "enum":
+        return enum_name(detail)
+    if kind == "struct":
+        return enum_name(detail)
+    return "nativeint"
+
+
+def emit_raw(api):
+    out = []
+    w = out.append
+    w("// The raw C API of Raven, in F#.")
+    w("//")
+    w("// Generated from the C headers by tools/bindgen (Raven %s): do not edit." % api.version)
+    w("//")
+    w("// This is the C shape: handles are uint32, buffers and pointers are")
+    w("// nativeint, and null-terminated texts are string. Structures are the")
+    w("// generated structures. The idiomatic API (Raven.Types, Raven.Window,")
+    w("// Raven.Widget...) is the default one.")
+    w("//")
+    w("// Callbacks are delegates passed to Raven, which does not retain them.")
+    w("// Keep each delegate reachable while Raven may call it, and wrap its")
+    w("// body in Raven.Raw.protect so an exception does not unwind through C.")
+    w("")
+    w("module Raven.Raw")
+    w("")
+    w("open System")
+    w("open System.Runtime.InteropServices")
+    w("")
+    w("module internal Library =")
+    w("    let mutable private installed = false")
+    w("")
+    w("    let install () =")
+    w("        if not installed then begin")
+    w("            installed <- true")
+    w("            Runtime.installResolver ()")
+    w("        end")
+    w("")
+    for e in api.enums:
+        doc(out, e.doc)
+        if e.flags:
+            w("[<Flags>]")
+        w("type %s =" % enum_name(e.name))
+        for item, value, item_doc in e.items:
+            doc(out, item_doc, "    ")
+            w("    | %s = %d" % (enum_member(e, item), value))
+        w("")
+    for s in api.structs:
+        doc(out, s.doc)
+        w("[<Struct; StructLayout(LayoutKind.Sequential)>]")
+        w("type %s =" % enum_name(s.name))
+        for f in s.fields:
+            doc(out, f.doc, "    ")
+            t = field_type(api, f)
+            if f.array:
+                w("    [<MarshalAs(UnmanagedType.ByValArray, SizeConst = %d)>]" % f.array)
+                w("    val mutable %s : %s[]" % (safe(f.name), t))
+            else:
+                w("    val mutable %s : %s" % (safe(f.name), t))
+        w("")
+    for c in api.callbacks:
+        doc(out, c.doc)
+        w("[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]")
+        params = []
+        for p in c.params:
+            kind, detail = classify(p.ctype, api)
+            if kind == "scalar":
+                t = SCALAR[detail]
+            elif kind == "enum":
+                t = enum_name(detail)
+            else:
+                t = "nativeint"
+            params.append("%s: %s" % (safe(p.name), t))
+        w("type %s = delegate of %s -> %s" % (
+            callback_type(api, c.name),
+            " * ".join(params) if params else "unit",
+            return_type(api, c.ret)))
+        w("")
+    for name, kind, value in api.defines:
+        if kind == "str":
+            w("[<Literal>]")
+            w('let %s = "%s"' % (safe(name), value.replace("\\", "\\\\").replace('"', '\\"')))
+        elif kind == "id":
+            w("[<Literal>]")
+            w("let %s = 0x%08Xu" % (safe(name), value))
+        else:
+            w("[<Literal>]")
+            w("let %s = %d" % (safe(name), value))
+    w("")
+    for f in api.functions:
+        doc(out, f.doc)
+        w('[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "%s", ExactSpelling = true)>]'
+          % f.name)
+        params = []
+        for index, p in enumerate(f.params):
+            t = parameter_type(api, f, index)
+            if t == "string":
+                params.append("[<MarshalAs(UnmanagedType.LPUTF8Str)>] string %s" % safe(p.name))
+            else:
+                params.append("%s %s" % (t, safe(p.name)))
+        w("extern %s %s(%s)" % (return_type(api, f.ret), safe(f.name), ", ".join(params)))
+        w("")
+    w("/// Runs [body]; an exception is reported instead of unwinding into")
+    w("/// Raven's C frames. Wrap unit-returning raw callback handlers in it;")
+    w("/// use protectRet for delegates that return a value (close, drop,")
+    w("/// widget-event...) so an exception returns a fallback instead of")
+    w("/// unwinding through C.")
+    w("let protect (what: string) (body: unit -> unit) = Runtime.protect what body")
+    w("")
+    w("/// Runs a value-returning raw callback body; on exception reports it")
+    w("/// and returns [fallback].")
+    w("let protectRet (fallback: 'T) (what: string) (body: unit -> 'T) : 'T = Runtime.protectRet fallback what body")
+    w("")
+    w("do Library.install ()")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def emit_types(api):
+    out = []
+    w = out.append
+    w("// The typed types of the idiomatic F# API.")
+    w("//")
+    w("// Generated from the C headers by tools/bindgen (Raven %s): do not edit." % api.version)
+    w("")
+    w("namespace Raven.Types")
+    w("")
+    w("open System")
+    w("")
+    for name in ("Window", "Widget", "Font", "Texture", "Document",
+                 "XmlNode", "Shader", "Resource", "Timer"):
+        w("[<Struct>]")
+        w("type %s =" % name)
+        w("    val private value : uint32")
+        w("    internal new(value: uint32) = { value = value }")
+        w("    member this.Value = this.value")
+        w("    /// The typed handle for a raw id returned by Raven.Raw.")
+        w("    static member FromRaw(value: uint32) = %s value" % name)
+        w("")
+    w("/// A window or a widget, for the APIs that accept either.")
+    w("type Target =")
+    w("    | WindowTarget of Window")
+    w("    | WidgetTarget of Widget")
+    w("")
+    for e in api.enums:
+        doc(out, e.doc)
+        if e.flags:
+            w("[<Flags>]")
+        w("type %s =" % enum_name(e.name))
+        for item, value, item_doc in e.items:
+            doc(out, item_doc, "    ")
+            w("    | %s = %d" % (enum_member(e, item), value))
+        w("")
+    w("/// A kind of file in a file dialog (Raven.Raw.FileFilter keeps the")
+    w("/// native structure).")
+    w("type FileFilter =")
+    w("    { Name: string")
+    w("      Patterns: string }")
+    w("")
+    w("/// What a file dialog asks for. Every option left to None keeps the")
+    w("/// default of Raven (Raven.Raw.FileDialogDesc keeps the native structure).")
+    w("type FileDialogDesc =")
+    w("    { Parent: Window option")
+    w("      Title: string option")
+    w("      Directory: string option")
+    w("      FileName: string option")
+    w("      Filters: FileFilter list")
+    w("      DefaultExtension: string option")
+    w("      Flags: FileDialogFlags }")
+    w("")
+    w("/// A file a service of the device returned (Raven.Raw.PickedFile keeps")
+    w("/// the native structure). Path is None when the platform did not give")
+    w("/// one (Rfile_save_async on iOS and Android).")
+    w("type PickedFile =")
+    w("    { Path: string option")
+    w("      Name: string")
+    w("      MimeType: string option")
+    w("      Size: uint64")
+    w("      Width: int")
+    w("      Height: int }")
+    w("")
+    w("/// A diagnostic of Raven Script (Rscript_set_diagnostic_callback).")
+    w("/// File is None when the diagnostic has no place; Line and Column start")
+    w("/// at 1 and are 0 without a place.")
+    w("type ScriptDiagnostic =")
+    w("    { Severity: Severity")
+    w("      Code: string")
+    w("      File: string option")
+    w("      Line: int")
+    w("      Column: int")
+    w("      Text: string }")
+    w("")
+    # The typed event records mirror the raw structs. They are pure F#
+    # (Api.fs compiles before Raw.fs), so the pointer-only fields are left
+    # out; Raven.Raw keeps the structs for the raw escaping hatch.
+    w("/// A touch on a widget (RTouchEvent). Raven.Raw.TouchEvent keeps the")
+    w("/// raw struct for code that needs the native pointer.")
+    w("type TouchEvent =")
+    w("    { Phase: TouchPhase")
+    w("      Window: Window")
+    w("      Target: Widget")
+    w("      Id: int")
+    w("      X: float32")
+    w("      Y: float32")
+    w("      LocalX: float32")
+    w("      LocalY: float32")
+    w("      Pressure: float32")
+    w("      Width: float32")
+    w("      Height: float32")
+    w("      Count: int")
+    w("      Modifiers: Modifier }")
+    w("")
+    w("/// A pen on a widget (RPenEvent). Raven.Raw.PenEvent keeps the raw struct.")
+    w("type PenEvent =")
+    w("    { Phase: PenPhase")
+    w("      Window: Window")
+    w("      Target: Widget")
+    w("      X: float32")
+    w("      Y: float32")
+    w("      LocalX: float32")
+    w("      LocalY: float32")
+    w("      Pressure: float32")
+    w("      RawPressure: float32")
+    w("      TiltX: float32")
+    w("      TiltY: float32")
+    w("      Rotation: float32")
+    w("      Eraser: bool")
+    w("      Buttons: PenButton")
+    w("      Modifiers: Modifier }")
+    w("")
+    w("/// A pinch, a turn or a swipe (RGestureEvent). Raven.Raw.GestureEvent")
+    w("/// keeps the raw struct.")
+    w("type GestureEvent =")
+    w("    { Phase: GesturePhase")
+    w("      Window: Window")
+    w("      Target: Widget")
+    w("      X: float32")
+    w("      Y: float32")
+    w("      LocalX: float32")
+    w("      LocalY: float32")
+    w("      Scale: float32")
+    w("      ScaleDelta: float32")
+    w("      PanX: float32")
+    w("      PanY: float32")
+    w("      Rotation: float32")
+    w("      Kind: GestureKind")
+    w("      Device: GestureDevice")
+    w("      Fingers: int")
+    w("      TotalX: float32")
+    w("      TotalY: float32")
+    w("      RotationDelta: float32")
+    w("      Cancelled: bool }")
+    w("")
+    w("/// A drag over a target (RDropEvent). The paths, text and drag type are")
+    w("/// copied during the callback: the raw pointers are valid only then.")
+    w("type DropEvent =")
+    w("    { Phase: DropPhase")
+    w("      Window: Window")
+    w("      X: float32")
+    w("      Y: float32")
+    w("      LocalX: float32")
+    w("      LocalY: float32")
+    w("      Paths: string list")
+    w("      Text: string option")
+    w("      DragType: string option")
+    w("      DragSource: Widget option }")
+    w("")
+    w("/// An input event as a widget receives it (the flat REvent), not a")
+    w("/// union. Raven.Raw.Event keeps the raw struct.")
+    w("type InputEvent =")
+    w("    { Type: EventType")
+    w("      Window: Window")
+    w("      Target: Widget")
+    w("      X: float32")
+    w("      Y: float32")
+    w("      LocalX: float32")
+    w("      LocalY: float32")
+    w("      DeltaX: float32")
+    w("      DeltaY: float32")
+    w("      WheelX: float32")
+    w("      WheelY: float32")
+    w("      Button: MouseButton")
+    w("      Clicks: int")
+    w("      Key: Key")
+    w("      Modifiers: Modifier")
+    w("      Repeat: bool")
+    w("      Codepoint: uint32")
+    w("      WheelPrecise: bool }")
+    w("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+# ---------------------------------------------------------------------------
+# The idiomatic layer
+# ---------------------------------------------------------------------------
+
+# Functions whose C contract uses R_INVALID_ID as "nothing", "the default" or
+# "remove it". The generated F# wrappers turn those into voption/Result/option
+# instead of leaking an invalid handle into the typed API. The tables live in
+# gen_ocaml.py, next to the OCaml generator, so both languages agree.
+VOPTION_RETURNS = ocaml.OPTION_RETURNS
+RESULT_RETURNS = ocaml.RESULT_RETURNS
+OPTION_PARAMS = ocaml.OPTION_PARAMS
+
+# The typed wrappers that copy a native buffer must not repeat the C
+# ownership instruction ("release with Rpixels_free"); the binding already
+# copied and freed it.
+FS_DOC_OVERRIDES = {
+    "Rimage_decode":
+        "Decodes an image into tightly packed RGBA8 pixels. The binding copies "
+        "the native buffer and frees it; the returned Pixels owns only managed memory.",
+    "Rimage_decode_frame":
+        "Decodes one frame of an animated image into tightly packed RGBA8 pixels. "
+        "The binding copies the native buffer and frees it; the returned Pixels "
+        "owns only managed memory.",
+    "Rimage_encode_png":
+        "Encodes tightly packed RGBA8 pixels as PNG bytes. The binding copies the "
+        "native buffer and frees it.",
+    "Rfile_read":
+        "Reads a whole file. The binding copies the native buffer and frees it; "
+        "an existing empty file is an empty array.",
+    "Rwindow_capture":
+        "Captures what the window shows as RGBA8 pixels. The binding copies the "
+        "native buffer and frees it; the returned Pixels owns only managed memory.",
+}
+
+
+# OCaml strings carry bytes, but an F# string would be encoded, so binary
+# buffers are byte[] on this side.
+FS_TEXT_SIZE_PAIRS = {
+    "Rtheme_load_from_memory",
+    "Rtexture_create_from_svg",
+    "Rwindow_create_from_xml",
+    "Rwidget_create_from_xml",
+    "Rxml_register_widgets",
+    "Rxml_document_parse",
+    "Rxml_node_add_xml",
+    "Rscript_load",
+    "Rscript_check",
+    "Rscript_format",
+    "Rlocale_load_csv_from_memory",
+}
+
+# The current hand-written F# API is kept as the implementation of these
+# modules. The generated module of the same public name forwards to it and
+# adds the wrappers that are not hand-written.
+FS_OVERRIDES = {
+    "core": {
+        "defaultInitDesc", "init", "shutdown", "memoryStats",
+        "timerStart", "timerStop",
+    },
+    "window": {
+        "create", "createFromXml", "createFromXmlFile", "destroy", "getSize",
+        "getSizeTuple", "size", "setTitle", "getTitle", "setContent",
+        "setContinuousRedraw", "show", "hide", "focus", "close", "frameStats",
+        "stateSetPath", "stateSetString", "stateGetString",
+    },
+    "widget": {
+        "find", "exists", "equal", "isValid", "create", "destroy", "getType",
+        "parent", "setEnabled", "isEnabled", "setVisibility", "setColor",
+        "setColorFloats", "setTooltip",
+    },
+    "layout": {
+        "tabViewGetActive", "tabViewSetActive", "tabViewGetTab",
+        "tabViewGetTabCount",
+    },
+    "controls": {
+        "labelCreate", "labelGetText", "labelSetText", "buttonSetText",
+        "buttonSetStyle", "checkboxGetText", "checkboxIsChecked",
+        "sliderGetValue", "sliderSetValue", "spinBoxGetValue",
+        "comboBoxGetText", "comboBoxGetSelected", "textInputGetText",
+        "progressBarSetValue", "tableGetCell", "tableGetRowCount",
+        "tableGetSelected", "tableAddRow", "treeViewGetSelectedItem",
+        "treeItemGetText", "datePickerGetText", "colorPickerGetHex",
+        "colorPickerGetColor", "toastShow", "toastClear",
+    },
+    "text_editor": {
+        "getText", "setText", "insertText", "getLength", "getLineCount",
+    },
+    "style": {
+        "setDark", "setMetric",
+    },
+    "resources": {
+        "fontCreateFromFile", "fontDestroy", "textureDestroy", "iconGetName",
+    },
+    "dialogs": {
+        "messageBox",
+    },
+    "xml": {
+        "windowFromXml", "windowFromXmlFile", "widgetFromXml", "nodeGetWidget",
+    },
+}
+
+# Generated module aliases that forward to a deprecated hand-written binding.
+# The alias stays (the hand-written API keeps its names) and carries the
+# deprecation to callers, but the obsolete reference inside the generated file
+# must not fail a warnings-as-errors build, so warning 44 is suppressed only
+# around that one line.
+FS_OBSOLETE_OVERRIDES = {
+    ("window", "getSizeTuple"): "Use Window.getSize, which returns Size.",
+    ("widget", "setColorFloats"): "Use Widget.setColor, which takes a Color.",
+}
+
+TYPE_ALIASES = {
+    "core": [("InitDesc", "CoreImpl"), ("MemoryStats", "CoreImpl")],
+    "window": [("FrameStats", "WindowImpl")],
+}
+
+# Hand-written modules whose C functions take structures the generic wrapper
+# cannot express. The generated module forwards to the implementation in
+# Api.fs, which pins the structures and keeps callbacks alive.
+FS_EXTRA_MODULES = [
+    ("FileDialogs", "FileDialogsImpl",
+     ["openFile", "saveFile", "selectFolder"],
+     "The file dialogs that wait for the user: desktops only. Phones use DeviceFiles."),
+    ("DeviceFiles", "DeviceFilesImpl",
+     ["openFileAsync", "saveFileAsync", "exportFileAsync", "selectFolderAsync"],
+     "The asynchronous file APIs of the device: the only ones on iOS and Android."),
+]
+
+# Functions whose C shape the generic wrapper cannot express: they return a
+# native buffer to copy and free (pixels, PNG bytes, file contents) or take an
+# RGBA buffer with a width and a height instead of a C pointer. The module is
+# the public one, which is not always the header's module (Rfile_read lives in
+# dialogs in C, but files belong to Resources in the typed API). The body is
+# emitted verbatim after the generated signature: every table entry is checked
+# against the raw functions, and the generic emitter skips them.
+FS_BUFFER_WRAPPERS = {
+    "resources": [
+        {
+            "raw": "Rimage_decode",
+            "name": "imageDecode",
+            "signature": "(data: byte[]) : Raven.Types.Pixels voption",
+            "body": [
+                "        let data_bytes = data",
+                "        Runtime.withPinned data_bytes (fun data_ptr data_len ->",
+                "            let mutable out_width = 0",
+                "            let mutable out_height = 0",
+                "            let raw_value = R.Rimage_decode(data_ptr, data_len, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)",
+                "            Buffers.pixels raw_value out_width out_height",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rimage_decode_frame",
+            "name": "imageDecodeFrame",
+            "signature": "(data: byte[]) (frame: int) : (Raven.Types.Pixels * float) voption",
+            "body": [
+                "        let data_bytes = data",
+                "        Runtime.withPinned data_bytes (fun data_ptr data_len ->",
+                "            let mutable out_width = 0",
+                "            let mutable out_height = 0",
+                "            let mutable out_delay = 0.0",
+                "            let raw_value = R.Rimage_decode_frame(data_ptr, data_len, frame, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height, NativePtr.toNativeInt &&out_delay)",
+                "            match Buffers.pixels raw_value out_width out_height with",
+                "            | ValueSome pixels -> ValueSome (pixels, out_delay)",
+                "            | ValueNone -> ValueNone",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rimage_encode_png",
+            "name": "imageEncodePng",
+            "signature": "(pixels: Raven.Types.Pixels) : byte[] voption",
+            "body": [
+                "        Raven.Types.Pixels.validate pixels",
+                "        let data_bytes = pixels.Data",
+                "        Runtime.withPinned data_bytes (fun data_ptr _data_len ->",
+                "            let mutable out_size = 0un",
+                "            let raw_value = R.Rimage_encode_png(data_ptr, pixels.Width, pixels.Height, NativePtr.toNativeInt &&out_size)",
+                "            Buffers.pngBytes raw_value out_size",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rimage_save_png",
+            "name": "imageSavePng",
+            "signature": "(path: string) (pixels: Raven.Types.Pixels) : bool",
+            "body": [
+                "        Raven.Types.Pixels.validate pixels",
+                "        let data_bytes = pixels.Data",
+                "        Runtime.withPinned data_bytes (fun data_ptr _data_len ->",
+                "            let raw_value = R.Rimage_save_png(path, data_ptr, pixels.Width, pixels.Height)",
+                "            (raw_value <> 0)",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rtexture_create_from_pixels",
+            "name": "textureCreateFromPixels",
+            "signature": "(pixels: Raven.Types.Pixels) : Result<Raven.Types.Texture, RavenError>",
+            "body": [
+                "        Raven.Types.Pixels.validate pixels",
+                "        let data_bytes = pixels.Data",
+                "        Runtime.withPinned data_bytes (fun data_ptr _data_len ->",
+                "            let raw_value = R.Rtexture_create_from_pixels(data_ptr, pixels.Width, pixels.Height)",
+                "            if raw_value = R.R_INVALID_ID then",
+                "                Error (Raven.Error.lastOr \"Rtexture_create_from_pixels\")",
+                "            else Ok (Raven.Types.Texture raw_value)",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rtexture_update",
+            "name": "textureUpdate",
+            "signature": "(texture: Raven.Types.Texture) (pixels: Raven.Types.Pixels) : unit",
+            "body": [
+                "        Raven.Types.Pixels.validate pixels",
+                "        let data_bytes = pixels.Data",
+                "        Runtime.withPinned data_bytes (fun data_ptr _data_len ->",
+                "            R.Rtexture_update(texture.Value, data_ptr, pixels.Width, pixels.Height)",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rfile_read",
+            "name": "fileRead",
+            "signature": "(path: string) : byte[] voption",
+            "body": [
+                "        let mutable out_size = 0un",
+                "        let raw_value = R.Rfile_read(path, NativePtr.toNativeInt &&out_size)",
+                "        Buffers.fileBytes raw_value out_size",
+            ],
+        },
+    ],
+    "window": [
+        {
+            "raw": "Rwindow_capture",
+            "name": "capture",
+            "signature": "(window: Raven.Types.Window) : Raven.Types.Pixels voption",
+            "body": [
+                "        let mutable out_width = 0",
+                "        let mutable out_height = 0",
+                "        let raw_value = R.Rwindow_capture(window.Value, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)",
+                "        Buffers.pixels raw_value out_width out_height",
+            ],
+        },
+    ],
+}
+
+FS_BUFFER_FUNCTIONS = {
+    entry["raw"]
+    for entries in FS_BUFFER_WRAPPERS.values()
+    for entry in entries
+}
+
+# The typed event subscriptions of the idiomatic layer. Every entry pins the
+# raw setter, the F# module/function, the raw delegate, the exact handler type
+# (arguments and return), the sender parameter that is not given to the
+# handler, the conversion of each handler argument, the return protocol and
+# the (widget id, event) key used to keep a stale subscription from clearing a
+# newer delegate. Tasks that add events append entries here; the emitter below
+# generates the wrapper for each one.
+FS_EVENTS = [
+    {
+        "setter": "Rbutton_set_clicked_callback",
+        "module": "Button",
+        "name": "onClicked",
+        "param": "button",
+        "delegate": "ButtonClickedCallback",
+        "handler": "unit -> unit",
+        "sender": "button",
+        # (raw parameter index, conversion) for the handler arguments.
+        "args": [],
+        "return": "void",
+        "key": "clicked",
+        "doc": "Called when the button is clicked.",
+    },
+    {
+        "setter": "Rcheckbox_set_changed_callback",
+        "module": "Checkbox",
+        "name": "onChanged",
+        "param": "checkbox",
+        "delegate": "CheckboxChangedCallback",
+        "handler": "bool -> unit",
+        "sender": "checkbox",
+        "args": [(1, "int->bool")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the checked state changes.",
+    },
+    {
+        "setter": "Rslider_set_changed_callback",
+        "module": "Slider",
+        "name": "onChanged",
+        "param": "slider",
+        "delegate": "SliderChangedCallback",
+        "handler": "float32 -> unit",
+        "sender": "slider",
+        "args": [(1, "float32")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the value changes.",
+    },
+    {
+        "setter": "Rtext_input_set_changed_callback",
+        "module": "TextInput",
+        "name": "onChanged",
+        "param": "textInput",
+        "delegate": "TextChangedCallback",
+        "handler": "string -> unit",
+        "sender": "text_input",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called on every edit.",
+    },
+    {
+        "setter": "Rtab_view_set_changed_callback",
+        "module": "TabView",
+        "name": "onChanged",
+        "param": "tabView",
+        "delegate": "TabChangedCallback",
+        "handler": "int -> unit",
+        "sender": "tab_view",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the active tab changes.",
+    },
+    {
+        "setter": "Rspin_box_set_changed_callback",
+        "module": "SpinBox",
+        "name": "onChanged",
+        "param": "spinBox",
+        "delegate": "SpinBoxChangedCallback",
+        "handler": "float -> unit",
+        "sender": "spin_box",
+        "args": [(1, "float")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the value changes.",
+    },
+    {
+        "setter": "Rcombo_box_set_changed_callback",
+        "module": "ComboBox",
+        "name": "onChanged",
+        "param": "comboBox",
+        "delegate": "ComboBoxChangedCallback",
+        "handler": "int -> unit",
+        "sender": "combo_box",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the selected item changes.",
+    },
+    {
+        "setter": "Rcombo_box_set_text_changed_callback",
+        "module": "ComboBox",
+        "name": "onTextChanged",
+        "param": "comboBox",
+        "delegate": "ComboBoxTextCallback",
+        "handler": "string -> unit",
+        "sender": "combo_box",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "textChanged",
+        "doc": "Called each time the user changes the text of an editable or searchable combo box.",
+    },
+    {
+        "setter": "Rdate_picker_set_changed_callback",
+        "module": "DatePicker",
+        "name": "onChanged",
+        "param": "datePicker",
+        "delegate": "DateChangedCallback",
+        "handler": "int -> int -> int -> unit",
+        "sender": "date_picker",
+        "args": [(1, "int"), (2, "int"), (3, "int")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the user chooses a date.",
+    },
+    {
+        "setter": "Rtime_picker_set_changed_callback",
+        "module": "TimePicker",
+        "name": "onChanged",
+        "param": "timePicker",
+        "delegate": "TimeChangedCallback",
+        "handler": "int -> int -> int -> unit",
+        "sender": "time_picker",
+        "args": [(1, "int"), (2, "int"), (3, "int")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the user changes the time.",
+    },
+    {
+        "setter": "Rrating_set_changed_callback",
+        "module": "Rating",
+        "name": "onChanged",
+        "param": "rating",
+        "delegate": "RatingChangedCallback",
+        "handler": "float32 -> unit",
+        "sender": "rating",
+        "args": [(1, "float32")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the user changes the score.",
+    },
+    {
+        "setter": "Rpagination_set_changed_callback",
+        "module": "Pagination",
+        "name": "onChanged",
+        "param": "pagination",
+        "delegate": "PageChangedCallback",
+        "handler": "int -> unit",
+        "sender": "pagination",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the user goes to another page.",
+    },
+    {
+        "setter": "Rbreadcrumb_set_clicked_callback",
+        "module": "Breadcrumb",
+        "name": "onClicked",
+        "param": "breadcrumb",
+        "delegate": "BreadcrumbCallback",
+        "handler": "int -> unit",
+        "sender": "breadcrumb",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "clicked",
+        "doc": "Called when the user clicks an item.",
+    },
+    {
+        "setter": "Rcolor_picker_set_changed_callback",
+        "module": "ColorPicker",
+        "name": "onChanged",
+        "param": "colorPicker",
+        "delegate": "ColorChangedCallback",
+        "handler": "float32 -> float32 -> float32 -> float32 -> unit",
+        "sender": "picker",
+        "args": [(1, "float32"), (2, "float32"), (3, "float32"), (4, "float32")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called each time the user changes the color.",
+    },
+    {
+        "setter": "Rlabel_set_link_callback",
+        "module": "Label",
+        "name": "onLink",
+        "param": "label",
+        "delegate": "LabelLinkCallback",
+        "handler": "string -> unit",
+        "sender": "label",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "link",
+        "doc": "Called when the user clicks a link of a Markdown label.",
+    },
+    {
+        "setter": "Rexpander_set_changed_callback",
+        "module": "Expander",
+        "name": "onChanged",
+        "param": "expander",
+        "delegate": "ExpanderChangedCallback",
+        "handler": "bool -> unit",
+        "sender": "expander",
+        "args": [(1, "int->bool")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the expander unfolds or folds.",
+    },
+    {
+        "setter": "Rtext_input_set_committed_callback",
+        "module": "TextInput",
+        "name": "onCommitted",
+        "param": "textInput",
+        "delegate": "TextChangedCallback",
+        "handler": "string -> unit",
+        "sender": "text_input",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "committed",
+        "doc": "Called when Enter is pressed.",
+    },
+    {
+        "setter": "Rimage_set_finished_callback",
+        "module": "Image",
+        "name": "onFinished",
+        "param": "image",
+        "delegate": "ImageFinishedCallback",
+        "handler": "unit -> unit",
+        "sender": "image",
+        "args": [],
+        "return": "void",
+        "key": "finished",
+        "doc": "Called when the animation stops after its last play.",
+    },
+    {
+        "setter": "Rtoast_set_action_callback",
+        "module": "Toast",
+        "name": "onAction",
+        "param": "toast",
+        "delegate": "ToastCallback",
+        "handler": "unit -> unit",
+        "sender": "toast",
+        "args": [],
+        "return": "void",
+        "key": "action",
+        "doc": "Called by the button of a message, which then hides.",
+    },
+    {
+        "setter": "Rlist_view_set_selection_changed_callback",
+        "module": "ListView",
+        "name": "onSelectionChanged",
+        "param": "listView",
+        "delegate": "ListEventCallback",
+        "handler": "int -> unit",
+        "sender": "list_view",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called when the selected row changes.",
+    },
+    {
+        "setter": "Rlist_view_set_activated_callback",
+        "module": "ListView",
+        "name": "onActivated",
+        "param": "listView",
+        "delegate": "ListEventCallback",
+        "handler": "int -> unit",
+        "sender": "list_view",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "activated",
+        "doc": "Called when the user activates a row.",
+    },
+    {
+        "setter": "Rlist_view_set_item_color_callback",
+        "module": "ListView",
+        "name": "onItemColor",
+        "param": "listView",
+        "delegate": "ListItemColorCallback",
+        "handler": "int -> Raven.Types.Color voption",
+        "sender": "list_view",
+        "args": [(1, "int")],
+        "special": "color",
+        "outputs": ["r", "g", "b", "a"],
+        "return": "int",
+        "fallback": 0,
+        "key": "itemColor",
+        "doc": "Called for each row the list draws to choose the color of its text; ValueSome sets it and ValueNone keeps the theme's.",
+    },
+    {
+        "setter": "Rtree_view_set_selection_changed_callback",
+        "module": "TreeView",
+        "name": "onSelectionChanged",
+        "param": "treeView",
+        "delegate": "TreeEventCallback",
+        "handler": "Raven.Types.Widget -> unit",
+        "sender": "tree_view",
+        "args": [(1, "uint32->Widget")],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called when the selected item changes.",
+    },
+    {
+        "setter": "Rtree_view_set_context_callback",
+        "module": "TreeView",
+        "name": "onContext",
+        "param": "treeView",
+        "delegate": "TreeContextCallback",
+        "handler": "Raven.Types.Widget -> float32 -> float32 -> unit",
+        "sender": "tree_view",
+        "args": [(1, "uint32->Widget"), (2, "float32"), (3, "float32")],
+        "return": "void",
+        "key": "context",
+        "doc": "Called when the user asks for the context menu of an item.",
+    },
+    {
+        "setter": "Rtable_set_selection_changed_callback",
+        "module": "Table",
+        "name": "onSelectionChanged",
+        "param": "table",
+        "delegate": "TableEventCallback",
+        "handler": "int -> unit",
+        "sender": "table",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called when the selected row changes.",
+    },
+    {
+        "setter": "Rtable_set_sort_callback",
+        "module": "Table",
+        "name": "onSort",
+        "param": "table",
+        "delegate": "TableSortCallback",
+        "handler": "int -> bool -> unit",
+        "sender": "table",
+        "args": [(1, "int"), (2, "int->bool")],
+        "return": "void",
+        "key": "sort",
+        "doc": "Called when the user sorts a column.",
+    },
+    {
+        "setter": "Rtable_set_cell_edited_callback",
+        "module": "Table",
+        "name": "onCellEdited",
+        "param": "table",
+        "delegate": "TableCellEditedCallback",
+        "handler": "int -> int -> string -> bool",
+        "sender": "table",
+        "args": [(1, "int"), (2, "int"), (3, "nativeint->string")],
+        # The raw delegate returns int: the typed handler returns bool and
+        # the wrapper keeps the edit (1) or rejects it (0).
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "cellEdited",
+        "doc": "Called when an edit of a cell ends; returns whether the value is accepted.",
+    },
+    {
+        "setter": "Rtable_set_cell_color_callback",
+        "module": "Table",
+        "name": "onCellColor",
+        "param": "table",
+        "delegate": "TableCellColorCallback",
+        "handler": "int -> int -> Raven.Types.Color voption",
+        "sender": "table",
+        "args": [(1, "int"), (2, "int")],
+        "special": "color",
+        "outputs": ["r", "g", "b", "a"],
+        "return": "int",
+        "fallback": 0,
+        "key": "cellColor",
+        "doc": "Called for each cell the table draws to choose the color of its text; ValueSome sets it and ValueNone keeps the theme's.",
+    },
+    {
+        "setter": "Rmenu_item_set_clicked_callback",
+        "module": "MenuItem",
+        "name": "onClicked",
+        "param": "item",
+        "delegate": "MenuItemClickedCallback",
+        "handler": "unit -> unit",
+        "sender": "item",
+        "args": [],
+        "return": "void",
+        "key": "clicked",
+        "doc": "Called when the item is chosen.",
+    },
+    {
+        "setter": "Rtile_view_set_selection_changed_callback",
+        "module": "TileView",
+        "name": "onSelectionChanged",
+        "param": "tileView",
+        "delegate": "TileEventCallback",
+        "handler": "int -> unit",
+        "sender": "tile_view",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called when the selected tile changes.",
+    },
+    {
+        "setter": "Rplot_set_view_changed_callback",
+        "module": "PlotView",
+        "name": "onViewChanged",
+        "param": "plotView",
+        "delegate": "PlotViewCallback",
+        "handler": "unit -> unit",
+        "sender": "plot",
+        "args": [],
+        "return": "void",
+        "key": "viewChanged",
+        "doc": "Called when the visible range of the plot changes.",
+    },
+    {
+        "setter": "Rplot_set_drag_line_callback",
+        "module": "PlotView",
+        "name": "onDragLine",
+        "param": "plotView",
+        "delegate": "PlotDragLineCallback",
+        "handler": "int -> float -> unit",
+        "sender": "plot",
+        "args": [(1, "int"), (2, "float")],
+        "return": "void",
+        "key": "dragLine",
+        "doc": "Called when the user drags a line of the plot.",
+    },
+    {
+        "setter": "Rplot_set_series_toggled_callback",
+        "module": "PlotView",
+        "name": "onSeriesToggled",
+        "param": "plotView",
+        "delegate": "PlotSeriesCallback",
+        "handler": "int -> bool -> unit",
+        "sender": "plot",
+        "args": [(1, "int"), (2, "int->bool")],
+        "return": "void",
+        "key": "seriesToggled",
+        "doc": "Called when the user shows or hides a series in the legend.",
+    },
+    {
+        "setter": "Rchart_set_slice_clicked_callback",
+        "module": "Chart",
+        "name": "onSliceClicked",
+        "param": "chart",
+        "delegate": "ChartSliceCallback",
+        "handler": "int -> bool -> unit",
+        "sender": "chart",
+        "args": [(1, "int"), (2, "int->bool")],
+        "return": "void",
+        "key": "sliceClicked",
+        "doc": "Called when the user clicks a slice.",
+    },
+    {
+        "setter": "Rchart_set_cell_clicked_callback",
+        "module": "Chart",
+        "name": "onCellClicked",
+        "param": "chart",
+        "delegate": "ChartCellCallback",
+        "handler": "int -> int -> float32 -> unit",
+        "sender": "chart",
+        "args": [(1, "int"), (2, "int"), (3, "float32")],
+        "return": "void",
+        "key": "cellClicked",
+        "doc": "Called when the user clicks a cell of a heatmap.",
+    },
+    {
+        "setter": "Rpdf_view_set_page_changed_callback",
+        "module": "PdfView",
+        "name": "onPageChanged",
+        "param": "pdfView",
+        "delegate": "PdfPageChangedCallback",
+        "handler": "int -> unit",
+        "sender": "view",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "pageChanged",
+        "doc": "Called when the shown page changes.",
+    },
+    {
+        "setter": "Rcarousel_set_page_changed_callback",
+        "module": "Carousel",
+        "name": "onPageChanged",
+        "param": "carousel",
+        "delegate": "CarouselPageChangedCallback",
+        "handler": "int -> unit",
+        "sender": "carousel",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "pageChanged",
+        "doc": "Called when the shown page changes.",
+    },
+    {
+        "setter": "Rmap_view_set_marker_clicked_callback",
+        "module": "MapView",
+        "name": "onMarkerClicked",
+        "param": "mapView",
+        "delegate": "MapMarkerCallback",
+        "handler": "int -> unit",
+        "sender": "map",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "markerClicked",
+        "doc": "Called when the user clicks a marker.",
+    },
+    {
+        "setter": "Rmap_view_set_tile_callback",
+        "module": "MapView",
+        "name": "onTile",
+        "param": "mapView",
+        "delegate": "MapTileCallback",
+        "handler": "int -> int -> int -> unit",
+        "sender": "map",
+        "args": [(1, "int"), (2, "int"), (3, "int")],
+        "return": "void",
+        "key": "tile",
+        "doc": "Called for a tile the view needs, with its zoom, x and y.",
+    },
+    {
+        "setter": "Rmap_view_set_tile_cancel_callback",
+        "module": "MapView",
+        "name": "onTileCancel",
+        "param": "mapView",
+        "delegate": "MapTileCallback",
+        "handler": "int -> int -> int -> unit",
+        "sender": "map",
+        "args": [(1, "int"), (2, "int"), (3, "int")],
+        "return": "void",
+        "key": "tileCancel",
+        "doc": "Called when a tile asked for and not answered yet is no longer wanted.",
+    },
+    {
+        "setter": "Rmap_view_set_view_changed_callback",
+        "module": "MapView",
+        "name": "onViewChanged",
+        "param": "mapView",
+        "delegate": "MapViewCallback",
+        "handler": "float -> float -> float -> unit",
+        "sender": "map",
+        "args": [(1, "float"), (2, "float"), (3, "float")],
+        "return": "void",
+        "key": "viewChanged",
+        "doc": "Called when the user moves the map, with the latitude, longitude and zoom shown.",
+    },
+    {
+        "setter": "Rsystem_web_view_set_message_callback",
+        "module": "SystemWebView",
+        "name": "onMessage",
+        "param": "webView",
+        "delegate": "SystemWebViewMessageCallback",
+        "handler": "string -> unit",
+        "sender": "view",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "message",
+        "doc": "Called with a message posted by the page.",
+    },
+    {
+        "setter": "Rsystem_web_view_set_event_callback",
+        "module": "SystemWebView",
+        "name": "onEvent",
+        "param": "webView",
+        "delegate": "SystemWebViewEventCallback",
+        "handler": "Raven.Types.SystemWebViewEvent -> unit",
+        "sender": "view",
+        "args": [(1, "enum:SystemWebViewEvent")],
+        "return": "void",
+        "key": "event",
+        "doc": "Called when the state of the page changes.",
+    },
+    {
+        "setter": "Rtimeline_set_time_callback",
+        "module": "Timeline",
+        "name": "onTime",
+        "param": "timeline",
+        "delegate": "TimelineTimeCallback",
+        "handler": "float -> unit",
+        "sender": "timeline",
+        "args": [(1, "float")],
+        "return": "void",
+        "key": "time",
+        "doc": "Called when the playhead moves.",
+    },
+    {
+        "setter": "Rblock_editor_set_changed_callback",
+        "module": "BlockEditor",
+        "name": "onChanged",
+        "param": "blockEditor",
+        "delegate": "BlockEditorCallback",
+        "handler": "int -> unit",
+        "sender": "editor",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the selected block changes.",
+    },
+    {
+        "setter": "Rblock_editor_set_clicked_callback",
+        "module": "BlockEditor",
+        "name": "onClicked",
+        "param": "blockEditor",
+        "delegate": "BlockEditorCallback",
+        "handler": "int -> unit",
+        "sender": "editor",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "clicked",
+        "doc": "Called when the user clicks a block.",
+    },
+    {
+        "setter": "Rblock_editor_set_context_callback",
+        "module": "BlockEditor",
+        "name": "onContext",
+        "param": "blockEditor",
+        "delegate": "BlockEditorContextCallback",
+        "handler": "int -> float32 -> float32 -> unit",
+        "sender": "editor",
+        "args": [(1, "int"), (2, "float32"), (3, "float32")],
+        "return": "void",
+        "key": "context",
+        "doc": "Called when the user asks for the context menu of a block.",
+    },
+    {
+        "setter": "Rdiff_view_set_line_clicked_callback",
+        "module": "DiffView",
+        "name": "onLineClicked",
+        "param": "diffView",
+        "delegate": "DiffViewLineCallback",
+        "handler": "Raven.Types.DiffSide -> int -> bool -> unit",
+        "sender": "diff_view",
+        "args": [(1, "enum:DiffSide"), (2, "int"), (3, "int->bool")],
+        "return": "void",
+        "key": "lineClicked",
+        "doc": "Called when the user clicks a line.",
+    },
+    {
+        "setter": "Rnode_graph_set_moved_callback",
+        "module": "NodeGraph",
+        "name": "onMoved",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphItemCallback",
+        "handler": "int -> unit",
+        "sender": "graph",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "moved",
+        "doc": "Called when the user moves a node.",
+    },
+    {
+        "setter": "Rnode_graph_set_activated_callback",
+        "module": "NodeGraph",
+        "name": "onActivated",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphItemCallback",
+        "handler": "int -> unit",
+        "sender": "graph",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "activated",
+        "doc": "Called when the user double-clicks a node.",
+    },
+    {
+        "setter": "Rnode_graph_set_canvas_activated_callback",
+        "module": "NodeGraph",
+        "name": "onCanvasActivated",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphPointCallback",
+        "handler": "int -> float32 -> float32 -> unit",
+        "sender": "graph",
+        "args": [(1, "int"), (2, "float32"), (3, "float32")],
+        "return": "void",
+        "key": "canvasActivated",
+        "doc": "Called when the user double-clicks the empty canvas.",
+    },
+    {
+        "setter": "Rnode_graph_set_connect_callback",
+        "module": "NodeGraph",
+        "name": "onConnect",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphConnectCallback",
+        "handler": "int -> int -> bool",
+        "sender": "graph",
+        "args": [(1, "int"), (2, "int")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": "0",
+        "key": "connect",
+        "doc": "Called before the user links an output pin to an input pin; return true to accept.",
+    },
+    {
+        "setter": "Rnode_graph_set_context_callback",
+        "module": "NodeGraph",
+        "name": "onContext",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphContextCallback",
+        "handler": "int -> float32 -> float32 -> unit",
+        "sender": "graph",
+        "args": [(1, "int"), (2, "float32"), (3, "float32")],
+        "return": "void",
+        "key": "context",
+        "doc": "Called when the user asks for the context menu of a node or of the canvas.",
+    },
+    {
+        "setter": "Rnode_graph_set_linked_callback",
+        "module": "NodeGraph",
+        "name": "onLinked",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphItemCallback",
+        "handler": "int -> unit",
+        "sender": "graph",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "linked",
+        "doc": "Called after the user made a link.",
+    },
+    {
+        "setter": "Rnode_graph_set_pin_clicked_callback",
+        "module": "NodeGraph",
+        "name": "onPinClicked",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphPointCallback",
+        "handler": "int -> float32 -> float32 -> unit",
+        "sender": "graph",
+        "args": [(1, "int"), (2, "float32"), (3, "float32")],
+        "return": "void",
+        "key": "pinClicked",
+        "doc": "Called when the user clicks a pin without pulling a wire.",
+    },
+    {
+        "setter": "Rnode_graph_set_removed_callback",
+        "module": "NodeGraph",
+        "name": "onRemoved",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphItemCallback",
+        "handler": "int -> unit",
+        "sender": "graph",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "removed",
+        "doc": "Called when the user deletes a node, before it is removed.",
+    },
+    {
+        "setter": "Rnode_graph_set_selection_callback",
+        "module": "NodeGraph",
+        "name": "onSelectionChanged",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphItemCallback",
+        "handler": "int -> unit",
+        "sender": "graph",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called when the selection changed; the item is the node just clicked, or 0.",
+    },
+    {
+        "setter": "Rnode_graph_set_unlinked_callback",
+        "module": "NodeGraph",
+        "name": "onUnlinked",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphItemCallback",
+        "handler": "int -> unit",
+        "sender": "graph",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "unlinked",
+        "doc": "Called before a link the user removed goes; its pins can still be read.",
+    },
+    {
+        "setter": "Rnode_graph_set_wire_dropped_callback",
+        "module": "NodeGraph",
+        "name": "onWireDropped",
+        "param": "nodeGraph",
+        "delegate": "NodeGraphPointCallback",
+        "handler": "int -> float32 -> float32 -> unit",
+        "sender": "graph",
+        "args": [(1, "int"), (2, "float32"), (3, "float32")],
+        "return": "void",
+        "key": "wireDropped",
+        "doc": "Called when the user lets go of a wire on nothing.",
+    },
+    {
+        "setter": "Rtext_editor_set_changed_callback",
+        "module": "TextEditorEvents",
+        "name": "onChanged",
+        "param": "editor",
+        "delegate": "TextEditorChangedCallback",
+        "handler": "unit -> unit",
+        "sender": "editor",
+        "args": [],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called after each change made by the user or by TextEditor.insertText.",
+    },
+    {
+        "setter": "Rtext_editor_set_completion_callback",
+        "module": "TextEditorEvents",
+        "name": "onCompletion",
+        "param": "editor",
+        "delegate": "CompletionCallback",
+        "handler": "string -> unit",
+        "sender": "editor",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "completion",
+        "doc": "Called each time the editor gathers its proposals, with the start of the word being typed.",
+    },
+    {
+        "setter": "Rtext_editor_set_zoom_callback",
+        "module": "TextEditorEvents",
+        "name": "onZoom",
+        "param": "editor",
+        "delegate": "TextEditorZoomCallback",
+        "handler": "float32 -> unit",
+        "sender": "editor",
+        "args": [(1, "float32")],
+        "return": "void",
+        "key": "zoom",
+        "doc": "Called when the user zoomed.",
+    },
+    {
+        "setter": "Rtext_editor_set_hover_callback",
+        "module": "TextEditorEvents",
+        "name": "onHover",
+        "param": "editor",
+        "delegate": "TextEditorHoverCallback",
+        "handler": "int -> int -> string option",
+        "sender": "editor",
+        "args": [(1, "int"), (2, "int")],
+        "special": "utf8Return",
+        "return": "nativeint",
+        "key": "hover",
+        "doc": "Called while the pointer moves over text without a marker; the returned text is shown as a tooltip.",
+    },
+    {
+        "setter": "Rtable_set_activated_callback",
+        "module": "Table",
+        "name": "onActivated",
+        "param": "table",
+        "delegate": "TableEventCallback",
+        "handler": "int -> unit",
+        "sender": "table",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "activated",
+        "doc": "Called on double click or Enter; this also fires the action of the widget.",
+    },
+    {
+        "setter": "Rtab_view_set_close_callback",
+        "module": "TabView",
+        "name": "onClose",
+        "param": "tabView",
+        "delegate": "TabCloseCallback",
+        "handler": "int -> Raven.Types.Widget -> bool",
+        "sender": "tab_view",
+        "args": [(1, "int"), (2, "uint32->Widget")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "close",
+        "doc": "Called when the user closes a tab; return true to delete its page now.",
+    },
+    {
+        "setter": "Rtree_view_set_activated_callback",
+        "module": "TreeView",
+        "name": "onActivated",
+        "param": "treeView",
+        "delegate": "TreeEventCallback",
+        "handler": "Raven.Types.Widget -> unit",
+        "sender": "tree_view",
+        "args": [(1, "uint32->Widget")],
+        "return": "void",
+        "key": "activated",
+        "doc": "Called on double click or Enter; this also fires the action of the widget.",
+    },
+    {
+        "setter": "Rtimeline_set_activated_callback",
+        "module": "Timeline",
+        "name": "onActivated",
+        "param": "timeline",
+        "delegate": "TimelineItemCallback",
+        "handler": "int -> unit",
+        "sender": "timeline",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "activated",
+        "doc": "Called when an item is double-clicked.",
+    },
+    {
+        "setter": "Rtimeline_set_changed_callback",
+        "module": "Timeline",
+        "name": "onChanged",
+        "param": "timeline",
+        "delegate": "TimelineItemCallback",
+        "handler": "int -> unit",
+        "sender": "timeline",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called for each item the user moved, stretched or retimed, as it happens.",
+    },
+    {
+        "setter": "Rtimeline_set_removed_callback",
+        "module": "Timeline",
+        "name": "onRemoved",
+        "param": "timeline",
+        "delegate": "TimelineItemCallback",
+        "handler": "int -> unit",
+        "sender": "timeline",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "removed",
+        "doc": "Called when the user deletes an item, before it is removed.",
+    },
+    {
+        "setter": "Rtimeline_set_selection_callback",
+        "module": "Timeline",
+        "name": "onSelectionChanged",
+        "param": "timeline",
+        "delegate": "TimelineItemCallback",
+        "handler": "int -> unit",
+        "sender": "timeline",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called when the selection changed; the index is the item just clicked, or 0.",
+    },
+    {
+        "setter": "Rtile_view_set_activated_callback",
+        "module": "TileView",
+        "name": "onActivated",
+        "param": "tileView",
+        "delegate": "TileEventCallback",
+        "handler": "int -> unit",
+        "sender": "tile_view",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "activated",
+        "doc": "Called on double click or Enter; this also fires the action of the widget.",
+    },
+    {
+        "setter": "Rtile_view_set_context_callback",
+        "module": "TileView",
+        "name": "onContext",
+        "param": "tileView",
+        "delegate": "TileContextCallback",
+        "handler": "int -> float32 -> float32 -> unit",
+        "sender": "tile_view",
+        "args": [(1, "int"), (2, "float32"), (3, "float32")],
+        "return": "void",
+        "key": "context",
+        "doc": "Called when the user asks for the context menu of a tile.",
+    },
+    {
+        "setter": "Rtile_view_set_drag_out_callback",
+        "module": "TileView",
+        "name": "onDragOut",
+        "param": "tileView",
+        "delegate": "TileEventCallback",
+        "handler": "int -> unit",
+        "sender": "tile_view",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "dragOut",
+        "doc": "Called when the user starts dragging the selected tiles out of the window.",
+    },
+    {
+        "setter": "Rtile_view_set_section_toggled_callback",
+        "module": "TileView",
+        "name": "onSectionToggled",
+        "param": "tileView",
+        "delegate": "TileEventCallback",
+        "handler": "int -> unit",
+        "sender": "tile_view",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "sectionToggled",
+        "doc": "Called when the user folds or unfolds a section; the index is the section.",
+    },
+    {
+        "setter": "Rtile_view_set_drag_data_callback",
+        "module": "TileView",
+        "name": "onDragData",
+        "param": "tileView",
+        "delegate": "TileDragDataCallback",
+        "handler": "unit -> string option",
+        "sender": "tile_view",
+        "args": [],
+        "special": "utf8Return",
+        "return": "nativeint",
+        "key": "dragData",
+        "doc": "Called to give the data of a drag of the selected tiles instead of their indices; the returned text is copied by Raven.",
+    },
+    {
+        "setter": "Rdock_area_set_changed_callback",
+        "module": "DockArea",
+        "name": "onChanged",
+        "param": "dockArea",
+        "delegate": "DockChangedCallback",
+        "handler": "unit -> unit",
+        "sender": "area",
+        "args": [],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when a panel was moved, resized, shown or hidden.",
+    },
+    {
+        "setter": "Rdock_area_set_close_callback",
+        "module": "DockArea",
+        "name": "onClose",
+        "param": "dockArea",
+        "delegate": "DockCloseCallback",
+        "handler": "Raven.Types.Widget -> bool",
+        "sender": "area",
+        "args": [(1, "uint32->Widget")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": "0",
+        "key": "close",
+        "doc": "Called when the user closes a panel; return true to close it.",
+    },
+    {
+        "setter": "Rfile_browser_set_accepted_callback",
+        "module": "FileBrowser",
+        "name": "onAccepted",
+        "param": "fileBrowser",
+        "delegate": "FileBrowserCallback",
+        "handler": "string -> unit",
+        "sender": "browser",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "accepted",
+        "doc": "Called with the chosen path when the user accepts.",
+    },
+    {
+        "setter": "Rfile_browser_set_cancelled_callback",
+        "module": "FileBrowser",
+        "name": "onCancelled",
+        "param": "fileBrowser",
+        "delegate": "FileBrowserCallback",
+        "handler": "string -> unit",
+        "sender": "browser",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "cancelled",
+        "doc": "Called with the current path when the user cancels.",
+    },
+    {
+        "setter": "Rfile_browser_set_selection_changed_callback",
+        "module": "FileBrowser",
+        "name": "onSelectionChanged",
+        "param": "fileBrowser",
+        "delegate": "FileBrowserCallback",
+        "handler": "string -> unit",
+        "sender": "browser",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called when the selection changes, with the entry under the cursor.",
+    },
+    {
+        "setter": "Risland_set_changed_callback",
+        "module": "Island",
+        "name": "onChanged",
+        "param": "island",
+        "delegate": "IslandChangedCallback",
+        "handler": "bool -> unit",
+        "sender": "island",
+        "args": [(1, "int->bool")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called when the island is expanded or collapsed.",
+    },
+    {
+        "setter": "Rviewport_set_resize_callback",
+        "module": "ViewportEvents",
+        "name": "onResize",
+        "param": "viewport",
+        "delegate": "ViewportResizeCallback",
+        "handler": "int -> int -> unit",
+        "sender": "viewport",
+        "args": [(1, "int"), (2, "int")],
+        "return": "void",
+        "key": "resize",
+        "doc": "Called when the size of the viewport changed, in pixels.",
+    },
+    # The global, window, widget and resource event shapes. "scope" selects
+    # the shape: "core" has no sender, "window" is keyed by a window,
+    # "widget" by a widget and "resource" by a resource (a tray).
+    {
+        "setter": "Rset_frame_callback",
+        "module": "CoreEvents",
+        "name": "onFrame",
+        "scope": "core",
+        "delegate": "FrameCallback",
+        "handler": "float -> unit",
+        "args": [(0, "float")],
+        "return": "void",
+        "key": "frame",
+        "doc": "Called once per frame with the seconds since the previous one.",
+    },
+    {
+        "setter": "Rset_app_event_callback",
+        "module": "CoreEvents",
+        "name": "onAppEvent",
+        "scope": "core",
+        "delegate": "AppEventCallback",
+        "handler": "Raven.Types.AppEvent -> unit",
+        "args": [(0, "enum:AppEvent")],
+        "return": "void",
+        "key": "appEvent",
+        "doc": "Called when the system changes the state of the application.",
+    },
+    {
+        "setter": "Rset_device_reset_callback",
+        "module": "CoreEvents",
+        "name": "onDeviceReset",
+        "scope": "core",
+        "delegate": "DeviceResetCallback",
+        "handler": "unit -> unit",
+        "args": [],
+        "return": "void",
+        "key": "deviceReset",
+        "doc": "Called after the GPU device was lost and Raven rebuilt its resources; recreate large pixel-backed textures here.",
+    },
+    {
+        "setter": "Rlocale_set_changed_callback",
+        "module": "LocaleEvents",
+        "name": "onChanged",
+        "scope": "core",
+        "delegate": "LocaleChangedCallback",
+        "handler": "string -> unit",
+        "args": [(0, "nativeint->string")],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called after the language or the tables changed (the widgets are already updated).",
+    },
+    {
+        "setter": "Rnotification_set_callback",
+        "module": "NotificationEvents",
+        "name": "onEvent",
+        "scope": "core",
+        "delegate": "NotificationCallback",
+        "handler": "string -> Raven.Types.NotificationEvent -> string option -> unit",
+        "args": [(0, "nativeint->string"),
+                 (1, "enum:NotificationEvent"),
+                 (2, "nativeint->string option")],
+        "return": "void",
+        "key": "notificationEvent",
+        "doc": "Called on the UI thread when the user clicks a notification or one of its buttons, or dismisses it.",
+    },
+    {
+        "setter": "Rnotification_set_clicked_callback",
+        "module": "NotificationEvents",
+        "name": "onClicked",
+        "scope": "core",
+        "delegate": "NotificationClickedCallback",
+        "handler": "unit -> unit",
+        "args": [],
+        "return": "void",
+        "key": "notificationClicked",
+        "doc": "Called when the user clicks a notification shown by Notification.show (onEvent also tells which one).",
+    },
+    {
+        "setter": "Rscript_set_log_callback",
+        "module": "ScriptEvents",
+        "name": "onLog",
+        "scope": "core",
+        "delegate": "ScriptLogCallback",
+        "handler": "string -> unit",
+        "args": [(0, "nativeint->string")],
+        "return": "void",
+        "key": "log",
+        "doc": "Called with each message app.log writes, instead of the standard output.",
+    },
+    {
+        "setter": "Rscript_set_diagnostic_callback",
+        "module": "ScriptEvents",
+        "name": "onDiagnostic",
+        "scope": "core",
+        "delegate": "ScriptDiagnosticCallback",
+        "handler": "Raven.Types.ScriptDiagnostic -> unit",
+        # The six raw arguments become one record, so the generic argument
+        # conversions cannot build the call.
+        "special": "scriptDiagnostic",
+        "args": [],
+        "return": "void",
+        "key": "diagnostic",
+        "doc": "Receives the diagnostics of the scripts instead of the error callback.",
+    },
+    {
+        "setter": "Rxml_set_reload_callback",
+        "module": "XmlEvents",
+        "name": "onReload",
+        "scope": "core",
+        "delegate": "XmlReloadCallback",
+        "handler": "string -> bool -> unit",
+        "args": [(0, "nativeint->string"), (1, "int->bool")],
+        "return": "void",
+        "key": "reload",
+        "doc": "Called after Raven reloaded the interface from its file; ok is false when the file could not be used (the interface is unchanged).",
+    },
+    {
+        "setter": "Rtray_set_clicked_callback",
+        "module": "TrayEvents",
+        "name": "onClicked",
+        "scope": "resource",
+        "param": "tray",
+        "delegate": "TrayClickedCallback",
+        "handler": "Raven.Types.MouseButton -> unit",
+        "sender": "tray",
+        "args": [(1, "enum:MouseButton")],
+        "return": "void",
+        "key": "clicked",
+        "doc": "Called when the tray icon is clicked.",
+    },
+    {
+        "setter": "Rwindow_set_close_callback",
+        "module": "WindowEvents",
+        "name": "onClose",
+        "scope": "window",
+        "param": "window",
+        "delegate": "WindowCloseCallback",
+        "handler": "unit -> bool",
+        "sender": "window",
+        "args": [],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 1,
+        "key": "close",
+        "doc": "Called when the user asks to close the window; return true to let it close.",
+    },
+    {
+        "setter": "Rwindow_set_resize_callback",
+        "module": "WindowEvents",
+        "name": "onResize",
+        "scope": "window",
+        "param": "window",
+        "delegate": "WindowResizeCallback",
+        "handler": "int -> int -> unit",
+        "sender": "window",
+        "args": [(1, "int"), (2, "int")],
+        "return": "void",
+        "key": "resize",
+        "doc": "Called after the window was resized, with its logical size.",
+    },
+    {
+        "setter": "Rwindow_set_keyboard_callback",
+        "module": "WindowEvents",
+        "name": "onKeyboard",
+        "scope": "window",
+        "param": "window",
+        "delegate": "KeyboardCallback",
+        "handler": "bool -> float32 -> unit",
+        "sender": "window",
+        "args": [(1, "int->bool"), (2, "float32")],
+        "return": "void",
+        "key": "keyboard",
+        "doc": "Called when the on-screen keyboard appears, changes height or goes away.",
+    },
+    {
+        "setter": "Rwindow_set_event_hook",
+        "module": "WindowEvents",
+        "name": "onEventHook",
+        "scope": "window",
+        "param": "window",
+        "delegate": "WindowEventHook",
+        "handler": "Raven.Types.InputEvent -> bool",
+        "sender": "window",
+        "args": [(1, "nativeint->InputEvent")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": "0",
+        "key": "eventHook",
+        "doc": "Called for every window event before any widget; return true when the hook handled it.",
+    },
+    {
+        "setter": "Rwindow_set_back_callback",
+        "module": "WindowEvents",
+        "name": "onBack",
+        "scope": "window",
+        "param": "window",
+        "delegate": "BackCallback",
+        "handler": "unit -> bool",
+        "sender": "window",
+        "args": [],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "back",
+        "doc": "Called when the system asks to go back; return true when the application handled it.",
+    },
+    {
+        "setter": "Rwindow_set_drop_callback",
+        "module": "WindowEvents",
+        "name": "onDrop",
+        "scope": "window",
+        "param": "window",
+        "delegate": "DropCallback",
+        "handler": "Raven.Types.DropEvent -> bool",
+        "sender": "target",
+        "args": [(1, "nativeint->DropEvent")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "drop",
+        "doc": "Called when files or text are dragged over the window; return true to accept.",
+    },
+    {
+        "setter": "Rwidget_set_touch_callback",
+        "module": "WidgetEvents",
+        "name": "onTouch",
+        "scope": "widget",
+        "param": "widget",
+        "delegate": "TouchCallback",
+        "handler": "Raven.Types.TouchEvent -> bool",
+        "sender": "widget",
+        "args": [(1, "nativeint->TouchEvent")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "touch",
+        "doc": "Called for each touch on the widget; return true to take the finger.",
+    },
+    {
+        "setter": "Rwidget_set_pen_callback",
+        "module": "WidgetEvents",
+        "name": "onPen",
+        "scope": "widget",
+        "param": "widget",
+        "delegate": "PenCallback",
+        "handler": "Raven.Types.PenEvent -> bool",
+        "sender": "widget",
+        "args": [(1, "nativeint->PenEvent")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "pen",
+        "doc": "Called for each pen event on the widget; return true to take the stroke.",
+    },
+    {
+        "setter": "Rwidget_set_gesture_callback",
+        "module": "WidgetEvents",
+        "name": "onGesture",
+        "scope": "widget",
+        "param": "widget",
+        "delegate": "GestureCallback",
+        "handler": "Raven.Types.GestureEvent -> bool",
+        "sender": "widget",
+        "args": [(1, "nativeint->GestureEvent")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "gesture",
+        "doc": "Called for each gesture on the widget; return true to take it.",
+    },
+    {
+        "setter": "Rwidget_set_drop_callback",
+        "module": "WidgetEvents",
+        "name": "onDrop",
+        "scope": "widget",
+        "param": "widget",
+        "delegate": "DropCallback",
+        "handler": "Raven.Types.DropEvent -> bool",
+        "sender": "target",
+        "args": [(1, "nativeint->DropEvent")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "drop",
+        "doc": "Called when files or text are dragged over the widget; return true to accept.",
+    },
+    {
+        "setter": "Rwidget_set_event_callback",
+        "module": "WidgetEvents",
+        "name": "onEvent",
+        "scope": "widget",
+        "param": "widget",
+        "delegate": "WidgetEventCallback",
+        "handler": "Raven.Types.InputEvent -> bool",
+        "sender": "widget",
+        "args": [(1, "nativeint->InputEvent")],
+        "return": "int",
+        "boolReturn": True,
+        "fallback": 0,
+        "key": "event",
+        "doc": "Called before the widget handles an input event; return true to consume it.",
+    },
+    {
+        "setter": "Rwidget_set_destroy_callback",
+        "module": "WidgetEvents",
+        "name": "onDestroy",
+        "scope": "widget",
+        "param": "widget",
+        "delegate": "WidgetDestroyCallback",
+        "handler": "unit -> unit",
+        "sender": "widget",
+        "args": [],
+        "return": "void",
+        "key": "destroy",
+        "doc": "Called when the widget is destroyed.",
+    },
+]
+
+# Raw setters that intentionally have no typed wrapper, and raw setters whose
+# typed wrapper is handwritten outside the generated event table. Together with
+# FS_EVENTS these must account for every callback setter in the C API.
+FS_RAW_ONLY = {
+    "Rviewport_set_draw_callback": "raw RViewportDrawInfo*; typed viewport drawing is out of scope",
+}
+
+FS_TYPED_ELSEWHERE = {
+    "Raction_set_default_handler": "Action.setDefaultHandler in src/Api.fs",
+    "Rerror_set_callback": "Error.setCallback in src/Api.fs",
+    "Rcustom_set_paint_callback": "Custom.onPaint in src/Painter.fs",
+    "Rcustom_set_measure_callback": "Custom.onMeasure in src/Painter.fs",
+}
+
+IMPL_MODULE = {
+    "core": "CoreImpl",
+    "window": "WindowImpl",
+    "widget": "WidgetImpl",
+    "layout": "LayoutImpl",
+    "controls": "ControlsImpl",
+    "text_editor": "TextEditorImpl",
+    "style": "StyleImpl",
+    "resources": "ResourcesImpl",
+    "dialogs": "DialogsImpl",
+    "xml": "XmlImpl",
+}
+
+
+def module_name(module):
+    """Text_editor -> TextEditor."""
+    return "".join(part[:1].upper() + part[1:] for part in module.split("_"))
+
+
+def function_name(name):
+    """font_set_variant -> fontSetVariant."""
+    parts = name.split("_")
+    return safe(parts[0] + "".join(p[:1].upper() + p[1:] for p in parts[1:]))
+
+
+FS_HANDLE_TYPE_NAMES = {"xml_node": "XmlNode", "document": "Document"}
+
+
+def handle_type(handle):
+    return "Raven.Types." + FS_HANDLE_TYPE_NAMES.get(
+        handle, handle[:1].upper() + handle[1:])
+
+
+# The parameters whose handle kind cannot be read from the function prefix and
+# the parameter name. Everything else in Rfont_*, Rtexture_*, Ricon_*,
+# Rxml_document_*, Rxml_node_* and Rshader_* is mapped by the function prefix.
+FS_HANDLE_PARAM_OVERRIDES = {
+    ("Rfont_set_fallback", "fallback"): "font",
+    ("Rfont_set_variant", "variant"): "font",
+    ("Rtheme_set_font", "font"): "font",
+    ("Rwidget_set_font", "font"): "font",
+    ("Rlabel_set_font", "font"): "font",
+    ("Rtext_editor_set_font", "font"): "font",
+    ("Rwindow_set_background", "texture"): "texture",
+    ("Rtheme_set_wallpaper", "texture"): "texture",
+    ("Rtab_view_set_tab_icon", "texture"): "texture",
+    ("Rimage_set_texture", "texture"): "texture",
+    ("Rtree_item_set_icon", "texture"): "texture",
+    ("Rmenu_item_set_icon", "texture"): "texture",
+    ("Rdock_area_set_panel_icon", "texture"): "texture",
+    ("Rnode_graph_set_node_icon", "texture"): "texture",
+    ("Rviewport_set_texture", "texture"): "texture",
+    ("Rdraw_image", "texture"): "texture",
+    ("Rdraw_text", "font"): "font",
+    ("Rdraw_shader", "shader"): "shader",
+    ("Rborder_set_effect", "shader"): "shader",
+}
+
+# The returns whose handle kind cannot be read from the function prefix.
+FS_HANDLE_RETURN_OVERRIDES = {
+    "Rxml_document_get_root": "xml_node",
+    "Rxml_document_create_widget": "widget",
+    "Rxml_document_create_window": "window",
+    "Rxml_node_get_document": "document",
+    "Rwidget_get_font": "font",
+    "Rwidget_get_xml_node": "xml_node",
+    "Rtheme_get_font": "font",
+    "Rtheme_get_wallpaper": "texture",
+}
+
+
+def fs_param_handle(f, p):
+    override = FS_HANDLE_PARAM_OVERRIDES.get((f.name, p.name))
+    if override is not None:
+        return override
+    if f.name.startswith("Rfont_") and (
+            p.name == "font" or p.name.endswith("_font")):
+        return "font"
+    if f.name.startswith(("Rtexture_", "Ricon_")) and (
+            p.name in ("texture", "icon")
+            or p.name.endswith("_texture") or p.name.endswith("_icon")):
+        return "texture"
+    if f.name.startswith("Rxml_document_"):
+        return "document"
+    if f.name.startswith("Rxml_node_"):
+        return "xml_node"
+    if f.name.startswith("Rshader_") and p.name == "shader":
+        return "shader"
+    return ocaml.param_handle(f, p)
+
+
+def fs_return_handle(f):
+    override = FS_HANDLE_RETURN_OVERRIDES.get(f.name)
+    if override is not None:
+        return override
+    if f.name.startswith("Rfont_"):
+        return "font"
+    if f.name.startswith(("Rtexture_", "Ricon_")):
+        return "texture"
+    if f.name.startswith("Rshader_"):
+        return "shader"
+    if f.name.startswith("Rxml_document_"):
+        return "document"
+    if f.name.startswith("Rxml_node_"):
+        return "xml_node"
+    return ocaml.return_handle(f)
+
+
+def fs_enum(detail):
+    return "Raven.Types." + enum_name(detail)
+
+
+def raw_enum(detail):
+    return "R." + enum_name(detail)
+
+
+def c_base(ctype):
+    return ctype.replace("const ", "").replace("*", "").strip()
+
+
+def float_type(ctype):
+    return "float" if c_base(ctype) == "double" else "float32"
+
+
+def result_is_creator(f, handle):
+    return (f.name in RESULT_RETURNS
+            or (ocaml.is_creator(f)
+                and handle in ("window", "widget", "font", "texture",
+                               "document", "xml_node", "shader")))
+
+
+def find_param(f, name):
+    """A C parameter by its header name, then by its local name."""
+    for p in f.params:
+        if p.name == name:
+            return p
+    return ocaml.c_param(f, name)
+
+
+def fs_param_type(api, f, local, raw_type):
+    p = find_param(f, local)
+    if f.name in ocaml.SIZE_PAIRS and p is not None and p.name == ocaml.SIZE_PAIRS[f.name]:
+        return "string" if f.name in FS_TEXT_SIZE_PAIRS else "byte[]"
+    if raw_type == "rid":
+        handle = handle_type(fs_param_handle(f, p) if p is not None else "widget")
+        if p is not None and (f.name, p.name) in OPTION_PARAMS:
+            return handle + " option"
+        return handle
+    if raw_type == "int":
+        if p is None:
+            return "int"
+        domain = ocaml.bits_domain(f.name, p.name)
+        if domain is not None:
+            return fs_enum(domain)
+        kind, detail = classify(p.ctype, api)
+        if kind == "enum":
+            return fs_enum(detail)
+        return "int"
+    if raw_type == "bool":
+        return "bool"
+    if raw_type == "float":
+        return float_type(p.ctype if p is not None else "float")
+    if raw_type in ("string", "string option"):
+        return raw_type
+    if raw_type == "Unsigned.uint32":
+        return "int"
+    return None
+
+
+def fs_result_type(api, f, name, raw_type):
+    p = find_param(f, name) if name != "result" else None
+    if raw_type == "rid":
+        handle = fs_return_handle(f) if name == "result" else \
+            (fs_param_handle(f, p) if p is not None else "widget")
+        result = handle_type(handle)
+        if name == "result":
+            if f.name in VOPTION_RETURNS:
+                return result + " voption"
+            if result_is_creator(f, handle):
+                return "Result<%s, RavenError>" % result
+        return result
+    if raw_type == "int":
+        if name == "result":
+            domain = ocaml.bits_return_domain(f.name)
+            if domain is not None:
+                return fs_enum(domain)
+            kind, detail = classify(f.ret, api)
+            if kind == "enum":
+                return fs_enum(detail)
+            return "int"
+        if p is None:
+            return "int"
+        kind, detail = classify(p.ctype, api)
+        if kind == "out" and isinstance(detail, tuple) and detail[0] == "scalar":
+            scalar = detail[1]
+            if scalar == "uint32":
+                return "int"
+            return SCALAR.get(scalar, scalar)
+        return "int"
+    if raw_type == "bool":
+        return "bool"
+    if raw_type == "float":
+        return float_type(p.ctype if p is not None else f.ret)
+    if raw_type in ("string", "string option"):
+        return raw_type
+    if raw_type == "Unsigned.uint32":
+        return "int"
+    return None
+
+
+def fs_param_expr(api, f, local, raw_type):
+    p = find_param(f, local)
+    if raw_type == "rid":
+        handle = fs_param_handle(f, p) if p is not None else "widget"
+        if handle == "target":
+            if p is not None and (f.name, p.name) in OPTION_PARAMS:
+                return ("(match %s with"
+                        " | Some (Raven.Types.WindowTarget window) -> window.Value"
+                        " | Some (Raven.Types.WidgetTarget widget) -> widget.Value"
+                        " | None -> R.R_INVALID_ID)" % local)
+            return ("(match %s with"
+                    " | Raven.Types.WindowTarget window -> window.Value"
+                    " | Raven.Types.WidgetTarget widget -> widget.Value)" % local)
+        if p is not None and (f.name, p.name) in OPTION_PARAMS:
+            return ("(match %s with Some value -> value.Value" % local
+                    + " | None -> R.R_INVALID_ID)")
+        return local + ".Value"
+    if raw_type == "int":
+        if p is not None:
+            domain = ocaml.bits_domain(f.name, p.name)
+            if domain is not None:
+                return "uint32 (int %s)" % local
+            kind, detail = classify(p.ctype, api)
+            if kind == "enum":
+                return "enum<%s> (int %s)" % (raw_enum(detail), local)
+        return local
+    if raw_type == "bool":
+        return "(if %s then 1 else 0)" % local
+    if raw_type in ("string", "float"):
+        return local
+    if raw_type == "string option":
+        return "Option.toObj %s" % local
+    if raw_type == "Unsigned.uint32":
+        return "uint32 %s" % local
+    return None
+
+
+def fs_result_expr(api, f, name, raw_type, expr):
+    if raw_type == "rid":
+        handle = fs_return_handle(f) if name == "result" else \
+            (fs_param_handle(f, find_param(f, name)) if name != "result" else "widget")
+        return "%s %s" % (handle_type(handle), expr)
+    if raw_type == "int":
+        if name == "result":
+            domain = ocaml.bits_return_domain(f.name)
+            if domain is not None:
+                return "enum<%s> (int %s)" % (fs_enum(domain), expr)
+            kind, detail = classify(f.ret, api)
+            if kind == "enum":
+                return "enum<%s> (int %s)" % (fs_enum(detail), expr)
+            return expr
+        return expr
+    if raw_type == "bool":
+        return "(%s <> 0)" % expr
+    if raw_type == "float":
+        return expr
+    if raw_type == "string":
+        return "Runtime.text %s" % expr
+    if raw_type == "string option":
+        return "Runtime.textOption %s" % expr
+    if raw_type == "Unsigned.uint32":
+        return "int %s" % expr
+    return None
+
+
+def fs_zero(ctype):
+    base = c_base(ctype)
+    return {
+        "int": "0", "float": "0.0f", "double": "0.0",
+        "uint32": "0u", "uint64": "0UL", "size_t": "0un", "uintptr": "0un",
+        "uint8": "0uy", "char": "0uy",
+    }.get(base, "0")
+
+
+def fs_wrapper(api, file, f):
+    if f.name in ocaml.IDIOMATIC_SKIP:
+        return None
+    if f.name in FS_BUFFER_FUNCTIONS:
+        return None
+    name = function_name(ocaml.idiomatic_name(file, f))
+    if not name or name in FS_OVERRIDES.get(file, set()):
+        return None
+    try:
+        call = ocaml.public_call(api, f)
+    except ValueError:
+        return None
+    params = []
+    param_raw = {}
+    param_for = {}
+    for local, raw_type, _label in call["params"]:
+        p = find_param(f, local)
+        if p is None:
+            return None
+        itype = fs_param_type(api, f, local, raw_type)
+        if itype is None:
+            return None
+        params.append((local, itype))
+        param_raw[p.name] = raw_type
+        param_for[p.name] = local
+    result_types = []
+    result_raw = {}
+    for rname, _read, raw_type in call["results"]:
+        itype = fs_result_type(api, f, rname, raw_type)
+        if itype is None:
+            return None
+        result_types.append(itype)
+        result_raw[rname] = raw_type
+    outputs = [p for p in f.params if ocaml.is_output(api, f, p)]
+    out_zero = {}
+    for p in outputs:
+        kind, detail = classify(p.ctype, api)
+        if kind not in ("out", "cstr_out"):
+            return None
+        out_zero[p.name] = "0n" if kind == "cstr_out" else fs_zero(p.ctype)
+        if p.name not in result_raw:
+            return None
+        if kind == "out" and isinstance(detail, tuple) and detail[0] != "scalar":
+            return None
+    has_return = classify(f.ret, api)[0] != "void"
+    if len(call["results"]) != (1 if has_return else 0) + len(outputs):
+        return None
+    if len(call["results"]) > 1 and (f.name in VOPTION_RETURNS or f.name in RESULT_RETURNS):
+        return None
+    handle = fs_return_handle(f)
+    create = (len(call["results"]) == 1 and call["results"][0][2] == "rid"
+              and result_is_creator(f, handle))
+    voption = (len(call["results"]) == 1 and f.name in VOPTION_RETURNS)
+    if create:
+        result = "Result<%s, RavenError>" % handle_type(handle)
+    elif voption:
+        result = handle_type(handle) + " voption"
+    elif not result_types:
+        result = "unit"
+    elif len(result_types) == 1:
+        result = result_types[0]
+    else:
+        result = " * ".join(result_types)
+    out_locals = {}
+    for p in outputs:
+        out_locals[p.name] = safe("out_" + ocaml.local_name(p.name).rstrip("_"))
+    size_pair = None
+    data_name = ocaml.SIZE_PAIRS.get(f.name)
+    if data_name is not None:
+        names = [p.name for p in f.params]
+        position = names.index(data_name)
+        if position + 1 >= len(f.params) or f.params[position + 1].ctype != "size_t":
+            return None
+        size_pair = {
+            "data": data_name,
+            "size": f.params[position + 1].name,
+            "type": "string" if f.name in FS_TEXT_SIZE_PAIRS else "byte[]",
+        }
+    return {
+        "name": name,
+        "function": f,
+        "params": params,
+        "param_raw": param_raw,
+        "param_for": param_for,
+        "results": call["results"],
+        "result_types": result_types,
+        "result_raw": result_raw,
+        "result": result,
+        "outputs": outputs,
+        "out_locals": out_locals,
+        "out_zero": out_zero,
+        "raw_name": f.name,
+        "has_return": has_return,
+        "create": create,
+        "voption": voption,
+        "handle": handle,
+        "size_pair": size_pair,
+        "doc": f.doc,
+    }
+
+
+def emit_wrapper(out, api, f, wrapper):
+    doc(out, FS_DOC_OVERRIDES.get(f.name, f.doc), "    ")
+    params = wrapper["params"]
+    arguments = " ".join("(%s: %s)" % (safe(local), t) for local, t in params) or "()"
+    out.append("    let %s %s : %s =" % (wrapper["name"], arguments, wrapper["result"]))
+    prefix = "        "
+    body = []
+
+    def line(text):
+        body.append(prefix + text)
+
+    for p in wrapper["outputs"]:
+        local = wrapper["out_locals"][p.name]
+        line("let mutable %s = %s" % (local, wrapper["out_zero"][p.name]))
+    size_pair = wrapper["size_pair"]
+    raw_args = []
+    for p in f.params:
+        if p.name in wrapper["out_locals"]:
+            raw_args.append("NativePtr.toNativeInt &&%s" % wrapper["out_locals"][p.name])
+            continue
+        if size_pair is not None and p.name == size_pair["size"]:
+            raw_args.append("data_len")
+            continue
+        if size_pair is not None and p.name == size_pair["data"]:
+            raw_args.append("data_ptr")
+            continue
+        if p.name not in wrapper["param_for"]:
+            return False
+        raw = wrapper["param_raw"][p.name]
+        expression = fs_param_expr(api, f, wrapper["param_for"][p.name], raw)
+        if expression is None:
+            return False
+        raw_args.append(expression)
+    call = "R.%s(%s)" % (wrapper["raw_name"], ", ".join(raw_args))
+    results = wrapper["results"]
+    if wrapper["create"]:
+        line("let raw_value = %s" % call)
+        line("if raw_value = R.R_INVALID_ID then")
+        line("    Error (Raven.Error.lastOr %s)" % ocaml.quote(wrapper["raw_name"]))
+        line("else Ok (%s raw_value)" % handle_type(wrapper["handle"]))
+    elif wrapper["voption"]:
+        line("let raw_value = %s" % call)
+        line("if raw_value = R.R_INVALID_ID then ValueNone")
+        line("else ValueSome (%s raw_value)" % handle_type(wrapper["handle"]))
+    elif not results:
+        line(call)
+    else:
+        if wrapper["has_return"]:
+            line("let raw_value = %s" % call)
+        else:
+            line(call)
+        values = []
+        if wrapper["has_return"]:
+            rname, _read, raw_type = results[0]
+            expression = fs_result_expr(api, f, rname, raw_type, "raw_value")
+            if expression is None:
+                return False
+            values.append(expression)
+        for p in wrapper["outputs"]:
+            raw_type = wrapper["result_raw"][p.name]
+            expression = fs_result_expr(api, f, p.name, raw_type, wrapper["out_locals"][p.name])
+            if expression is None:
+                return False
+            values.append(expression)
+        line(", ".join(values) if len(values) > 1 else values[0])
+    if size_pair is not None:
+        local = wrapper["param_for"].get(size_pair["data"])
+        if local is None:
+            return False
+        if size_pair["type"] == "string":
+            out.append("%slet data_bytes = System.Text.Encoding.UTF8.GetBytes(%s)" % (prefix, safe(local)))
+        else:
+            out.append("%slet data_bytes = %s" % (prefix, safe(local)))
+        out.append("%sRuntime.withPinned data_bytes (fun data_ptr data_len ->" % prefix)
+        out.extend("    " + text for text in body)
+        out.append(prefix + ")")
+    else:
+        out.extend(body)
+    return True
+
+
+def emit_idiomatic(api):
+    out = []
+    w = out.append
+    w("// The public typed F# API.")
+    w("//")
+    w("// Generated from the C headers by tools/bindgen (Raven %s): do not edit." % api.version)
+    w("// The application-facing modules are generated; the hand-written")
+    w("// implementations live in CoreImpl, WindowImpl and the other *Impl modules.")
+    w("")
+    w("#nowarn \"9\" \"46\" \"51\"")
+    w("")
+    w("namespace Raven")
+    w("")
+    w("open System")
+    w("open FSharp.NativeInterop")
+    w("")
+    w("module R = Raven.Raw")
+    w("")
+    raw_by_name = {candidate.name: candidate for candidate in api.functions}
+    for file, module, functions in ocaml.grouped_functions(api):
+        wrappers = []
+        for f in functions:
+            wrapper = fs_wrapper(api, file, f)
+            if wrapper is not None:
+                wrappers.append(wrapper)
+        overrides = FS_OVERRIDES.get(file, set())
+        buffers = FS_BUFFER_WRAPPERS.get(file, [])
+        if not wrappers and not overrides and not buffers:
+            continue
+        fs_module = module_name(module)
+        w("module %s =" % fs_module)
+        for type_name, impl in TYPE_ALIASES.get(file, []):
+            w("    type %s = %s.%s" % (type_name, impl, type_name))
+        if TYPE_ALIASES.get(file):
+            w("")
+        for name in sorted(overrides):
+            obsolete = FS_OBSOLETE_OVERRIDES.get((file, name))
+            if obsolete is not None:
+                w('    #nowarn "44"')
+                w('    [<System.Obsolete("%s")>]' % obsolete)
+            w("    let %s = %s.%s" % (safe(name), IMPL_MODULE[file], safe(name)))
+            if obsolete is not None:
+                w('    #warnon "44"')
+        if overrides:
+            w("")
+        seen = set(overrides)
+        for wrapper in wrappers:
+            if wrapper["name"] in seen:
+                raise ValueError("%s: duplicate F# name %s" % (file, wrapper["name"]))
+            seen.add(wrapper["name"])
+            if not emit_wrapper(out, api, wrapper["function"], wrapper):
+                raise ValueError("%s: cannot emit %s" % (file, wrapper["raw_name"]))
+            w("")
+        for entry in buffers:
+            f = raw_by_name.get(entry["raw"])
+            if f is None:
+                raise ValueError("%s: no raw function %s" % (file, entry["raw"]))
+            if entry["name"] in seen:
+                raise ValueError("%s: duplicate F# name %s" % (file, entry["name"]))
+            seen.add(entry["name"])
+            doc(out, FS_DOC_OVERRIDES.get(f.name, f.doc), "    ")
+            w("    let %s %s =" % (entry["name"], entry["signature"]))
+            out.extend(entry["body"])
+            w("")
+        w("")
+    while out and out[-1] == "":
+        out.pop()
+    for public, impl, names, summary in FS_EXTRA_MODULES:
+        if out and out[-1] != "":
+            w("")
+        w("/// %s" % summary)
+        w("module %s =" % public)
+        for name in names:
+            w("    let %s = %s.%s" % (name, impl, name))
+        w("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def fs_event_argument(conversion, expression):
+    """The F# expression of one handler argument, converted from the raw one."""
+    if conversion == "int->bool":
+        return "(%s <> 0)" % expression
+    if conversion == "nativeint->string":
+        return "Runtime.text %s" % expression
+    if conversion == "nativeint->string option":
+        return "Runtime.textOption %s" % expression
+    if conversion == "uint32->Widget":
+        return "Raven.Types.Widget %s" % expression
+    if conversion.startswith("enum:"):
+        return "enum<Raven.Types.%s> (int %s)" % (conversion[len("enum:"):], expression)
+    if conversion.startswith("struct:"):
+        return "Raven.Types.%s %s" % (conversion[len("struct:"):], expression)
+    if conversion == "nativeint->TouchEvent":
+        return "EventMarshal.touch %s" % expression
+    if conversion == "nativeint->PenEvent":
+        return "EventMarshal.pen %s" % expression
+    if conversion == "nativeint->GestureEvent":
+        return "EventMarshal.gesture %s" % expression
+    if conversion == "nativeint->DropEvent":
+        return "EventMarshal.drop %s" % expression
+    if conversion == "nativeint->InputEvent":
+        return "EventMarshal.input %s" % expression
+    if conversion in ("int", "float32", "float", "uint32", "uint64",
+                      "byte", "nativeint", "uintptr"):
+        return expression
+    raise ValueError("unknown F# event argument conversion %s" % conversion)
+
+
+def fs_event_param(api, entry):
+    """The raw delegate of an FS_EVENTS entry."""
+    callback = None
+    for candidate in api.callbacks:
+        if callback_type(api, candidate.name) == entry["delegate"]:
+            callback = candidate
+            break
+    if callback is None:
+        raise ValueError("%s: no raw callback %s" % (entry["setter"], entry["delegate"]))
+    return callback
+
+
+def event_setters(api):
+    """Every raw callback setter the typed layer must account for."""
+    return sorted(
+        f.name
+        for f in api.functions
+        if f.name.endswith("_callback")
+        or f.name in ("Raction_set_default_handler", "Rwindow_set_event_hook")
+    )
+
+
+def validate_event_inventory(api):
+    """Fail when a raw callback setter has no typed story or is misdeclared."""
+    setters = set(event_setters(api))
+    events = [entry["setter"] for entry in FS_EVENTS]
+    accounted = set(events) | set(FS_RAW_ONLY) | set(FS_TYPED_ELSEWHERE)
+    unaccounted = sorted(setters - accounted)
+    if unaccounted:
+        raise ValueError("unaccounted raw callback setters: " + ", ".join(unaccounted))
+    known = {f.name for f in api.functions}
+    manual = set(FS_RAW_ONLY) | set(FS_TYPED_ELSEWHERE)
+    unknown = sorted(name for name in manual if name not in known)
+    if unknown:
+        raise ValueError("unknown raw callback setters: " + ", ".join(unknown))
+    missing = sorted(name for name in events if name not in known)
+    if missing:
+        raise ValueError("FS_EVENTS setters missing from the API: " + ", ".join(missing))
+    pairs = [(entry["module"], entry["name"]) for entry in FS_EVENTS]
+    duplicates = sorted(pair for pair in set(pairs) if pairs.count(pair) > 1)
+    if duplicates:
+        raise ValueError("duplicate F# event subscriptions: "
+                         + ", ".join("%s.%s" % pair for pair in duplicates))
+    for entry in FS_EVENTS:
+        fs_event_param(api, entry)
+
+
+def emit_events(api):
+    validate_event_inventory(api)
+    out = []
+    w = out.append
+    w("// The typed event subscriptions of the idiomatic F# API.")
+    w("//")
+    w("// Generated from the C headers by tools/bindgen (Raven %s): do not edit." % api.version)
+    w("")
+    if any(entry.get("special") == "color" for entry in FS_EVENTS):
+        w('#nowarn "9"')
+        w("")
+    w("namespace Raven")
+    w("")
+    w("open System")
+    w("open System.Collections.Generic")
+    w("open System.Runtime.InteropServices")
+    if any(entry.get("special") == "color" for entry in FS_EVENTS):
+        w("open FSharp.NativeInterop")
+    w("")
+    w("/// The delegate currently installed for each (widget, event). A stale")
+    w("/// subscription must not clear the delegate of a newer one.")
+    w("module private EventTokens =")
+    w("    let private tokens = Dictionary<struct (uint32 * string), obj>()")
+    w("")
+    w("    let rebind (widget: Raven.Types.Widget) (event: string) (token: obj) =")
+    w("        tokens[struct (widget.Value, event)] <- token")
+    w("")
+    w("    let unbind (widget: Raven.Types.Widget) (event: string) (token: obj) =")
+    w("        let key = struct (widget.Value, event)")
+    w("        match tokens.TryGetValue key with")
+    w("        | true, current when obj.ReferenceEquals(current, token) ->")
+    w("            tokens.Remove key |> ignore")
+    w("            true")
+    w("        | _ -> false")
+    w("")
+    w("    let find (widget: Raven.Types.Widget) (event: string) : obj option =")
+    w("        match tokens.TryGetValue(struct (widget.Value, event)) with")
+    w("        | true, token -> Some token")
+    w("        | _ -> None")
+    w("")
+    w("    do Raven.Runtime.addCleanup (fun () -> tokens.Clear())")
+    w("")
+    w("/// The delegate currently installed for each (window, event).")
+    w("module private WindowEventTokens =")
+    w("    let private tokens = Dictionary<struct (uint32 * string), obj>()")
+    w("")
+    w("    let rebind (window: Raven.Types.Window) (event: string) (token: obj) =")
+    w("        tokens[struct (window.Value, event)] <- token")
+    w("")
+    w("    let unbind (window: Raven.Types.Window) (event: string) (token: obj) =")
+    w("        let key = struct (window.Value, event)")
+    w("        match tokens.TryGetValue key with")
+    w("        | true, current when obj.ReferenceEquals(current, token) ->")
+    w("            tokens.Remove key |> ignore")
+    w("            true")
+    w("        | _ -> false")
+    w("")
+    w("    do Raven.Runtime.addCleanup (fun () -> tokens.Clear())")
+    w("")
+    w("/// The delegate currently installed for each global event.")
+    w("module private CoreEventTokens =")
+    w("    let private tokens = Dictionary<string, obj>()")
+    w("")
+    w("    let rebind (event: string) (token: obj) = tokens[event] <- token")
+    w("")
+    w("    let unbind (event: string) (token: obj) =")
+    w("        match tokens.TryGetValue event with")
+    w("        | true, current when obj.ReferenceEquals(current, token) ->")
+    w("            tokens.Remove event |> ignore")
+    w("            true")
+    w("        | _ -> false")
+    w("")
+    w("    let find (event: string) : obj option =")
+    w("        match tokens.TryGetValue event with")
+    w("        | true, token -> Some token")
+    w("        | _ -> None")
+    w("")
+    w("    do Raven.Runtime.addCleanup (fun () -> tokens.Clear())")
+    w("")
+    w("/// The delegate currently installed for each (resource, event). A stale")
+    w("/// subscription must not clear the delegate of a newer one.")
+    w("module private ResourceEventTokens =")
+    w("    let private tokens = Dictionary<struct (uint32 * string), obj>()")
+    w("")
+    w("    let rebind (resource: Raven.Types.Resource) (event: string) (token: obj) =")
+    w("        tokens[struct (resource.Value, event)] <- token")
+    w("")
+    w("    let unbind (resource: Raven.Types.Resource) (event: string) (token: obj) =")
+    w("        let key = struct (resource.Value, event)")
+    w("        match tokens.TryGetValue key with")
+    w("        | true, current when obj.ReferenceEquals(current, token) ->")
+    w("            tokens.Remove key |> ignore")
+    w("            true")
+    w("        | _ -> false")
+    w("")
+    w("    let find (resource: Raven.Types.Resource) (event: string) : obj option =")
+    w("        match tokens.TryGetValue(struct (resource.Value, event)) with")
+    w("        | true, token -> Some token")
+    w("        | _ -> None")
+    w("")
+    w("    do Raven.Runtime.addCleanup (fun () -> tokens.Clear())")
+    w("")
+    w("/// Tests only: the delegate currently installed for an event, for events")
+    w("/// the null backend cannot produce (device loss, a tray click, a")
+    w("/// notification). Cast it to the raw delegate and invoke it.")
+    w("module internal EventTestHooks =")
+    w("    let core (event: string) : obj option = CoreEventTokens.find event")
+    w("")
+    w("    let resource (resource: Raven.Types.Resource) (event: string) : obj option =")
+    w("        ResourceEventTokens.find resource event")
+    w("")
+    w("    let widget (widget: Raven.Types.Widget) (event: string) : obj option =")
+    w("        EventTokens.find widget event")
+    w("")
+    w("/// Copies the raw event structs into the typed event records. Raven owns")
+    w("/// the pointers: their strings and path arrays are copied here, during")
+    w("/// the callback.")
+    w("module internal EventMarshal =")
+    w("    let touch (pointer: nativeint) : Raven.Types.TouchEvent =")
+    w("        let raw = Marshal.PtrToStructure<Raven.Raw.TouchEvent> pointer")
+    w("        { Phase = enum<Raven.Types.TouchPhase> (int raw.phase)")
+    w("          Window = Raven.Types.Window.FromRaw raw.window")
+    w("          Target = Raven.Types.Widget.FromRaw raw.target")
+    w("          Id = raw.id")
+    w("          X = raw.x")
+    w("          Y = raw.y")
+    w("          LocalX = raw.local_x")
+    w("          LocalY = raw.local_y")
+    w("          Pressure = raw.pressure")
+    w("          Width = raw.width")
+    w("          Height = raw.height")
+    w("          Count = raw.count")
+    w("          Modifiers = enum<Raven.Types.Modifier> (int raw.modifiers) }")
+    w("")
+    w("    let pen (pointer: nativeint) : Raven.Types.PenEvent =")
+    w("        let raw = Marshal.PtrToStructure<Raven.Raw.PenEvent> pointer")
+    w("        { Phase = enum<Raven.Types.PenPhase> (int raw.phase)")
+    w("          Window = Raven.Types.Window.FromRaw raw.window")
+    w("          Target = Raven.Types.Widget.FromRaw raw.target")
+    w("          X = raw.x")
+    w("          Y = raw.y")
+    w("          LocalX = raw.local_x")
+    w("          LocalY = raw.local_y")
+    w("          Pressure = raw.pressure")
+    w("          RawPressure = raw.raw_pressure")
+    w("          TiltX = raw.tilt_x")
+    w("          TiltY = raw.tilt_y")
+    w("          Rotation = raw.rotation")
+    w("          Eraser = (raw.eraser <> 0)")
+    w("          Buttons = enum<Raven.Types.PenButton> (int raw.buttons)")
+    w("          Modifiers = enum<Raven.Types.Modifier> (int raw.modifiers) }")
+    w("")
+    w("    let gesture (pointer: nativeint) : Raven.Types.GestureEvent =")
+    w("        let raw = Marshal.PtrToStructure<Raven.Raw.GestureEvent> pointer")
+    w("        { Phase = enum<Raven.Types.GesturePhase> (int raw.phase)")
+    w("          Window = Raven.Types.Window.FromRaw raw.window")
+    w("          Target = Raven.Types.Widget.FromRaw raw.target")
+    w("          X = raw.x")
+    w("          Y = raw.y")
+    w("          LocalX = raw.local_x")
+    w("          LocalY = raw.local_y")
+    w("          Scale = raw.scale")
+    w("          ScaleDelta = raw.scale_delta")
+    w("          PanX = raw.pan_x")
+    w("          PanY = raw.pan_y")
+    w("          Rotation = raw.rotation")
+    w("          Kind = enum<Raven.Types.GestureKind> (int raw.kind)")
+    w("          Device = enum<Raven.Types.GestureDevice> (int raw.device)")
+    w("          Fingers = raw.fingers")
+    w("          TotalX = raw.total_x")
+    w("          TotalY = raw.total_y")
+    w("          RotationDelta = raw.rotation_delta")
+    w("          Cancelled = (raw.cancelled <> 0) }")
+    w("")
+    w("    let drop (pointer: nativeint) : Raven.Types.DropEvent =")
+    w("        let raw = Marshal.PtrToStructure<Raven.Raw.DropEvent> pointer")
+    w("        let paths =")
+    w("            if raw.paths = 0n then []")
+    w("            else")
+    w("                [ for i in 0 .. raw.path_count - 1 ->")
+    w("                      Runtime.text (Marshal.ReadIntPtr(raw.paths, i * IntPtr.Size)) ]")
+    w("        { Phase = enum<Raven.Types.DropPhase> (int raw.phase)")
+    w("          Window = Raven.Types.Window.FromRaw raw.window")
+    w("          X = raw.x")
+    w("          Y = raw.y")
+    w("          LocalX = raw.local_x")
+    w("          LocalY = raw.local_y")
+    w("          Paths = paths")
+    w("          Text = Runtime.textOption raw.text")
+    w("          DragType = Runtime.textOption raw.drag_type")
+    w("          DragSource =")
+    w("            if raw.drag_source = UInt32.MaxValue then None")
+    w("            else Some (Raven.Types.Widget.FromRaw raw.drag_source) }")
+    w("")
+    w("    let input (pointer: nativeint) : Raven.Types.InputEvent =")
+    w("        let raw = Marshal.PtrToStructure<Raven.Raw.Event> pointer")
+    w("        { Type = enum<Raven.Types.EventType> (int raw.``type``)")
+    w("          Window = Raven.Types.Window.FromRaw raw.window")
+    w("          Target = Raven.Types.Widget.FromRaw raw.target")
+    w("          X = raw.x")
+    w("          Y = raw.y")
+    w("          LocalX = raw.local_x")
+    w("          LocalY = raw.local_y")
+    w("          DeltaX = raw.delta_x")
+    w("          DeltaY = raw.delta_y")
+    w("          WheelX = raw.wheel_x")
+    w("          WheelY = raw.wheel_y")
+    w("          Button = enum<Raven.Types.MouseButton> (int raw.button)")
+    w("          Clicks = raw.clicks")
+    w("          Key = enum<Raven.Types.Key> (int raw.key)")
+    w("          Modifiers = enum<Raven.Types.Modifier> (int raw.modifiers)")
+    w("          Repeat = (raw.repeat <> 0)")
+    w("          Codepoint = raw.codepoint")
+    w("          WheelPrecise = (raw.wheel_precise <> 0) }")
+    w("")
+    wrappers = []
+
+    def add_wrapper(entry, names, body, setup=(), dispose=()):
+        wrappers.append({
+            "entry": entry,
+            "names": names,
+            "body": list(body),
+            "setup": list(setup),
+            "dispose": list(dispose),
+        })
+
+    def handler_call(arguments):
+        if len(arguments) == 1:
+            return "handler (%s)" % arguments[0]
+        if len(arguments) > 1:
+            return "handler " + " ".join("(%s)" % argument for argument in arguments)
+        return "handler ()"
+
+    def handler_arguments(entry, names):
+        arguments = []
+        for index, conversion in entry["args"]:
+            if index >= len(names):
+                raise ValueError("%s: no raw argument %d" % (entry["setter"], index))
+            arguments.append(fs_event_argument(conversion, names[index]))
+        return arguments
+
+    for entry in FS_EVENTS:
+        scope = entry.get("scope", "widget")
+        callback = fs_event_param(api, entry)
+        what = "%s %s" % (entry["module"].lower(), entry["key"])
+        special = entry.get("special")
+        if special == "scriptDiagnostic":
+            if scope != "core":
+                raise ValueError("%s: the script diagnostic is global"
+                                 % entry["setter"])
+            if [p.name for p in callback.params] != [
+                    "severity", "code", "file", "line", "column", "text",
+                    "user_data"]:
+                raise ValueError("%s: unexpected raw delegate" % entry["setter"])
+            names = [safe(p.name) for p in callback.params[:6]]
+            names.append("_" + safe(callback.params[6].name))
+            # The six raw arguments become one record.
+            values = [
+                "Severity = enum<Raven.Types.Severity> (int %s)" % names[0],
+                "Code = Runtime.text %s" % names[1],
+                "File = Runtime.textOption %s" % names[2],
+                "Line = %s" % names[3],
+                "Column = %s" % names[4],
+                "Text = Runtime.text %s" % names[5],
+            ]
+            body = ("Runtime.protect %s (fun () -> handler ({ %s }))"
+                    % (ocaml.quote(what), "; ".join(values)))
+            add_wrapper(entry, names, [body])
+            continue
+        if special == "color":
+            if callback.ret != "int":
+                raise ValueError("%s: the color delegate must return int"
+                                 % entry["setter"])
+            if scope != "widget":
+                raise ValueError("%s: color callbacks are widget-scoped"
+                                 % entry["setter"])
+            outputs = entry.get("outputs", ["r", "g", "b", "a"])
+            if outputs != ["r", "g", "b", "a"]:
+                raise ValueError("%s: unexpected color outputs" % entry["setter"])
+            out_start = len(callback.params) - 1 - len(outputs)
+            if out_start <= 0:
+                raise ValueError("%s: missing color out-parameters"
+                                 % entry["setter"])
+            if [p.name for p in callback.params[out_start:-1]] != outputs:
+                raise ValueError("%s: unexpected color out-parameters"
+                                 % entry["setter"])
+            if any(p.ctype != "float*" for p in callback.params[out_start:-1]):
+                raise ValueError("%s: color out-parameters must be float*"
+                                 % entry["setter"])
+            if callback.params[-1].name != "user_data":
+                raise ValueError("%s: the last parameter must be user_data"
+                                 % entry["setter"])
+            used = {index for index, _conversion in entry["args"]}
+            names = [
+                safe(p.name) if index in used or out_start <= index < len(callback.params) - 1
+                else "_" + safe(p.name.strip("`"))
+                for index, p in enumerate(callback.params)
+            ]
+            if names[0] != safe("_" + entry["sender"]):
+                raise ValueError("%s: sender %s does not match the raw delegate"
+                                 % (entry["setter"], entry["sender"]))
+            call = handler_call(handler_arguments(entry, names))
+            body = [
+                "Runtime.protectRet %s %s (fun () ->" % (
+                    entry.get("fallback", 0), ocaml.quote(what)),
+                "    match %s with" % call,
+                "    | ValueSome color ->",
+            ]
+            for offset, component in enumerate("RGBA"):
+                body.append(
+                    "        NativePtr.write (NativePtr.ofNativeInt<float32> %s) color.%s"
+                    % (names[out_start + offset], component))
+            body.extend([
+                "        1",
+                "    | ValueNone -> 0)",
+            ])
+            add_wrapper(entry, names, body)
+            continue
+        if special == "utf8Return":
+            if callback.ret != "const char*":
+                raise ValueError("%s: the delegate must return a string"
+                                 % entry["setter"])
+            if not callback.params or callback.params[-1].name != "user_data":
+                raise ValueError("%s: the last parameter must be user_data"
+                                 % entry["setter"])
+            used = {index for index, _conversion in entry["args"]}
+            names = [
+                safe(p.name) if index in used else "_" + safe(p.name.strip("`"))
+                for index, p in enumerate(callback.params)
+            ]
+            if scope != "core" and names[0] != safe("_" + entry["sender"]):
+                raise ValueError("%s: sender %s does not match the raw delegate"
+                                 % (entry["setter"], entry["sender"]))
+            call = handler_call(handler_arguments(entry, names))
+            body = [
+                "Runtime.protectRet 0n %s (fun () ->" % ocaml.quote(what),
+                "    let previous = buffer",
+                "    buffer <- 0n",
+                "    try",
+                "        match %s with" % call,
+                "        | Some text ->",
+                "            buffer <- Marshal.StringToCoTaskMemUTF8 text",
+                "            buffer",
+                "        | None -> 0n",
+                "    finally",
+                "        if previous <> 0n then",
+                "            Marshal.FreeCoTaskMem previous)",
+            ]
+            add_wrapper(
+                entry, names, body,
+                setup=["let mutable buffer = 0n"],
+                dispose=[
+                    "if buffer <> 0n then",
+                    "    Marshal.FreeCoTaskMem buffer",
+                    "    buffer <- 0n",
+                ])
+            continue
+        used = {index: conversion for index, conversion in entry["args"]}
+        if scope != "core" and 0 in used:
+            raise ValueError("%s: the sender is not an argument" % entry["setter"])
+        names = []
+        for index, p in enumerate(callback.params):
+            name = p.name if index in used else "_" + p.name.strip("`")
+            names.append(safe(name))
+        if scope != "core" and names[0] != safe("_" + entry["sender"]):
+            raise ValueError("%s: sender %s does not match the raw delegate"
+                             % (entry["setter"], entry["sender"]))
+        call = handler_call(handler_arguments(entry, names))
+        if entry["return"] == "void":
+            body = "Runtime.protect %s (fun () -> %s)" % (ocaml.quote(what), call)
+        elif entry["return"] == "int":
+            if entry.get("boolReturn"):
+                body = "Runtime.protectRet %s %s (fun () -> if %s then 1 else 0)" % (
+                    entry["fallback"], ocaml.quote(what), call)
+            else:
+                body = "Runtime.protectRet %s %s (fun () -> %s)" % (
+                    entry["fallback"], ocaml.quote(what), call)
+        else:
+            raise ValueError("%s: unknown return %s" % (entry["setter"], entry["return"]))
+        add_wrapper(entry, names, [body])
+    # One module per widget, in the order the widget first appears in the
+    # table: F# does not allow a module to be defined twice in a namespace.
+    modules = []
+    grouped = {}
+    for wrapper in wrappers:
+        entry = wrapper["entry"]
+        if entry["module"] not in grouped:
+            grouped[entry["module"]] = []
+            modules.append(entry["module"])
+        grouped[entry["module"]].append(wrapper)
+
+    def end_subscription(wrapper, setter_call):
+        # The UTF-8 buffer belongs to this subscription, so a stale Dispose
+        # frees it without touching the newer subscription.
+        if wrapper["dispose"]:
+            w("                %s" % setter_call)
+            for index, line in enumerate(wrapper["dispose"]):
+                suffix = (") :> IDisposable"
+                          if index == len(wrapper["dispose"]) - 1 else "")
+                w("            %s%s" % (line, suffix))
+        else:
+            w("                %s) :> IDisposable" % setter_call)
+
+    for module in modules:
+        scope = grouped[module][0]["entry"].get("scope", "widget")
+        w("")
+        w("module %s =" % module)
+
+        for wrapper in grouped[module]:
+            entry = wrapper["entry"]
+            names = wrapper["names"]
+            body = wrapper["body"]
+            if entry.get("scope", "widget") != scope:
+                raise ValueError("%s: mixed event scopes in module %s"
+                                 % (entry["setter"], module))
+            w("")
+            doc(out, entry["doc"], "    ")
+            if scope == "core":
+                w("    let %s (handler: %s) : IDisposable ="
+                  % (entry["name"], entry["handler"]))
+            elif scope == "window":
+                w("    let %s (%s: Raven.Types.Window) (handler: %s) : IDisposable ="
+                  % (entry["name"], entry["param"], entry["handler"]))
+            elif scope == "resource":
+                w("    let %s (%s: Raven.Types.Resource) (handler: %s) : IDisposable ="
+                  % (entry["name"], entry["param"], entry["handler"]))
+            else:
+                w("    let %s (%s: Raven.Types.Widget) (handler: %s) : IDisposable ="
+                  % (entry["name"], entry["param"], entry["handler"]))
+            for line in wrapper["setup"]:
+                w("        %s" % line)
+            w("        let callback =")
+            w("            Raven.Raw.%s(fun %s ->" % (entry["delegate"], " ".join(names)))
+            for line in body[:-1]:
+                w("                %s" % line)
+            w("                %s)" % body[-1])
+            w("        let token = callback :> obj")
+            if scope == "core":
+                w("        CoreEventTokens.rebind %s token" % ocaml.quote(entry["key"]))
+                w("        Raven.Raw.%s(callback, 0n)" % entry["setter"])
+                w("        Subscription.Create(token, fun () ->")
+                w("            if CoreEventTokens.unbind %s token then"
+                  % ocaml.quote(entry["key"]))
+                end_subscription(
+                    wrapper, "Raven.Raw.%s(null, 0n)" % entry["setter"])
+            elif scope == "window":
+                w("        WindowEventTokens.rebind %s %s token"
+                  % (entry["param"], ocaml.quote(entry["key"])))
+                w("        Raven.Raw.%s(%s.Value, callback, 0n)"
+                  % (entry["setter"], entry["param"]))
+                w("        Subscription.Create(token, fun () ->")
+                w("            if WindowEventTokens.unbind %s %s token then"
+                  % (entry["param"], ocaml.quote(entry["key"])))
+                end_subscription(
+                    wrapper,
+                    "Raven.Raw.%s(%s.Value, null, 0n)"
+                    % (entry["setter"], entry["param"]))
+            elif scope == "resource":
+                w("        ResourceEventTokens.rebind %s %s token"
+                  % (entry["param"], ocaml.quote(entry["key"])))
+                w("        Raven.Raw.%s(%s.Value, callback, 0n)"
+                  % (entry["setter"], entry["param"]))
+                w("        Subscription.Create(token, fun () ->")
+                w("            if ResourceEventTokens.unbind %s %s token then"
+                  % (entry["param"], ocaml.quote(entry["key"])))
+                end_subscription(
+                    wrapper,
+                    "Raven.Raw.%s(%s.Value, null, 0n)"
+                    % (entry["setter"], entry["param"]))
+            else:
+                w("        EventTokens.rebind %s %s token"
+                  % (entry["param"], ocaml.quote(entry["key"])))
+                w("        Raven.Raw.%s(%s.Value, callback, 0n)"
+                  % (entry["setter"], entry["param"]))
+                w("        Subscription.Create(token, fun () ->")
+                w("            if EventTokens.unbind %s %s token then"
+                  % (entry["param"], ocaml.quote(entry["key"])))
+                end_subscription(
+                    wrapper,
+                    "Raven.Raw.%s(%s.Value, null, 0n)"
+                    % (entry["setter"], entry["param"]))
+    return "\n".join(out).rstrip() + "\n"
+
+
+def generate(api):
+    return {
+        "fsharp/src/Generated/Raw.fs": emit_raw(api),
+        "fsharp/src/Generated/Api.fs": emit_types(api),
+        "fsharp/src/Generated/PublicApi.fs": emit_idiomatic(api),
+        "fsharp/src/Generated/Events.fs": emit_events(api),
+    }

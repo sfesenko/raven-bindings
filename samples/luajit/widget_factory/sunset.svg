@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a4a"/>
+      <stop offset="0.55" stop-color="#6b4f7a"/>
+      <stop offset="0.75" stop-color="#e28b5b"/>
+      <stop offset="1" stop-color="#f6c56b"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d98a5a"/>
+      <stop offset="1" stop-color="#1a2740"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="132" fill="url(#sky)"/>
+  <circle cx="160" cy="120" r="26" fill="#ffd27a"/>
+  <rect y="132" width="320" height="68" fill="url(#water)"/>
+  <g fill="#0f1726" opacity="0.85">
+    <path d="M0 132 L28 104 L48 132 Z"/>
+    <path d="M34 132 L70 94 L104 132 Z"/>
+    <path d="M216 132 L252 100 L286 132 Z"/>
+    <path d="M252 132 L288 90 L320 132 Z"/>
+  </g>
+  <g stroke="#f6c56b" stroke-width="2" opacity="0.5">
+    <line x1="130" y1="142" x2="190" y2="142"/>
+    <line x1="120" y1="154" x2="200" y2="154"/>
+    <line x1="134" y1="166" x2="186" y2="166"/>
+    <line x1="112" y1="178" x2="208" y2="178"/>
+  </g>
+</svg>

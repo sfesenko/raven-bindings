@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="810" viewBox="0 0 1440 810">
+  <defs>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop offset="0" stop-color="#16102e"/>
+      <stop offset="0.45" stop-color="#3a1546"/>
+      <stop offset="1" stop-color="#6a2a4a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1440" height="810" fill="url(#dusk)"/>
+  <circle cx="720" cy="470" r="110" fill="#c6a143" opacity="0.25"/>
+  <circle cx="720" cy="470" r="32" fill="#f5d76e"/>
+  <rect x="8" y="8" width="580" height="760" fill="#f2eedf" stroke="#3b2a63" stroke-width="2"/>
+  <rect x="8" y="8" width="580" height="22" fill="#e8925a"/>
+  <rect x="596" y="8" width="836" height="462" fill="#f7f3e6" stroke="#3b2a63" stroke-width="2"/>
+  <rect x="596" y="8" width="836" height="22" fill="#d8b24e"/>
+  <rect x="596" y="478" width="836" height="290" fill="#1e1e1e" stroke="#3b2a63" stroke-width="2"/>
+  <rect x="596" y="478" width="836" height="22" fill="#4a5560"/>
+  <rect y="776" width="1440" height="34" fill="#3a3f4a"/>
+  <g font-family="monospace" font-size="12" fill="#d8d4c8">
+    <text x="20" y="798">MODES</text>
+    <text x="90" y="798">CHAT</text>
+    <text x="160" y="798">REVIEW</text>
+    <text x="250" y="798">TERM</text>
+    <text x="1320" y="798">--:--</text>
+  </g>
+  <g font-family="serif" font-size="12" fill="#fff6e4">
+    <text x="76" y="23">Valley renderer / Fog tuning</text>
+    <text x="664" y="23">Review / Revision 0</text>
+    <text x="664" y="493">Terminal / ~/renderer</text>
+  </g>
+</svg>

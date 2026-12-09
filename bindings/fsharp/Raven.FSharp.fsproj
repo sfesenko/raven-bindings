@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageId>Raven.FSharp</PackageId>
+    <Version>0.3.1</Version>
+    <Authors>Oscar Soirey</Authors>
+    <Description>F# bindings for Raven: a generated raw P/Invoke layer and a typed idiomatic API.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/oscar-soirey/Raven</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/oscar-soirey/Raven.git</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src/AssemblyInfo.fs" />
+    <Compile Include="src/Runtime.fs" />
+    <Compile Include="src/Generated/Api.fs" />
+    <Compile Include="src/ValueTypes.fs" />
+    <Compile Include="src/Subscription.fs" />
+    <Compile Include="src/Generated/Raw.fs" />
+    <Compile Include="src/Buffers.fs" />
+    <Compile Include="src/Api.fs" />
+    <Compile Include="src/Generated/PublicApi.fs" />
+    <Compile Include="src/Generated/Events.fs" />
+    <Compile Include="src/Ui.fs" />
+    <Compile Include="src/Painter.fs" />
+    <Compile Include="src/App.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

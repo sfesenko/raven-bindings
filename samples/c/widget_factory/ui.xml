@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A Raven take on GTK's widget factory, in the spirit of its three pages:
+    Page 1 - tree view, palette, tabs, forms, color picker
+    Page 2 - lists, menu bar, text, calendar, icon grid, split panes
+    Page 3 - entries, choices, progress, sliders, text styles
+    Docking - a Raven DockArea (not in GTK)
+-->
+<Window Title="Raven - widget factory (Nim)" Width="1280" Height="820" MinWidth="980" MinHeight="620">
+	<Overlay>
+		<TabView Slot.Fill="1">
+
+			<!-- ================= Page 1 ================= -->
+			<Splitter Slot.Title="Page 1" Slot.Padding="8">
+				<!-- left: tree view and palette -->
+				<VBox Slot.Fill="1" Spacing="6">
+					<TreeView Name="page1.tree" Slot.Fill="1" OnChanged="page1.tree">
+						<Item Text="Charlemagne   742-814" Expanded="true">
+							<Item Text="Pepin the Short   714-768" Expanded="true">
+								<Item Text="Charles Martel   688-741" Expanded="true">
+									<Item Text="Pepin of Herstal   635-714" Expanded="true">
+										<Item Text="Ansegisel   602-610"/>
+										<Item Text="Begga   615-693"/>
+										<Item Text="Alpaida"/>
+									</Item>
+									<Item Text="Rotrude"/>
+									<Item Text="Lievin de Treves">
+										<Item Text="Guerin"/>
+										<Item Text="Gunza"/>
+										<Item Text="Willigarde de Baviere"/>
+									</Item>
+								</Item>
+							</Item>
+						</Item>
+					</TreeView>
+					<Label Name="page1.status" Text="Data source: Wikipedia" Opacity="0.7" TextSize="12"/>
+
+					<Border Slot.Fill="1" CornerRadius="6" Padding="8">
+						<VBox Spacing="4">
+							<Label Text="Red" TextSize="12" Opacity="0.8"/>
+							<HBox Spacing="8"><Label Text="2.5" Slot.Fill="1"/><Border Background="#F4A6A6" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="5" Slot.Fill="1"/><Border Background="#F4A6A6" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="7.5" Slot.Fill="1"/><Border Background="#F4A6A6" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="10" Slot.Fill="1"/><Border Background="#F4A6A6" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<Label Text="Red/Yellow" TextSize="12" Opacity="0.8" Slot.Padding="0,8,0,0"/>
+							<HBox Spacing="8"><Label Text="2.5" Slot.Fill="1"/><Border Background="#F0B080" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="5" Slot.Fill="1"/><Border Background="#F0B080" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="7.5" Slot.Fill="1"/><Border Background="#F0B080" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="10" Slot.Fill="1"/><Border Background="#F0B080" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<Label Text="Yellow" TextSize="12" Opacity="0.8" Slot.Padding="0,8,0,0"/>
+							<HBox Spacing="8"><Label Text="2.5" Slot.Fill="1"/><Border Background="#E8C060" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="5" Slot.Fill="1"/><Border Background="#E8C060" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="7.5" Slot.Fill="1"/><Border Background="#E8C060" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="10" Slot.Fill="1"/><Border Background="#E8C060" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<Label Text="Yellow/Green" TextSize="12" Opacity="0.8" Slot.Padding="0,8,0,0"/>
+							<HBox Spacing="8"><Label Text="2.5" Slot.Fill="1"/><Border Background="#C8C060" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="5" Slot.Fill="1"/><Border Background="#C8C060" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="7.5" Slot.Fill="1"/><Border Background="#C8C060" Width="44" Height="14" CornerRadius="2"/></HBox>
+							<HBox Spacing="8"><Label Text="10" Slot.Fill="1"/><Border Background="#C8C060" Width="44" Height="14" CornerRadius="2"/></HBox>
+						</VBox>
+					</Border>
+				</VBox>
+
+				<!-- center: toolbar, form, icon bar, tabs -->
+				<VBox Slot.Fill="2.6" Spacing="8">
+					<HBox Spacing="6">
+						<ComboBox Name="page1.open" Items="Open|Recent|Save" Selected="0" Width="100" OnChanged="page1.open"/>
+						<Button Name="page1.record" Text="Record" Style="Primary" OnClicked="page1.record"/>
+						<Button Text="▦" Style="Flat" OnClicked="page1.record"/>
+						<Button Text="▤" Style="Flat" OnClicked="page1.record"/>
+						<Button Text="⚙" Style="Flat" OnClicked="page1.record"/>
+						<Spacer Slot.Fill="1"/>
+						<Button Name="page1.lock" Text="Lock" Style="Flat" OnClicked="page1.lock"/>
+						<Button Text="⋯" Style="Flat" OnClicked="page1.record"/>
+					</HBox>
+
+					<Border CornerRadius="6" Padding="8" Height="150">
+						<HBox Spacing="10">
+							<VBox Width="130" Spacing="2">
+								<Button Text="Identity" Style="Flat" Slot.HAlign="Fill" OnClicked="page1.record"/>
+								<Button Text="Birthdate" Style="Flat" Slot.HAlign="Fill" OnClicked="page1.record"/>
+								<Button Text="Address" Style="Flat" Slot.HAlign="Fill" OnClicked="page1.record"/>
+								<Button Text="Pages" Style="Flat" Slot.HAlign="Fill" OnClicked="page1.record"/>
+							</VBox>
+							<VBox Slot.Fill="1" Spacing="8">
+								<TextInput Name="page1.first" Placeholder="First Name" OnChanged="page1.form"/>
+								<TextInput Name="page1.last" Placeholder="Last Name" OnChanged="page1.form"/>
+								<TextInput Name="page1.address" Placeholder="Address" OnChanged="page1.form"/>
+								<Label Name="page1.form.status" Text="Identity and birthdate are edited here." Opacity="0.6" Wrap="true"/>
+							</VBox>
+						</HBox>
+					</Border>
+
+					<HBox Slot.Fill="1" Spacing="8">
+						<VBox Width="42" Spacing="4">
+							<Button Text="▣" Style="Flat" OnClicked="page1.record"/>
+							<Button Text="⬇" Style="Flat" OnClicked="page1.record"/>
+							<Button Text="⤢" Style="Flat" OnClicked="page1.record"/>
+							<Button Text="★" Style="Flat" OnClicked="page1.record"/>
+							<Button Text="?" Style="Flat" OnClicked="page1.record"/>
+						</VBox>
+						<Image Name="page1.picture" Source="sunset.svg" Stretch="Cover" Slot.Fill="1" CornerRadius="6"/>
+					</HBox>
+
+					<TabView Slot.Fill="1" Height="210" OnChanged="page1.tabs">
+						<VBox Slot.Title="Page 1" Slot.Padding="10"><Label Text="First tab"/></VBox>
+						<VBox Slot.Title="Page 2" Slot.Padding="10"><Label Text="Second tab"/></VBox>
+						<VBox Slot.Title="Page 3" Slot.Padding="10"><Label Text="Third tab"/></VBox>
+					</TabView>
+				</VBox>
+
+				<!-- right: list, small tabs, color picker -->
+				<VBox Slot.Fill="1.2" Spacing="8">
+					<Table Name="page1.people" Slot.Fill="1" GridLines="true" Striped="true" SelectionMode="Single" OnActivated="page1.people">
+						<Column Header="Name..." Width="200"/>
+						<Column Header="Age..." Width="80" Align="Right"/>
+						<Row>Ada Lovelace|36</Row>
+						<Row>Alan Turing|41</Row>
+						<Row>Grace Hopper|85</Row>
+						<Row>Edsger Dijkstra|72</Row>
+					</Table>
+					<TabView Height="120" OnChanged="page1.tabs">
+						<VBox Slot.Title="Page 1" Slot.Padding="8"><Label Text="Page 1"/></VBox>
+						<VBox Slot.Title="Page 2" Slot.Padding="8"><Label Text="Page 2"/></VBox>
+						<VBox Slot.Title="Page 3" Slot.Padding="8"><Label Text="Page 3"/></VBox>
+						<VBox Slot.Title="Page 4" Slot.Padding="8"><Label Text="Page 4"/></VBox>
+						<VBox Slot.Title="Page 5" Slot.Padding="8"><Label Text="Page 5"/></VBox>
+					</TabView>
+					<Border Name="page1.preview" Background="#7A94A6" CornerRadius="6" Height="34"/>
+					<ColorPicker Name="page1.color" Color="#7A94A6" Alpha="true" Slot.Fill="1" Height="300" OnChanged="page1.color"/>
+				</VBox>
+			</Splitter>
+
+			<!-- ================= Page 2 ================= -->
+			<Splitter Slot.Title="Page 2" Slot.Padding="8">
+				<!-- left: zoom, languages, rows -->
+				<VBox Slot.Fill="1" Spacing="6">
+					<HBox Spacing="4">
+						<Button Text="+" Width="34" OnClicked="page2.zoom.in"/>
+						<Button Text="-" Width="34" OnClicked="page2.zoom.out"/>
+						<Label Name="page2.zoom" Text="50" Slot.VAlign="Center" Width="36"/>
+						<Label Text="50" Slot.VAlign="Center" Width="36"/>
+						<Button Text="🔊" Style="Flat"/>
+						<Button Text="🔇" Style="Flat"/>
+					</HBox>
+					<TreeView Name="page2.languages" Slot.Fill="2" OnChanged="page2.tree">
+						<Item Text="Translation updates:" Expanded="true">
+							<Item Text="Aragonese"/>
+							<Item Text="Assamese"/>
+							<Item Text="Basque"/>
+							<Item Text="Brazilian Portuguese"/>
+							<Item Text="Dutch"/>
+							<Item Text="German"/>
+							<Item Text="Hebrew"/>
+							<Item Text="Hungarian"/>
+							<Item Text="Polish"/>
+							<Item Text="Portuguese"/>
+							<Item Text="Serbian"/>
+							<Item Text="Slovenian"/>
+							<Item Text="Spanish"/>
+						</Item>
+					</TreeView>
+					<HBox Spacing="4">
+						<Button Text="A" Style="Flat" Slot.Fill="1" OnClicked="page2.button"/>
+						<Button Text="▣" Style="Flat" Slot.Fill="1" OnClicked="page2.button"/>
+						<Button Text="⚙" Style="Flat" Slot.Fill="1" OnClicked="page2.button"/>
+					</HBox>
+					<VBox Slot.Fill="3" Spacing="4">
+						<Border CornerRadius="4" Padding="8"><HBox><Label Text="Row 1" Slot.Fill="1"/><Checkbox Name="page2.row.switch" Style="Switch" OnChanged="page2.row"/></HBox></Border>
+						<Border CornerRadius="4" Padding="8"><HBox><Label Text="Row 2" Slot.Fill="1"/><Slider Name="page2.row.slider" Width="120" OnChanged="page2.row"/></HBox></Border>
+						<Border CornerRadius="4" Padding="8"><Label Text="Row 3"/></Border>
+						<Border CornerRadius="4" Padding="8"><HBox><Label Text="Row 4" Slot.Fill="1"/><SpinBox Name="page2.row.spin" Value="50" Min="0" Max="100" OnChanged="page2.row"/></HBox></Border>
+						<Border CornerRadius="4" Padding="8"><HBox><Label Text="Row 5" Slot.Fill="1"/><ColorPicker Name="page2.row.color" Compact="true" Color="#F5C542" Alpha="false" OnChanged="page2.row"/></HBox></Border>
+						<Border CornerRadius="4" Padding="8"><HBox><Label Text="Row 6" Slot.Fill="1"/><Checkbox Name="page2.row.check" OnChanged="page2.row"/></HBox></Border>
+						<Border CornerRadius="4" Padding="8"><Label Text="Row 7"/></Border>
+						<Border CornerRadius="4" Padding="8"><Label Text="Row 8"/></Border>
+					</VBox>
+				</VBox>
+
+				<!-- center: menu, toolbar, text, status, split panes -->
+				<VBox Slot.Fill="2.8" Spacing="6">
+					<MenuBar Name="page2.menu">
+						<Menu Text="File">
+							<MenuItem Text="New" Shortcut="Ctrl+N" OnClicked="page2.menu"/>
+							<MenuItem Text="Open..." Shortcut="Ctrl+O" OnClicked="page2.menu"/>
+							<MenuItem Text="Quit" Shortcut="Ctrl+Q" OnClicked="quit"/>
+						</Menu>
+						<Menu Text="Edit">
+							<MenuItem Text="Undo" OnClicked="page2.menu"/>
+							<MenuItem Text="Redo" OnClicked="page2.menu"/>
+						</Menu>
+						<Menu Text="View">
+							<MenuItem Text="Show toolbar" Checkable="true" Checked="true" OnClicked="page2.menu"/>
+						</Menu>
+						<Menu Text="Help">
+							<MenuItem Text="About" OnClicked="page2.menu"/>
+						</Menu>
+					</MenuBar>
+					<HBox Name="page2.toolbar" Spacing="6">
+						<Button Text="□" Style="Flat" OnClicked="page2.menu"/>
+						<Button Text="⬇" Style="Flat" OnClicked="page2.menu"/>
+						<Button Text="🔍" Style="Flat" OnClicked="page2.menu"/>
+						<Button Text="⚑" Style="Flat" OnClicked="page2.menu"/>
+						<Spacer Slot.Fill="1"/>
+						<Button Name="page2.preview.button" Text="Preview" Style="Flat" OnClicked="page2.preview"/>
+					</HBox>
+					<!-- A horizontal handle resizes the Markdown area against the panes below. -->
+					<Splitter Orientation="Vertical" Slot.Fill="1">
+						<VBox Slot.Fill="1.2" Spacing="4">
+							<Overlay Slot.Fill="1">
+								<TextEditor Name="page2.text" Slot.Fill="1" Markdown="true" OnChanged="page2.text" Text="# Markdown in Raven&#10;&#10;This page is a real **Markdown-aware editor**: *emphasis*, `inline code`, [links](action:page2.menu), and lists show while typing.&#10;&#10;- First item&#10;- Second item with **bold** text&#10;  - A nested item&#10;&#10;> A quote from the widget factory.&#10;&#10;```c&#10;int main(void) {&#10;    return 0;&#10;}&#10;```&#10;&#10;---&#10;&#10;Plain prose stays plain; the marks are the document."/>
+								<ScrollBox Name="page2.preview.scroll" Slot.Fill="1" Visibility="Collapsed">
+									<Label Name="page2.preview" Markdown="true" Wrap="true" Selectable="true" Slot.Padding="12"/>
+								</ScrollBox>
+							</Overlay>
+							<Label Name="page2.status" Text="All systems are operating normally." Opacity="0.7"/>
+						</VBox>
+						<Splitter Slot.Fill="1">
+							<Splitter Slot.Fill="1">
+								<Border Slot.Fill="1" CornerRadius="6"><Label Text="Left" Slot.HAlign="Center" Slot.VAlign="Center"/></Border>
+								<Border Slot.Fill="1" CornerRadius="6"><Label Text="Right" Slot.HAlign="Center" Slot.VAlign="Center"/></Border>
+							</Splitter>
+							<Splitter Slot.Fill="1">
+								<Border Slot.Fill="1" CornerRadius="6"><Label Text="Top" Slot.HAlign="Center" Slot.VAlign="Center"/></Border>
+								<Border Slot.Fill="1" CornerRadius="6"><Image Source="sunset.svg" Stretch="Cover"/></Border>
+							</Splitter>
+						</Splitter>
+					</Splitter>
+				</VBox>
+
+				<!-- right: calendar, icon grid, buttons, tabs -->
+				<VBox Slot.Fill="1.15" Spacing="8">
+					<DatePicker Name="page2.date" Date="Today" FirstDayOfWeek="Monday" Slot.Fill="2" OnChanged="page2.date"/>
+					<Expander Title="Expander" Expanded="true">
+						<VBox Spacing="4">
+							<HBox Spacing="4">
+								<Button Text="♫" Style="Flat" OnClicked="page2.button"/><Button Text="♪" Style="Flat" OnClicked="page2.button"/><Button Text="◉" Style="Flat" OnClicked="page2.button"/><Button Text="✿" Style="Flat" OnClicked="page2.button"/>
+							</HBox>
+							<HBox Spacing="4">
+								<Button Text="★" Style="Flat" OnClicked="page2.button"/><Button Text="☾" Style="Flat" OnClicked="page2.button"/><Button Text="☀" Style="Flat" OnClicked="page2.button"/><Button Text="⚡" Style="Flat" OnClicked="page2.button"/>
+							</HBox>
+							<HBox Spacing="4">
+								<Button Text="⚙" Style="Flat" OnClicked="page2.button"/><Button Text="⚑" Style="Flat" OnClicked="page2.button"/><Button Text="▣" Style="Flat" OnClicked="page2.button"/><Button Text="▤" Style="Flat" OnClicked="page2.button"/>
+							</HBox>
+						</VBox>
+					</Expander>
+					<Button Text="Inform" OnClicked="page2.button"/>
+					<Button Text="Act" OnClicked="page2.button"/>
+					<Button Text="Configure" OnClicked="page2.button"/>
+					<Button Text="Select" OnClicked="page2.button"/>
+					<TabView Height="120" OnChanged="page2.tabs">
+						<VBox Slot.Title="Page 1" Slot.Padding="8"><Label Text="Page 1"/></VBox>
+						<VBox Slot.Title="Page 2" Slot.Padding="8"><Label Text="Page 2"/></VBox>
+						<VBox Slot.Title="Page 3" Slot.Padding="8"><Label Text="Page 3"/></VBox>
+					</TabView>
+				</VBox>
+			</Splitter>
+
+			<!-- ================= Page 3 ================= -->
+			<Splitter Slot.Title="Page 3" Slot.Padding="8">
+				<!-- left: entries and choices -->
+				<VBox Slot.Fill="1" Spacing="6">
+					<ComboBox Items="comboboxentry|comboboxentry with entry" Selected="0" OnChanged="page3.combo"/>
+					<ComboBox Items="comboboxentry|comboboxentry with entry" Selected="1" OnChanged="page3.combo"/>
+					<HBox Spacing="4">
+						<Button Name="page3.toggle.a" Text="togglebutton" Style="Flat" Slot.Fill="1" OnClicked="page3.toggle"/>
+						<Button Name="page3.toggle.b" Text="togglebutton" Style="Flat" Slot.Fill="1" OnClicked="page3.toggle"/>
+					</HBox>
+					<TextInput Placeholder="Click icon to change mode" OnChanged="page3.text"/>
+					<TextInput Placeholder="entry" OnChanged="page3.text"/>
+					<TextInput Placeholder="entry" OnChanged="page3.text"/>
+					<TextInput Placeholder="Password..." Password="true" OnChanged="page3.text"/>
+					<HBox Spacing="4">
+						<ComboBox Items="Left|Right" Selected="0" Slot.Fill="1" OnChanged="page3.combo"/>
+						<ComboBox Items="Middle|Center" Selected="0" Slot.Fill="1" OnChanged="page3.combo"/>
+						<ComboBox Items="Right|Justify" Selected="0" Slot.Fill="1" OnChanged="page3.combo"/>
+					</HBox>
+					<HBox Spacing="4">
+						<ComboBox Items="Sans Regular 12|Serif 14" Selected="0" Slot.Fill="1" OnChanged="page3.combo"/>
+						<Button Text="Andrea" Slot.Fill="1" OnClicked="page3.button"/>
+					</HBox>
+					<HBox Spacing="6">
+						<Label Text="label" Slot.VAlign="Center"/>
+						<SpinBox Name="page3.spin.a" Value="50" Min="0" Max="100" OnChanged="page3.spin"/>
+						<SpinBox Name="page3.spin.b" Value="0" Min="0" Max="100" OnChanged="page3.spin"/>
+					</HBox>
+					<Button Text="link button" Style="Flat" Slot.HAlign="Left" OnClicked="page3.button"/>
+					<HBox Spacing="12">
+						<VBox Spacing="4">
+							<Checkbox Name="page3.check.a" Text="checkbox" Checked="true" OnChanged="page3.check"/>
+							<Checkbox Name="page3.check.b" Text="checkbox" OnChanged="page3.check"/>
+							<Checkbox Name="page3.check.c" Text="checkbox" Checked="true" OnChanged="page3.check"/>
+							<Checkbox Name="page3.check.d" Text="checkbox" OnChanged="page3.check"/>
+							<Checkbox Name="page3.check.e" Text="checkbox" Checked="true" OnChanged="page3.check"/>
+						</VBox>
+						<VBox Spacing="4">
+							<Checkbox Text="radiobutton" Style="Radio" Checked="true" OnChanged="page3.check"/>
+							<Checkbox Text="radiobutton" Style="Radio" OnChanged="page3.check"/>
+							<Checkbox Text="radiobutton" Style="Radio" OnChanged="page3.check"/>
+							<Checkbox Text="radiobutton" Style="Radio" OnChanged="page3.check"/>
+							<Checkbox Text="radiobutton" Style="Radio" OnChanged="page3.check"/>
+						</VBox>
+						<VBox Spacing="4">
+							<Checkbox Style="Switch" OnChanged="page3.check"/>
+							<Checkbox Style="Switch" Checked="true" OnChanged="page3.check"/>
+						</VBox>
+					</HBox>
+					<Label Name="input.status" Text="Widgets from the third page." Opacity="0.7" Wrap="true"/>
+				</VBox>
+
+				<!-- middle: progress, sliders, color -->
+				<VBox Slot.Fill="1.1" Spacing="8">
+					<ProgressBar Value="0.5"/>
+					<ProgressBar Value="0.7"/>
+					<ProgressBar Value="0.3"/>
+					<ProgressBar Value="0.85"/>
+					<Slider Name="page3.slider.a" Min="0" Max="100" Value="50" OnChanged="page3.slider"/>
+					<Slider Name="page3.slider.b" Min="0" Max="100" Value="30" OnChanged="page3.slider"/>
+					<HBox Spacing="16" Height="200">
+						<Slider Orientation="Vertical" Min="0" Max="100" Value="70" Slot.Fill="1" OnChanged="page3.slider"/>
+						<Slider Orientation="Vertical" Min="0" Max="100" Value="40" Slot.Fill="1" OnChanged="page3.slider"/>
+						<Slider Orientation="Vertical" Min="0" Max="100" Value="60" Slot.Fill="1" OnChanged="page3.slider"/>
+					</HBox>
+					<ColorPicker Name="page3.color" Color="#3B82F6" Alpha="true" Height="42" OnChanged="page3.color"/>
+					<HBox Spacing="8">
+						<Label Text="Progress:" Slot.VAlign="Center"/>
+						<ProgressBar Name="progress" Value="0.25" Slot.Fill="1"/>
+						<Button Text="+" Width="34" OnClicked="progress.advance"/>
+						<Label Name="progress.status" Text="25%" Slot.VAlign="Center" Width="40"/>
+					</HBox>
+				</VBox>
+
+				<!-- right: image, text styles, table, lorem, tabs -->
+				<VBox Slot.Fill="2" Spacing="8">
+					<HBox Spacing="8" Height="240">
+						<Image Name="page3.picture" Source="avatar.svg" Width="200" Height="200" Stretch="Fit" CornerRadius="100"/>
+						<VBox Slot.Fill="1" Spacing="2">
+							<Label Text="Text Styles" TextSize="16"/>
+							<Label Text="Large Title" TextSize="28"/>
+							<Label Text="Title 1" TextSize="22"/>
+							<Label Text="Title 2" TextSize="18"/>
+							<Label Text="Title 3" TextSize="16"/>
+							<Label Text="Title 4" TextSize="14"/>
+							<Label Text="Heading" TextSize="13"/>
+							<Label Text="Body" TextSize="12"/>
+							<Label Text="Caption Heading" TextSize="11"/>
+							<Label Text="Caption" TextSize="10" Opacity="0.7"/>
+						</VBox>
+					</HBox>
+					<Table Name="page3.people" Slot.Fill="1" GridLines="true" Striped="true" OnActivated="page3.people">
+						<Column Header="Cool" Width="48"/>
+						<Column Header="Icon" Width="48"/>
+						<Column Header="Name" Width="120"/>
+						<Column Header="Nick" Width="80"/>
+						<Row>☑|★|Andrea|Cimi</Row>
+						<Row>□|◆|Otto|chaotic</Row>
+						<Row>☑|☾|Orville|Redenbacher</Row>
+						<Row>◉|⚑|Benjamin|Company</Row>
+					</Table>
+					<Label Wrap="true" Text="Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nullam fringilla, est ut feugiat ultrices, elit lacus ultricies nibh, id commodo tortor nisi id elit. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Morbi vel elit erat. Maecenas dignissim, dui et pharetra rutrum, tellus lectus rutrum mi, a convallis libero nisi quis tellus."/>
+					<TabView Height="130" OnChanged="page3.tabs">
+						<VBox Slot.Title="Page 1" Slot.Padding="8"><Label Text="Page 1"/></VBox>
+						<VBox Slot.Title="Page 2" Slot.Padding="8"><Label Text="Page 2"/></VBox>
+						<VBox Slot.Title="Page 3" Slot.Padding="8"><Label Text="Page 3"/></VBox>
+					</TabView>
+				</VBox>
+			</Splitter>
+
+			<!-- ================= Docking ================= -->
+			<VBox Slot.Title="Docking" Slot.Fill="1" Slot.Padding="8" Spacing="6">
+				<Label Text="Docking: drag the panel tabs. GTK's widget factory does not have this." Opacity="0.7"/>
+				<DockArea Slot.Fill="1">
+					<VBox Name="dock.welcome" Slot.Title="Welcome" Slot.Padding="16" Spacing="8">
+						<Label Text="Raven DockArea" TextSize="18"/>
+						<Label Text="Drag a tab onto another tab bar, or onto a side of a panel." Opacity="0.7" Wrap="true"/>
+						<Label Name="dock.status" Text="Docking ready." Opacity="0.7"/>
+					</VBox>
+					<VBox Name="dock.log" Slot.Title="Log" Slot.Dock="Bottom" Slot.DockTo="dock.welcome" Slot.DockSize="0.28" Slot.Padding="12">
+						<Label Text="Docked log panel."/>
+					</VBox>
+					<VBox Name="dock.tools" Slot.Title="Tools" Slot.Dock="Right" Slot.DockSize="0.3" Slot.Padding="12">
+						<Label Text="Docked tools panel."/>
+						<Button Text="Do something" OnClicked="dock.action"/>
+					</VBox>
+				</DockArea>
+			</VBox>
+		</TabView>
+		<Toast Name="toast" Queue="Stack" MaxVisible="3" Duration="2" Slot.HAlign="Right" Slot.VAlign="Bottom" Slot.Padding="20"/>
+	</Overlay>
+</Window>

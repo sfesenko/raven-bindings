@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageId>Raven.FSharp.Elmish</PackageId>
+    <Version>0.3.1</Version>
+    <Authors>Oscar Soirey</Authors>
+    <Description>Elmish MVU host, bindings and subscriptions for the Raven F# bindings.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/oscar-soirey/Raven</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/oscar-soirey/Raven.git</RepositoryUrl>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src/AssemblyInfo.fs" />
+    <Compile Include="src/Dispatch.fs" />
+    <Compile Include="src/Bindings.fs" />
+    <Compile Include="src/Sub.fs" />
+    <Compile Include="src/Cmd.fs" />
+    <Compile Include="src/Host.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../fsharp/Raven.FSharp.fsproj" />
+    <PackageReference Include="Elmish" Version="5.0.2" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,328 @@
+(* Regression tests of the OCaml binding. This file runs against the dynamic
+   implementation (test/dune) and, copied, against the static one
+   (test/static/dune).
+
+   Dynamic: RAVEN_LIBRARY=/path/to/libraven.so dune runtest
+   Static:  PKG_CONFIG_PATH=/path/to/raven-static/lib/pkgconfig \
+            RAVEN_STATIC_TESTS=1 dune runtest
+
+   Each rule is disabled when its variable is missing, so that a build tree
+   without Raven still builds. *)
+
+open Raven
+
+let failures = ref 0
+
+let check name condition =
+  if condition then Printf.printf "ok   %s\n%!" name
+  else begin
+    incr failures;
+    Printf.printf "FAIL %s\n%!" name
+  end
+
+(* The generated callback type of the raw layer: a text that may be NULL
+   arrives as None. *)
+let _system_web_view_result : Raw.Types.r_system_web_view_result_callback =
+ fun _view result error _user_data ->
+  ignore (result : string option);
+  ignore (error : string option)
+
+(* Runs frames until the predicate holds: timers and posted work run in them. *)
+let frames ?(limit = 500) predicate =
+  let rec loop remaining =
+    if predicate () then true
+    else if remaining = 0 then false
+    else begin
+      ignore (Core.draw_frame ());
+      Unix.sleepf 0.002;
+      loop (remaining - 1)
+    end
+  in
+  loop limit
+
+let () =
+  let desc = {
+    Core.default_init_desc with
+    Core.app_name = "Raven OCaml tests";
+    backend = Types.Backend.Null;
+    headless = true;
+  } in
+  (match Core.init ~desc () with
+   | Ok () -> ()
+   | Error error ->
+       Printf.printf "FAIL init: %s\n%!" (Error.to_string error);
+       exit 1);
+
+  (* The state file of the test is a temporary one, not the one of the user. *)
+  let state_file = Filename.temp_file "raven-ocaml-test" ".ini" in
+  Window.state_set_path (Some state_file);
+
+  (* The idiomatic API: handles, typed enums, options and results. *)
+  check "get_version is a string" (String.length (Core.get_version ()) > 0);
+  check "draw_frame runs" (Core.draw_frame () = true);
+  check "is_running is a bool" (Core.is_running () = true);
+  check "widget find of an unknown name is None"
+    (match Window.create_from_xml
+             "<Window Title='find' Width='120' Height='80'><Label Name='first' Text='one'/></Window>" with
+     | Ok window ->
+         let missing = Widget.find window "absent" = None in
+         let found =
+           match Widget.find window "first" with
+           | Some widget -> Controls.label_get_text widget = "one"
+           | None -> false
+         in
+         Window.destroy window;
+         missing && found
+     | Error _ -> false);
+  check "Window.create returns a handle"
+    (match Window.create "created" ~width:240 ~height:160 with
+     | Ok window ->
+         let size = Window.size window in
+         Window.destroy window;
+         size = (240, 160)
+     | Error _ -> false);
+  check "Window.set_owner takes a window option"
+    (match Window.create "owner" ~width:100 ~height:80,
+           Window.create "owned" ~width:100 ~height:80 with
+     | Ok owner, Ok owned ->
+         ignore (Window.set_owner ~window:owned ~owner:(Some owner));
+         let got =
+           match Window.get_owner owned with
+           | Some got ->
+               Raw.Handle.window_to_rid got = Raw.Handle.window_to_rid owner
+           | None -> false
+         in
+         ignore (Window.set_owner ~window:owned ~owner:None);
+         let detached = Window.get_owner owned = None in
+         Window.destroy owned;
+         Window.destroy owner;
+         got && detached
+     | _ -> false);
+  check "Raven.Raw.Handle round-trips a window"
+    (match Window.create "raw-handle" ~width:100 ~height:80 with
+     | Ok window ->
+         let rid = Raw.Handle.window_to_rid window in
+         let same = Raw.Handle.window_to_rid (Raw.Handle.window_of_rid rid) = rid in
+         Window.destroy window;
+         same
+     | Error _ -> false);
+  check "Xml.node_add_child and node_add_xml take a node"
+    (match Xml.document_create "Window" with
+     | Error _ -> false
+     | Ok document ->
+         let added =
+           match Xml.document_get_root document with
+           | None -> false
+           | Some root ->
+               (match Xml.node_add_child root "Button" (-1) with
+                | Ok node -> Xml.node_get_tag node = "Button"
+                | Error _ -> false)
+               && (match Xml.node_add_xml root "<Label Text='x'/>" (-1) with
+                   | Ok node -> Xml.node_get_tag node = "Label"
+                   | Error _ -> false)
+         in
+         Xml.document_destroy document;
+         added);
+  check "tree_view_add_item accepts a top-level item"
+    (match Widget.create Types.Widget_type.Tree_view with
+     | Error _ -> false
+     | Ok tree ->
+         (match Controls.tree_view_add_item ~tree_view:tree ~parent_item:None "top" with
+          | Ok item ->
+              Controls.tree_view_get_item_count tree = 1
+              && Controls.tree_item_get_parent item = None
+          | Error _ -> false));
+  check "dock_area_add_panel accepts the whole area"
+    (match Shell.dock_area_create (), Widget.create Types.Widget_type.Label with
+     | Ok area, Ok panel ->
+         Shell.dock_area_add_panel ~area ~panel "panel"
+           Types.Dock_side.Left None 0.5;
+         true
+     | _ -> false);
+  Style.theme_set_wallpaper None;
+  check "theme_get_wallpaper is an option" (Style.theme_get_wallpaper () = None);
+  check "tray_create returns a result (compile-time)"
+    (ignore (Shell.tray_create () : (Types.resource, Error.t) result); true);
+  check "Testing.test_find accepts a window target"
+    (match Window.create_from_xml
+             "<Window Title='testing' Width='120' Height='80'><Label Name='x' Text='y'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         let found =
+           match Testing.test_find (Types.Window_target window) "x" with
+           | Some widget -> Controls.label_get_text widget = "y"
+           | None -> false
+         in
+         Window.destroy window;
+         found);
+  check "Xml.node_get_widget returns the window target"
+    (match Xml.document_create "Window" with
+     | Error _ -> false
+     | Ok document ->
+         let found =
+           match Xml.document_create_window document with
+           | Error _ -> false
+           | Ok window ->
+               let built =
+                 match Xml.document_get_root document with
+                 | None -> false
+                 | Some root ->
+                     (match Xml.node_get_widget root with
+                      | Some (Types.Window_target got) ->
+                          Raw.Handle.window_to_rid got = Raw.Handle.window_to_rid window
+                      | _ -> false)
+               in
+               Window.destroy window;
+               built
+         in
+         Xml.document_destroy document;
+         found);
+  check "Window.get_content and Widget.get_parent are options"
+    (match Window.create "content" ~width:100 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+       let before = Window.get_content window = None in
+       (match Widget.create Types.Widget_type.Label with
+        | Error _ ->
+            Window.destroy window;
+            false
+        | Ok label ->
+            Window.set_content ~window ~widget:label;
+            let content =
+              match Window.get_content window with
+              | Some content -> Widget.equal content label
+              | None -> false
+            in
+            let no_parent = Widget.get_parent label = None in
+            let no_child = Widget.get_child label 0 = None in
+            Window.destroy window;
+            before && content && no_parent && no_child));
+  check "font_create reports a refused buffer"
+    (match Resources.font_create "not a font" with
+     | Error _ -> true
+     | Ok _ -> false);
+  check "font_set_variant accepts None"
+    (let font = Resources.font_get_default () in
+     Resources.font_set_variant font Types.Font_style.Bold None;
+     true);
+  check "font_measure_text accepts None"
+    (let width, height = Resources.font_measure_text None 12.0 "x" in
+     width >= 0.0 && height >= 0.0);
+  check "a creator reports a refused handle"
+    (match Widget.create (Types.Widget_type.Unknown 9999) with
+     | Ok _ -> false
+     | Error _ -> true);
+
+  (* Texts that may be NULL are options in the raw layer. *)
+  check "ricon_get_name out of range is None"
+    (Raw.Resources.ricon_get_name (-1) = None);
+  check "ricon_get_name in range is Some"
+    (Raw.Resources.ricon_get_count () > 0
+     && Raw.Resources.ricon_get_name 0 <> None);
+  Window.state_set_string "test-key" None;
+  check "rstate_get_string without a value nor a fallback is None"
+    (Window.state_get_string "test-key" None = None);
+  Window.state_set_string "test-key" (Some "value");
+  check "rstate_get_string is Some"
+    (Window.state_get_string "test-key" None = Some "value");
+  check "rstate_get_string gives the fallback"
+    (Window.state_get_string "test-missing-key" (Some "fallback")
+     = Some "fallback");
+  check "rlanguage_for_file of an unknown extension is None"
+    (Text_editor.language_for_file "README.no-such-language" = None);
+
+  (* The raw layer keeps the C shape and the Ctypes helpers. *)
+  check "Raw.Helpers.text of NULL is the empty string"
+    (Raw.Helpers.text (Ctypes.from_voidp Ctypes.char Ctypes.null) = "");
+  check "Raw.Helpers.with_c_string"
+    (Raw.Helpers.with_c_string "abc" (fun pointer -> Raw.Helpers.text pointer) = "abc");
+  let function_type = Ctypes.(int @-> returning int) in
+  let pointer =
+    Raw.Helpers.funptr ~runtime_lock:false function_type (fun value -> value + 1)
+  in
+  Gc.full_major ();
+  let callable =
+    Ctypes.coerce (Ctypes.static_funptr function_type)
+      (Foreign.funptr function_type) pointer
+  in
+  check "Raw.Helpers.funptr survives a major GC" (callable 41 = 42);
+  check "rtimezone_get_offset takes NULL for the system zone"
+    (Locale.timezone_get_offset None 0.0
+     = Locale.timezone_get_offset (Some "") 0.0);
+  (match Window.create "raw" ~width:320 ~height:200
+           ~flags:Types.Window_flags.hidden with
+   | Ok window ->
+       check "get_size returns a tuple" (Window.get_size window = (320, 200));
+       check "set_topmost takes a bool (compile-time)"
+         (ignore (Window.set_topmost window true : bool); true);
+       Window.destroy window
+   | Error _ -> check "get_size returns a tuple" false);
+  (* A text carries its length: the size_t is computed by the binding. The
+     formatter returns the text unchanged when it is already formatted, which
+     only holds when the length is the string length. *)
+  (match Script.format "let x = 1;\n" None with
+   | Some formatted -> check "script format computes the length" (formatted = "let x = 1;\n")
+   | None -> check "script format computes the length" false);
+
+  (* Actions: the subscription keeps the OCaml handler alive until unbind. *)
+  let fired = ref 0 in
+  (match Action.bind "test.action" (fun _sender _action -> incr fired) with
+   | Ok subscription ->
+       Action.fire "test.action" ();
+       Gc.full_major ();
+       Gc.compact ();
+       Action.fire "test.action" ();
+       Action.unbind subscription;
+       check "Action.bind keeps the handler alive" (!fired = 2)
+   | Error _ -> check "Action.bind keeps the handler alive" false);
+
+  let rebound = ref 0 in
+  (match Action.bind "test.rebind" (fun _ _ -> incr rebound) with
+   | Error _ -> check "an old Action subscription keeps the new binding" false
+   | Ok first ->
+       (match Action.bind "test.rebind" (fun _ _ -> rebound := !rebound + 10) with
+        | Error _ ->
+            Action.unbind first;
+            check "an old Action subscription keeps the new binding" false
+        | Ok second ->
+            Action.unbind first;
+            Action.fire "test.rebind" ();
+            check "an old Action subscription keeps the new binding" (!rebound = 10);
+            Action.unbind second));
+
+  (* A timer handler is retained by the binding: a full GC does not collect it. *)
+  let ticks = ref 0 in
+  (match Core.timer_start 0.0 ~repeating:false (fun () -> incr ticks) with
+   | Ok timer ->
+       Gc.full_major ();
+       Gc.compact ();
+       check "timer fires after a major GC" (frames (fun () -> !ticks > 0));
+       Core.timer_stop timer
+   | Error _ -> check "timer fires after a major GC" false);
+
+  (* So is the error callback. *)
+  let errors = ref 0 in
+  Error.set_callback (Some (fun _error -> incr errors));
+  Gc.full_major ();
+  Gc.compact ();
+  Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "no such window";
+  check "error callback fires after a major GC" (!errors > 0);
+  Error.set_callback None;
+
+  (* Raven calls task callbacks from worker threads: the binding takes the
+     OCaml runtime lock and registers the thread. *)
+  let done_ = Atomic.make false in
+  let task : Raw.Types.r_task_callback option ref =
+    ref (Some (fun _user_data -> Atomic.set done_ true))
+  in
+  Raw.Core.rtask_run_async !task Ctypes.null;
+  check "worker callback runs" (frames (fun () -> Atomic.get done_));
+  task := None;
+
+  Core.shutdown ();
+  if Sys.file_exists state_file then Sys.remove state_file;
+  if !failures > 0 then begin
+    Printf.printf "raven tests: %d failed\n%!" !failures;
+    exit 1
+  end;
+  print_endline "raven tests: ok"

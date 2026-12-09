@@ -1,0 +1,5 @@
+(library
+ (name raven_static_desc)
+ (public_name raven-gui-static.desc)
+ (modules :standard)
+ (libraries raven_common ctypes))

@@ -1,0 +1,53 @@
+(library
+ (name raven)
+ (public_name raven-gui)
+ (virtual_modules
+  raw_accessibility
+  raw_controls
+  raw_core
+  raw_device
+  raw_dialogs
+  raw_draw
+  raw_host
+  raw_layout
+  raw_locale
+  raw_resources
+  raw_script
+  raw_shader
+  raw_shell
+  raw_style
+  raw_testing
+  raw_text_editor
+  raw_tools
+  raw_touch
+  raw_viewport
+  raw_widget
+  raw_window
+  raw_xml)
+ (modules :standard)
+ (private_modules
+  accessibility_generated
+  controls_generated
+  core_generated
+  device_generated
+  dialogs_generated
+  draw_generated
+  host_generated
+  internal
+  layout_generated
+  locale_generated
+  resources_generated
+  script_generated
+  shader_generated
+  shell_generated
+  style_generated
+  testing_generated
+  text_editor_generated
+  tools_generated
+  touch_generated
+  viewport_generated
+  widget_generated
+  window_generated
+  xml_generated)
+ (libraries raven_common ctypes)
+ (default_implementation raven_dynamic))

@@ -1,0 +1,25 @@
+(** Errors reported by Raven. *)
+
+type severity = Types.Severity.t
+
+type t = {
+  code : Types.Error.t;
+  severity : severity;
+  detail : string;
+}
+
+(** [get_last ()] is the last error Raven recorded, or [None] when it recorded
+    none. Reading it clears it. *)
+val get_last : unit -> t option
+
+(** [last_or what] is [get_last ()], or a synthetic error that says that
+    [what] failed when Raven recorded nothing. *)
+val last_or : string -> t
+
+(** A one-line description of the error. *)
+val to_string : t -> string
+
+(** Installs a handler for every error Raven reports, or clears it with
+    [None]. The handler must not raise: the binding reports an exception on
+    standard error instead of letting it unwind into Raven's C frames. *)
+val set_callback : (t -> unit) option -> unit

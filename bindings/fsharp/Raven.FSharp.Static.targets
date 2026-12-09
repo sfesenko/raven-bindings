@@ -1,0 +1,69 @@
+<Project>
+  <!--
+    Static Raven linking for Native AOT applications.
+
+    Import this file from the application project, not from Raven.FSharp.fsproj:
+    MSBuild items in a referenced project do not reach the final AOT link.
+
+      <PropertyGroup>
+        <PublishAot>true</PublishAot>
+        <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+        <RavenStatic>true</RavenStatic>
+        <RavenStaticLibrary>/path/to/libraven.a</RavenStaticLibrary>
+      </PropertyGroup>
+      <Import Project="/path/to/Raven/bindings/fsharp/Raven.FSharp.Static.targets" />
+
+    The archive must be built for the same platform and C runtime as the AOT
+    application. JIT (`dotnet build` / `dotnet run`) cannot link it.
+  -->
+
+  <ItemGroup Condition="'$(RavenStatic)' == 'true'">
+    <DirectPInvoke Include="raven" />
+    <NativeLibrary Include="$(RavenStaticLibrary)"
+                   Condition="'$(RavenStaticLibrary)' != ''" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RavenStatic)' == 'true'
+                        and '$(RuntimeIdentifier)' != ''
+                        and $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('linux'))">
+    <!-- Must match the static archive closure (see CMakeLists: X11 platform
+         + Threads + libm + dl for the runtime Vulkan load; Wayland is
+         dlopen'd and needs no link arg). -->
+    <LinkerArg Include="-lX11" />
+    <LinkerArg Include="-lm" />
+    <LinkerArg Include="-ldl" />
+    <LinkerArg Include="-lpthread" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RavenStatic)' == 'true'
+                        and '$(RuntimeIdentifier)' != ''
+                        and $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('osx'))">
+    <NativeFramework Include="AppKit" />
+    <NativeFramework Include="QuartzCore" />
+    <NativeFramework Include="Metal" />
+    <NativeFramework Include="UserNotifications" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RavenStatic)' == 'true'
+                        and '$(RuntimeIdentifier)' != ''
+                        and $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win'))">
+    <LinkerArg Include="user32.lib" />
+    <LinkerArg Include="gdi32.lib" />
+    <LinkerArg Include="shell32.lib" />
+    <LinkerArg Include="comdlg32.lib" />
+    <LinkerArg Include="ole32.lib" />
+    <LinkerArg Include="winhttp.lib" />
+  </ItemGroup>
+
+  <Target Name="RavenStaticCheck" BeforeTargets="PrepareForPublish;LinkNative"
+          Condition="'$(RavenStatic)' == 'true'">
+    <Error Condition="'$(PublishAot)' != 'true'"
+           Text="RavenStatic=true requires PublishAot=true; static linking is Native AOT only." />
+    <Error Condition="'$(RuntimeIdentifier)' == ''"
+           Text="RavenStatic=true requires a RuntimeIdentifier." />
+    <Error Condition="'$(RavenStaticLibrary)' == ''"
+           Text="RavenStatic=true requires RavenStaticLibrary to point at libraven.a or raven.lib." />
+    <Error Condition="'$(RavenStaticLibrary)' != '' and !Exists('$(RavenStaticLibrary)')"
+           Text="RavenStaticLibrary '$(RavenStaticLibrary)' does not exist." />
+  </Target>
+</Project>

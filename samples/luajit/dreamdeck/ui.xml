@@ -1,0 +1,280 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Dreamdeck: a mock multi-agent workspace in the spirit of dreamcoder.ai.
+
+  Everything visible is laid out here in XML. dreamdeck.lua finds the named
+  widgets and drives them: the two layers are interchangeable in Raven.
+-->
+<Window Title="Dreamdeck — agent workspace" Width="1440" Height="860"
+        MinWidth="1000" MinHeight="640" CustomHeader="true">
+	<VBox Spacing="0">
+		<HeaderBar Title="DREAMDECK" Buttons="Close,Minimize,Maximize">
+			<Label Name="header.mode" Text="DUSK" TextSize="11" Color="#F5D76E"/>
+			<Button Name="chip.chat" Text="CHAT" OnClicked="panel.show.chat"/>
+			<Button Name="chip.review" Text="REVIEW" OnClicked="panel.show.review"/>
+			<Button Name="chip.term" Text="TERM" OnClicked="panel.show.term"/>
+			<Button Name="chip.graph" Text="GRAPH" OnClicked="panel.show.graph"/>
+			<Button Name="chip.objectives" Text="GOALS" OnClicked="panel.show.objectives"/>
+			<Button Name="chip.studio" Text="STUDIO" OnClicked="panel.show.studio"/>
+			<Label Name="header.clock" Text="--:--" Slot.HAlign="Right" Color="#C9C1AC"/>
+			<Button Name="chip.theme" Text="PAPER / DUSK" Slot.HAlign="Right" OnClicked="theme.toggle"/>
+		</HeaderBar>
+
+		<!-- Menu shortcuts are handled by the window, whatever has the focus. -->
+		<MenuBar Native="false">
+			<Menu Text="Panels">
+				<MenuItem Text="Chat" Shortcut="Ctrl+1" OnClicked="panel.show.chat"/>
+				<MenuItem Text="Review" Shortcut="Ctrl+2" OnClicked="panel.show.review"/>
+				<MenuItem Text="Terminal" Shortcut="Ctrl+3" OnClicked="panel.show.term"/>
+				<MenuItem Text="Graph" Shortcut="Ctrl+4" OnClicked="panel.show.graph"/>
+				<MenuItem Text="Objectives" Shortcut="Ctrl+5" OnClicked="panel.show.objectives"/>
+				<MenuItem Text="Studio" Shortcut="Ctrl+6" OnClicked="panel.show.studio"/>
+			</Menu>
+			<Menu Text="View">
+				<MenuItem Text="Paper / Dusk" Shortcut="Ctrl+T" OnClicked="theme.toggle"/>
+				<MenuItem Text="Quit" Shortcut="Ctrl+Q" OnClicked="app.quit"/>
+			</Menu>
+		</MenuBar>
+
+		<DockArea Name="dock" Slot.Fill="1" Movable="true">
+
+			<!-- ================= chat ================= -->
+			<Border Name="panel.chat" Background="#F2EEDF" BorderColor="#3B2A63"
+			        Slot.Title="CHAT" Slot.Closable="false">
+				<VBox Spacing="0">
+					<Border Background="#E8925A" Padding="7,4">
+						<HBox Spacing="8">
+							<Label Text="Valley renderer" TextSize="12" Color="#2B2822" Slot.Fill="1"/>
+							<Label Text="/ Fog tuning" TextSize="11" Color="#3B2A63"/>
+						</HBox>
+					</Border>
+					<Splitter Slot.Fill="1" MinPaneSize="140">
+						<ListView Name="chat.threads" Slot.Fill="0.36"
+						          Items="Fog tuning|Renderer review|MCP setup|Nightly bake"
+						          OnChanged="chat.thread"/>
+						<VBox Spacing="0" Slot.Fill="1">
+							<ScrollBox Slot.Fill="1">
+								<Label Name="chat.markdown" Markdown="true" Wrap="true"
+								       TextSize="12" Color="#2B2822" Slot.Padding="10,8">
+<![CDATA[
+## Ease off the far ridges
+
+Less than they get now. At ρ = 0.4 the last ridge is 80% fog and reads as sky.
+
+| RIDGE  | DEPTH | FOG NOW | FOG AT 0.3 |
+| --- | --- | --- | --- |
+| near   | 1.0   | 33%     | 26%        |
+| middle | 2.5   | 63%     | 53%        |
+| far    | 4.0   | 80%     | 70%        |
+
+Each ridge keeps `e^(−ρd)` of its own colour, so lowering ρ lifts the far ones most.
+
+- the near ridges barely change
+- the far ridge gets 10 points of its own colour back
+- the sky band stays where it is
+
+Drop ρ to 0.3: the far ridge keeps its silhouette.
+]]>
+								</Label>
+							</ScrollBox>
+							<HBox Spacing="4" Slot.Padding="6,4">
+								<Button Name="chat.choice1" Text="1  Continue" OnClicked="chat.continue" Slot.Fill="1"/>
+								<Button Name="chat.choice2" Text="R  Review changes" OnClicked="chat.review" Slot.Fill="1"/>
+							</HBox>
+							<HBox Spacing="4" Slot.Padding="6,0,6,4">
+								<TextInput Name="chat.input" Placeholder="Type your message…" Slot.Fill="1"/>
+								<Button Name="chat.send" Text="SEND" OnClicked="chat.send"/>
+							</HBox>
+							<HBox Spacing="8" Slot.Padding="6,0,6,4">
+								<Label Name="chat.status" Text="idle" TextSize="10" Color="#4F8A45"/>
+								<Label Name="chat.tokens" Text="1,284 tokens" TextSize="10" Color="#7A7466" Slot.Fill="1"/>
+								<Label Text="t/s 0.0" TextSize="10" Color="#7A7466"/>
+							</HBox>
+						</VBox>
+					</Splitter>
+				</VBox>
+			</Border>
+
+			<!-- ================= review ================= -->
+			<Border Name="panel.review" Background="#F2EEDF" BorderColor="#3B2A63"
+			        Slot.Title="REVIEW" Slot.Dock="Right" Slot.DockSize="0.62"
+			        Slot.Closable="false">
+				<VBox Spacing="0">
+					<Border Background="#D8B24E" Padding="7,4">
+						<HBox Spacing="8">
+							<Label Text="Review" TextSize="12" Color="#2A2140" Slot.Fill="1"/>
+							<Label Text="Revision 0 · Source" TextSize="10" Color="#5A4520"/>
+						</HBox>
+					</Border>
+					<TabView Name="review.tabs" ActiveTab="1" Slot.Fill="1">
+						<VBox Slot.Title="Files" Spacing="4" Slot.Padding="8">
+							<Label Text="2 files changed" TextSize="11" Color="#7A7466"/>
+							<ListView Name="review.files" Items="terrain.py  ·  1 hunk|sky.py  ·  not reviewed"/>
+						</VBox>
+						<VBox Slot.Title="Diff" Spacing="4" Slot.Padding="8">
+							<HBox Spacing="6">
+								<Label Text="+1 added  −1 removed  1/2 reviewed" TextSize="11" Color="#4F8A45" Slot.Fill="1"/>
+								<Button Name="review.prev" Text="ALT+P  ‹" OnClicked="review.prev"/>
+								<Button Name="review.next" Text="ALT+N  ›" OnClicked="review.next"/>
+								<Button Name="review.commit" Text="COMMIT REVIEW" OnClicked="review.commit"/>
+							</HBox>
+							<DiffView Name="review.diff" Mode="Unified" Context="All"
+							          WordDiff="true" LineNumbers="true" Language="Python"
+							          Slot.Fill="1">
+<Patch><![CDATA[--- a/terrain.py
++++ b/terrain.py
+@@ -1,6 +1,6 @@
+ from noise import noise
+ 
+-def ridged(x: float, octaves: int = 4) -> float:
++def ridged(x: float, octaves: int = 3) -> float:
+     total, amp, freq = 0.0, 1.0, 1.0
+     for _ in range(octaves):
+         total += amp * (1 - abs(noise(x * freq)))
+]]></Patch>
+							</DiffView>
+						</VBox>
+					</TabView>
+					<HBox Spacing="8" Slot.Padding="8,4">
+						<Label Name="review.status" Text="waiting for review" TextSize="10" Color="#7A7466" Slot.Fill="1"/>
+						<Label Text="CTRL+ENTER" TextSize="10" Color="#7A7466"/>
+					</HBox>
+				</VBox>
+			</Border>
+
+			<!-- ================= terminal ================= -->
+			<Border Name="panel.term" Background="#1E1E1E" BorderColor="#3B2A63"
+			        Slot.Title="TERM" Slot.Dock="Bottom" Slot.DockTo="panel.review"
+			        Slot.DockSize="0.42" Slot.Closable="false">
+				<VBox Spacing="0">
+					<Border Background="#3A3F4A" Padding="7,4">
+						<HBox Spacing="8">
+							<Label Text="Terminal" TextSize="11" Color="#F2EEDF" Slot.Fill="1"/>
+							<Label Name="term.badge" Text="Running" TextSize="10" Color="#7EC96F"/>
+						</HBox>
+					</Border>
+					<TextEditor Name="term.output" ReadOnly="true" Language="None" Wrap="true"
+					            TextSize="12" Slot.Fill="1" Slot.Padding="8,6">
+~/renderer $ ./bake.sh
+baking valley-dusk   seed 1129 · 3 octaves · fog 0.3
+terrain   ████████████████   done   25 ms
+fog       ████████████████   done    6 ms
+sky       ████████████████   done    4 ms
+64 tiles in 2.1 s (was 3.4 s) → out/valley-dusk.png
+~/renderer $
+					</TextEditor>
+					<ProgressBar Name="term.progress" Value="1" Slot.Padding="8,0,8,4"/>
+					<HBox Spacing="6" Slot.Padding="8,0,8,6">
+						<Label Text="~/renderer $" TextSize="12" Color="#56B6C2"/>
+						<TextInput Name="term.input" Placeholder="help · ls · bake · clear" Slot.Fill="1"/>
+						<Button Name="term.run" Text="RUN" OnClicked="term.run"/>
+					</HBox>
+				</VBox>
+			</Border>
+
+			<!-- ================= event graph (a tab beside the terminal) ================= -->
+			<Border Name="panel.graph" Background="#F2EEDF" BorderColor="#3B2A63"
+			        Slot.Title="GRAPH" Slot.Dock="Tab" Slot.DockTo="panel.term" Slot.Closable="false">
+				<VBox Spacing="0">
+					<Border Background="#8F6FAE" Padding="7,4">
+						<Label Text="Event graph" TextSize="11" Color="#F2EEDF"/>
+					</Border>
+					<NodeGraph Name="graph" Slot.Fill="1" Flow="true" FrameAll="true">
+						<Type Name="prompt" Color="#E5C07B"/>
+						<Type Name="tool" Color="#56B6C2"/>
+						<Type Name="result" Color="#7EC96F"/>
+						<Node Name="input" Title="Prompt" X="20" Y="30" Color="#D8B24E">
+							<Output Name="text" Label="text" Type="prompt"/>
+						</Node>
+						<Node Name="agent" Title="Agent" X="230" Y="20" Color="#E8925A">
+							<Input Name="ask" Label="ask" Type="prompt"/>
+							<Output Name="call" Label="tool call" Type="tool"/>
+						</Node>
+						<Node Name="bake" Title="./bake.sh" X="440" Y="10" Color="#4A5560">
+							<Input Name="cmd" Label="command" Type="tool"/>
+							<Output Name="out" Label="output" Type="result"/>
+						</Node>
+						<Node Name="done" Title="Result" X="650" Y="40" Color="#4F9E9A">
+							<Input Name="value" Label="value" Type="result"/>
+						</Node>
+						<Link From="input.text" To="agent.ask"/>
+						<Link From="agent.call" To="bake.cmd"/>
+						<Link From="bake.out" To="done.value"/>
+					</NodeGraph>
+					<Label Name="graph.status" Text="Click a node to inspect it" TextSize="10"
+					       Color="#7A7466" Slot.Padding="8,4"/>
+				</VBox>
+			</Border>
+
+			<!-- ================= objectives (a tab in the chat column) ================= -->
+			<Border Name="panel.objectives" Background="#F2EEDF" BorderColor="#3B2A63"
+			        Slot.Title="GOALS" Slot.Dock="Tab" Slot.DockTo="panel.chat" Slot.Closable="false">
+				<VBox Spacing="4" Slot.Padding="10">
+					<Border Background="#D8B24E" Padding="6,4" Slot.Padding="0,0,0,4">
+						<Label Text="Objectives" TextSize="12" Color="#2A2140"/>
+					</Border>
+					<Label Text="Fog tuning · 2 of 3 complete" TextSize="11" Color="#7A7466"/>
+					<ProgressBar Name="objectives.progress" Value="0.66"/>
+					<Checkbox Name="obj.1" Text="Measure fog per ridge" Checked="true"
+					          OnChanged="objective.changed"/>
+					<Checkbox Name="obj.2" Text="Lower ρ to 0.3" Checked="true"
+					          OnChanged="objective.changed"/>
+					<Checkbox Name="obj.3" Text="Re-bake and compare timings"
+					          OnChanged="objective.changed"/>
+					<Separator/>
+					<HBox Spacing="4">
+						<TextInput Name="objectives.input" Placeholder="Add an objective…" Slot.Fill="1"/>
+						<Button Name="objectives.add" Text="ADD" OnClicked="objective.add"/>
+					</HBox>
+					<Label Name="objectives.status" Text="Click a box to update the plan" TextSize="10"
+					       Color="#7A7466"/>
+				</VBox>
+			</Border>
+
+			<!-- ================= agent studio (another tab in the chat column) ================= -->
+			<Border Name="panel.studio" Background="#F2EEDF" BorderColor="#3B2A63"
+			        Slot.Title="STUDIO" Slot.Dock="Tab" Slot.DockTo="panel.chat" Slot.Closable="false">
+				<VBox Spacing="8" Slot.Padding="12">
+					<Border Background="#4F9E9A" Padding="6,4" Slot.Padding="0,0,0,4">
+						<Label Text="Agent studio" TextSize="12" Color="#F2EEDF"/>
+					</Border>
+					<Label Text="Model" TextSize="11" Color="#7A7466"/>
+					<ComboBox Name="studio.model" Items="local · 14b|frontier · fast|frontier · deep" Selected="0"
+					          OnChanged="studio.changed"/>
+					<Label Text="Temperature" TextSize="11" Color="#7A7466"/>
+					<Slider Name="studio.temperature" Min="0" Max="1" Value="0.4" Step="0.05"
+					        OnChanged="studio.changed"/>
+					<Checkbox Name="studio.tools" Text="Grant shell and file tools" Checked="true"
+					          Style="Switch" OnChanged="studio.changed"/>
+					<Checkbox Name="studio.review" Text="Always ask before a commit" Checked="true"
+					          OnChanged="studio.changed"/>
+					<ColorPicker Name="studio.accent" Color="#E8925A" Compact="true"
+					             OnChanged="studio.accent"/>
+					<Label Name="studio.status" Text="Draft saved · v3" TextSize="10" Color="#7A7466"/>
+				</VBox>
+			</Border>
+
+			<!-- ================= image pane (a tab beside review) ================= -->
+			<Border Name="panel.images" Background="#1E1E1E" BorderColor="#3B2A63"
+			        Slot.Title="IMAGE" Slot.Dock="Tab" Slot.DockTo="panel.review" Slot.Closable="false">
+				<VBox Spacing="4">
+					<Border Background="#8F6FAE" Padding="7,4">
+						<Label Text="valley-dusk.png" TextSize="11" Color="#F2EEDF"/>
+					</Border>
+					<Image Name="render" Source="render.svg" Stretch="Fit" Slot.Fill="1"/>
+					<HBox Spacing="4" Slot.Padding="8,4">
+						<Button Name="image.open" Text="OPEN IN PANE" OnClicked="image.open" Slot.Fill="1"/>
+						<Button Name="image.download" Text="DOWNLOAD" OnClicked="image.download" Slot.Fill="1"/>
+					</HBox>
+				</VBox>
+			</Border>
+
+			<!-- ================= minimap: a custom-painted strip ================= -->
+			<Border Name="panel.minimap" Background="#3A3F4A"
+			        Slot.Title="MINIMAP" Slot.Dock="Bottom" Slot.DockTo="panel.chat"
+			        Slot.DockSize="0.16" Slot.Closable="false">
+				<Custom Name="minimap" Slot.Fill="1"/>
+			</Border>
+		</DockArea>
+	</VBox>
+</Window>

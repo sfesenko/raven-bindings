@@ -1,0 +1,30 @@
+(library
+ (name raven_dynamic)
+ (public_name raven-gui.dynamic)
+ (implements raven)
+ (modules :standard)
+ (private_modules
+  loader
+  raven_dynamic_raw_accessibility
+  raven_dynamic_raw_controls
+  raven_dynamic_raw_core
+  raven_dynamic_raw_device
+  raven_dynamic_raw_dialogs
+  raven_dynamic_raw_draw
+  raven_dynamic_raw_host
+  raven_dynamic_raw_layout
+  raven_dynamic_raw_locale
+  raven_dynamic_raw_resources
+  raven_dynamic_raw_script
+  raven_dynamic_raw_shader
+  raven_dynamic_raw_shell
+  raven_dynamic_raw_style
+  raven_dynamic_raw_testing
+  raven_dynamic_raw_text_editor
+  raven_dynamic_raw_tools
+  raven_dynamic_raw_touch
+  raven_dynamic_raw_viewport
+  raven_dynamic_raw_widget
+  raven_dynamic_raw_window
+  raven_dynamic_raw_xml)
+ (libraries raven_common ctypes ctypes-foreign))

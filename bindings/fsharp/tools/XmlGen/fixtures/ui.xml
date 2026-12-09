@@ -1,0 +1,8 @@
+<Window Title="Fixture" Width="320" Height="200">
+    <VBox>
+        <Label Name="count" Text="0"/>
+        <Button Name="increment" Text="+1" OnClicked="counter.increment"/>
+        <Button Text="Again" OnClicked="counter.increment"/>
+        <Button Text="Record" OnClicked="page1.record"/>
+    </VBox>
+</Window>
