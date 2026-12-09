@@ -1,7 +1,6 @@
 # Raven widget factory (LuaJIT)
 
-The Nim widget-factory sample ported to LuaJIT. Same `ui.xml`, same layout and
-wiring: pages 1–3 plus the docking page.
+A widget factory using `ui.xml`, with pages 1–3 plus the docking page.
 
 ## Run
 
@@ -24,5 +23,4 @@ the shared library; there is no static mode.
   text styles, avatar and table.
 - Docking: `DockArea` with draggable panels.
 
-All interactions update the status line and raise a toast, as in the Nim
-version.
+All interactions update the status line and raise a toast.

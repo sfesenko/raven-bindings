@@ -9,12 +9,12 @@ independent of the GUI, so `selftest.lua` runs headless.
 
 ```sh
 ./run.sh            # open the Lua version
-./run.sh --fennel   # open the Fennel variant (calc.fnl)
+./run.sh --fennel   # open the Fennel version (calc.fnl)
 ./run.sh --test     # headless arithmetic checks and Fennel compile check
 ```
 
 `run.sh` uses `RAVEN_DIR` (default: the sibling `Raven` submodule) and
 `RAVEN_LIBRARY` (default: `Raven/build-shared/libraven.so`).
 
-`calc.fnl` is the same calculator written in Fennel; it requires the
-`fennel` executable at run time.
+`calc.fnl` is a Fennel version; it requires the `fennel` executable at run
+time.

@@ -1,9 +1,9 @@
 # Raven widget-factory benchmark
 
-Reproducible comparison of the five `widget_factory` implementations, including
-a direct C API baseline (`samples/c/widget_factory`) with no binding
-layer. The C row is the control: extra time in a language row is binding/runtime
-cost plus that sample's own application code.
+Reproducible comparison of the five `widget_factory` implementations and a
+direct C API baseline (`samples/c/widget_factory`). The C row is the control:
+extra time in a language row is binding/runtime cost plus that sample's own
+code.
 
 ## Run
 
@@ -14,10 +14,8 @@ python3 aggregate.py
 ```
 
 `run_all.sh` records `results.csv` and `environment.txt`; `aggregate.py` writes
-`results.md` (medians, grouped by question) and `results_spread.md` (run-to-run
-min/median/P95/max/CV). All runs are recorded; no iteration is discarded.
-
-Outputs: `results.csv`, `results.md`, `results_spread.md`, `environment.txt`.
+`results.md` (medians) and `results_spread.md` (min/median/P95/max/CV). All
+runs are recorded; no iteration is discarded.
 
 Each implementation has a `--bench` mode that runs the same fixed sequence and
 prints one JSON line (`bench: {...}`). `run_all.sh` invokes it under
@@ -87,39 +85,20 @@ Tables, widgets, callbacks and memory:
   heap usage, and OCaml reports allocated bytes. It is diagnostic (Ctypes, .NET
   and Lua allocate very differently), not a ranking metric.
 
-## API quality
-
-The numbers here measure runtime and binding overhead, not API quality. For a
-qualitative comparison of the Nim, LuaJIT, OCaml and F# surfaces, see
-[`../BINDING_API_QUALITY.md`](../BINDING_API_QUALITY.md).
-
 ## Notes
 
-- Memory is reported in MB. “Peak RSS” is the process resident set from
-  `/usr/bin/time`; “native used/peak” is Raven’s own allocator counter; and
-  “runtime alloc/owned delta” is a runtime-specific diagnostic (cumulative
-  allocation in .NET/OCaml, or occupied/heap growth in Nim/Lua). They are
-  different measurements and are not directly comparable.
-- Shared variants also need `libraven.so` plus system libs.
-- The `c-direct` row is the direct C API baseline; it has no managed-runtime
-  memory and reports `gc_alloc_bytes=0`. See
-  [`../c/widget_factory/README.md`](../c/widget_factory/README.md).
-- F# JIT uses the .NET runtime; F# AOT has separate shared and static rows.
-- JIT implementations (LuaJIT, .NET JIT) run an unmeasured warmup before the
-  scenarios. Native and AOT rows do not. The F# sample runs its warmup only when
-  `BENCH_VARIANT=jit`.
-- Each implementation runs from its sample folder so relative assets resolve.
-- Peak RSS and times are medians over N iterations; `results_spread.md` reports
-  the run-to-run spread.
-- The OCaml binding keeps Ctypes callback closures alive until unbind; without
-  that, long callback storms hit `CallToExpiredClosure`.
-- `environment.txt` records the date, kernel, CPU, governor/turbo state,
-  compiler/runtime versions and the `libraven.so` hash. Cross-machine numbers
-  are not comparable without it.
+- Memory is reported in MB. Peak RSS, Raven’s native allocator counters and
+  runtime allocation deltas measure different things and are not directly
+  comparable.
+- JIT rows run an unmeasured warmup before the scenarios; native and AOT rows
+  do not.
+- Shared variants need `libraven.so` plus system libraries.
+- `environment.txt` records the machine and `libraven.so` hash; cross-machine
+  numbers are not comparable without it.
 
-## Raw versus idiomatic
+## Raw versus typed
 
-The language rows use the idiomatic API. To see what that layer costs, the
+The language rows use the typed API. To see what that layer costs, the
 OCaml sample has a micro-benchmark that runs the same `label set + get` loop
 through `Raven.Controls` and through `Raven.Raw.Controls`:
 
@@ -134,24 +113,3 @@ RAVEN_LIBRARY=/path/to/libraven.so \
 On the benchmark machine the ratio is about 1.0: a handle is the same word as
 the raw `rid`, the enum conversions are integer conversions, and the wrappers
 are tail calls. The remaining difference is noise.
-
-## F# notes
-
-- The sample references the F# binding project directly; there is no C# project
-  reference and no vendored `Raven.cs`.
-- The raw layer is generated P/Invoke over the same C headers as the other
-  bindings. Input texts use `[<MarshalAs(UnmanagedType.LPUTF8Str)>]`; returned
-  texts stay `nativeint` and are read with `Marshal.PtrToStringUTF8`, because
-  Raven owns the pointer.
-- The idiomatic layer wraps handles in `[<Struct>]` types, uses typed enums and
-  returns `Result<'T, RavenError>` for environment failures. Callback delegates
-  are kept alive by the binding until the subscription is disposed.
-- The F# rows are `fsharp-jit` (JIT + shared Raven), `fsharp-aot-shared`
-  (Native AOT + shared Raven) and `fsharp-aot-static` (Native AOT + static
-  Raven). JIT cannot use the static archive.
-- F# AOT can use either the shared library or a static archive. `Raven.FSharp.Static.targets`
-  links `libraven.a` for Native AOT; the sample's `./run.sh --static --bench`
-  publishes and runs that variant. JIT still uses the shared library.
-- Widget handles are looked up once outside the tight benchmark loops, and
-  hot-loop strings use concatenation rather than F# interpolation (`$"..."` goes
-  through FSharp.Core's printf machinery and is much slower in AOT).
