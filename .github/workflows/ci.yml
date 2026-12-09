@@ -11,14 +11,19 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  RAVEN_SHARED_PREFIX: ${{ github.workspace }}/.ci/raven-shared
+  RAVEN_STATIC_PREFIX: ${{ github.workspace }}/.ci/raven-static
+
 jobs:
   bindgen:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Check generated bindings
@@ -26,14 +31,14 @@ jobs:
       - name: Run generator tests
         run: python3 -m unittest discover -s tools/bindgen -p 'test_*.py'
 
-  test:
+  raven:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Install system dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -41,27 +46,135 @@ jobs:
             cmake \
             ninja-build \
             libx11-dev \
-            pkg-config \
+            pkg-config
+      - name: Get Raven revision
+        id: revision
+        run: echo "sha=$(git -C Raven rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Restore Raven prefixes
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: .ci/raven-prefixes.tar.gz
+          key: raven-ubuntu-24.04-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-${{ hashFiles('scripts/build-raven.sh') }}
+      # The pinned commit has no matching release archive; build it once and
+      # share the installed prefixes with every test job.
+      - name: Build Raven
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build-raven.sh both "$GITHUB_WORKSPACE/.ci"
+      - name: Package Raven prefixes
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tar -C .ci -czf .ci/raven-prefixes.tar.gz raven-shared raven-static
+      - name: Verify Raven prefixes
+        run: test -f .ci/raven-prefixes.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: raven-prefixes
+          path: .ci/raven-prefixes.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  fsharp:
+    needs: raven
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: raven-prefixes
+          path: .ci
+      - name: Extract Raven prefixes
+        run: tar -C .ci -xzf .ci/raven-prefixes.tar.gz
+      - name: Install F# dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
             clang \
             zlib1g-dev \
-            libffi-dev \
-            luajit
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-      - uses: actions/setup-dotnet@v4
+            libx11-dev
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+      - name: Run F# suite
+        run: scripts/test-all.sh --full --suite fsharp
+
+  ocaml:
+    needs: raven
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: raven-prefixes
+          path: .ci
+      - name: Extract Raven prefixes
+        run: tar -C .ci -xzf .ci/raven-prefixes.tar.gz
+      - name: Install OCaml dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libffi-dev \
+            libx11-dev \
+            pkg-config
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: '5.2.x'
-      - name: Install OCaml dependencies
+      - name: Install opam dependencies
         working-directory: bindings/ocaml
         run: opam install . --deps-only --with-test -y
+      - name: Run OCaml suite
+        run: scripts/test-all.sh --full --suite ocaml
+
+  luajit:
+    needs: raven
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: raven-prefixes
+          path: .ci
+      - name: Extract Raven prefixes
+        run: tar -C .ci -xzf .ci/raven-prefixes.tar.gz
+      - name: Install LuaJIT and Fennel
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            luajit \
+            libx11-dev
+          sudo curl -fsSL https://fennel-lang.org/downloads/fennel-1.6.1 -o /usr/local/bin/fennel
+          sudo sed -i '1s|^#!.*|#!/usr/bin/env luajit|' /usr/local/bin/fennel
+          sudo chmod +x /usr/local/bin/fennel
+          fennel --version
+      - name: Run LuaJIT suite
+        run: scripts/test-all.sh --suite luajit
+
+  c-nim:
+    needs: raven
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v8
+        with:
+          name: raven-prefixes
+          path: .ci
+      - name: Extract Raven prefixes
+        run: tar -C .ci -xzf .ci/raven-prefixes.tar.gz
+      - name: Install C dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libx11-dev
       - uses: jiro4989/setup-nim-action@v2
         with:
           nim-version: stable
-      # Raven is pinned to a commit newer than the latest release, so build it
-      # from source instead of downloading a mismatched release archive.
-      - name: Run full test suite
-        run: scripts/test-all.sh --full
+      - name: Run C and Nim suite
+        run: scripts/test-all.sh --full --suite c-nim

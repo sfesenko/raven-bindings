@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Build Raven and install the shared and/or static library into a prefix.
+#
+#   ./build-raven.sh [shared|static|both] [prefix]
+#
+# Defaults: both, <repo>/.ci
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+RAVEN="$ROOT/Raven"
+TARGET=${1:-both}
+PREFIX=${2:-"$ROOT/.ci"}
+
+case "$TARGET" in
+  shared|static|both) ;;
+  *) echo "build-raven.sh: expected shared, static or both" >&2; exit 2 ;;
+esac
+
+cmake_base=(
+  -DCMAKE_BUILD_TYPE=Release
+  -DRAVEN_BUILD_EXAMPLES=OFF
+  -DRAVEN_BUILD_TESTS=OFF
+  -DRAVEN_BUILD_TOOLS=OFF
+)
+
+build_shared() {
+  cmake -S "$RAVEN" -B "$RAVEN/build-shared" \
+    "${cmake_base[@]}" \
+    -DRAVEN_BUILD_SHARED=ON
+  cmake --build "$RAVEN/build-shared" --config Release --parallel
+  rm -rf "$PREFIX/raven-shared"
+  cmake --install "$RAVEN/build-shared" --prefix "$PREFIX/raven-shared" >/dev/null
+  rm -rf "$PREFIX/raven-shared/share"
+  echo "build-raven: shared -> $PREFIX/raven-shared"
+}
+
+build_static() {
+  cmake -S "$RAVEN" -B "$RAVEN/build" \
+    "${cmake_base[@]}" \
+    -DRAVEN_BUILD_SHARED=OFF
+  cmake --build "$RAVEN/build" --config Release --parallel
+  rm -rf "$PREFIX/raven-static"
+  cmake --install "$RAVEN/build" --prefix "$PREFIX/raven-static" >/dev/null
+  rm -rf "$PREFIX/raven-static/share"
+  echo "build-raven: static -> $PREFIX/raven-static"
+}
+
+[[ "$TARGET" == shared || "$TARGET" == both ]] && build_shared
+[[ "$TARGET" == static || "$TARGET" == both ]] && build_static

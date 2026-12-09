@@ -15,6 +15,9 @@ Raven/build/
 Raven/build-shared/
 Raven/build-static/
 
+# CI install prefixes
+.ci/
+
 # Sample build outputs
 samples/c/widget_factory/widget_factory
 samples/nim/widget_factory/widget_factory

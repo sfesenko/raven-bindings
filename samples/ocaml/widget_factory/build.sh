@@ -36,15 +36,22 @@ eval "$(opam env 2>/dev/null || true)"
 
 if [[ "$STATIC" == 1 ]]; then
   PREFIX="$HERE/_build/ocaml-prefix-static"
-  RAVEN_STATIC_PREFIX=${RAVEN_STATIC_PREFIX:-"$HERE/_build/raven-static-prefix"}
-  if [[ ! -f "$RAVEN_DIR/build/libraven.a" ]]; then
-    echo "build.sh: build Raven first: cmake -S \"$RAVEN_DIR\" -B \"$RAVEN_DIR/build\"" >&2
-    exit 1
+  if [[ -n "${RAVEN_STATIC_PREFIX:-}" \
+        && -f "$RAVEN_STATIC_PREFIX/lib/pkgconfig/raven.pc" \
+        && -f "$RAVEN_STATIC_PREFIX/lib/libraven.a" ]]; then
+    # Reuse an already installed static prefix (CI artifact).
+    :
+  else
+    RAVEN_STATIC_PREFIX=${RAVEN_STATIC_PREFIX:-"$HERE/_build/raven-static-prefix"}
+    if [[ ! -f "$RAVEN_DIR/build/libraven.a" ]]; then
+      echo "build.sh: build Raven first: cmake -S \"$RAVEN_DIR\" -B \"$RAVEN_DIR/build\"" >&2
+      exit 1
+    fi
+    # Always install the current Raven build: a raven.pc of a previous build
+    # would link the static library of that build instead.
+    rm -rf "$RAVEN_STATIC_PREFIX"
+    cmake --install "$RAVEN_DIR/build" --prefix "$RAVEN_STATIC_PREFIX" >/dev/null
   fi
-  # Always install the current Raven build: a raven.pc of a previous build
-  # would link the static library of that build instead.
-  rm -rf "$RAVEN_STATIC_PREFIX"
-  cmake --install "$RAVEN_DIR/build" --prefix "$RAVEN_STATIC_PREFIX" >/dev/null
   export PKG_CONFIG_PATH="$RAVEN_STATIC_PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
   # Dune caches the flags that the configure rule wrote and does not track
   # PKG_CONFIG_PATH: only a clean build picks up a new static prefix.
@@ -82,6 +89,8 @@ if [[ "$STATIC" == 1 && ${#TEST[@]} -gt 0 ]]; then
 fi
 dune build --root "$HERE" --build-dir "$HERE/_build/dune-$EXE" "${BUILD_TARGETS[@]}"
 if [[ "$STATIC" == 1 && ${#TEST[@]} -gt 0 ]]; then
-  "$HERE/_build/dune-$EXE/default/direct_pilot_test.exe"
+  # The pilot tests the direct stubs, not the window system: run it without a
+  # display so that CI runners work.
+  RAVEN_HEADLESS=1 "$HERE/_build/dune-$EXE/default/direct_pilot_test.exe"
 fi
 exec "$HERE/_build/dune-$EXE/default/$EXE.exe" "${TEST[@]}"
