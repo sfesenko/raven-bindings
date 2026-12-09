@@ -43,6 +43,7 @@ build = {
       ["raven.values"] = "bindings/luajit/raven/values.lua",
       ["raven.runtime"] = "bindings/luajit/raven/runtime.lua",
       ["raven.classes"] = "bindings/luajit/raven/classes.lua",
+      ["raven.generated_classes"] = "bindings/luajit/raven/generated_classes.lua",
       ["raven.app"] = "bindings/luajit/raven/app.lua",
    },
 }
