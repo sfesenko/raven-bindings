@@ -1,4 +1,8 @@
-(** Named actions, and the handlers bound to them. *)
+(** Named actions, and the handlers bound to them.
+
+    Raven's action registry belongs to the UI thread: [bind],
+    [set_default_handler] and disposing their subscriptions must run there.
+    A call from another thread reports Raven's wrong-thread error. *)
 
 (** [bind name handler] binds [name] to [handler], which receives the widget
     that fired the action and the action name. The sender is an invalid

@@ -24,6 +24,8 @@ let default_init_desc = {
   ui_scale = 1.0;
 }
 
+let frames = ref 0
+
 let init ?(desc = default_init_desc) () =
   let settings = Raven_common.Helpers.make_zeroed Raven_common.Types.r_init_desc in
   let open Raven_common.Types in
@@ -39,15 +41,17 @@ let init ?(desc = default_init_desc) () =
       setf settings r_init_desc_app_name app_name;
       Raw_core.rinit_ex (addr settings))
   in
-  if started then Ok () else Error (Error.last_or "Core.init")
+  if started then begin
+    frames := 0;
+    Ok ()
+  end else Error (Error.last_or "Core.init")
 
 let shutdown () =
   Raw_core.rshutdown ();
   Event_registry.clear ();
   Raw_core.clear_callbacks ();
-  Action.clear ()
-
-let frames = ref 0
+  Action.clear ();
+  frames := 0
 
 let prune_callbacks () =
   incr frames;

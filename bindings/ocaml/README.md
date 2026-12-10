@@ -80,7 +80,9 @@ Semantics:
   `Subscription.t`; `Subscription.dispose` releases it. `Core.timer_start`
   returns a `timer` and `Core.timer_stop` removes it. `Error.set_callback`
   replaces or clears the handler. The binding keeps every closure alive until
-  the subscription is disposed or Raven shuts down.
+  the subscription is disposed or Raven shuts down. `Action` bindings belong
+  to the UI thread; events and custom callbacks may be disposed from any
+  thread.
 - **Programmer errors are not hidden.** Passing an invalid handle is a bug;
   the binding does not validate every handle at the boundary. Constructors and
   loaders return `result`, and `Window.is_valid`, `Widget.is_valid`,
@@ -128,6 +130,13 @@ The handlers run on the UI thread for these events. A callback may still be in
 flight when its subscription is disposed; it is safe, but it can run once
 after `Subscription.dispose` returns. Touch, pen, gesture, drop, input and
 viewport-draw callbacks remain raw.
+
+The binding prunes the entries of destroyed widgets and windows every 60
+frames, while `Core.draw_frame` or `Core.wait_frame` runs. A loop that drives
+frames through the raw API (`Raw.Core.draw_frame`, `Testing.test_pump`,
+`Testing.test_frames`) skips that pruning; the entries then stay until
+`Core.shutdown`. They are inert: a Rid carries a generation, so a reused slot
+never matches the old key.
 
 ## Custom widgets
 

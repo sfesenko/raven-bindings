@@ -495,6 +495,26 @@ let () =
             Action.fire "test.rebind" ();
             check "an old Action subscription keeps the new binding" (!rebound = 10);
             Subscription.dispose second));
+  let reentrant_calls = ref 0 in
+  let inner = ref None in
+  (match Action.bind "test.reentrant" (fun _ _ ->
+       let subscription =
+         match Action.bind "test.reentrant.inner" (fun _ _ -> incr reentrant_calls) with
+         | Ok subscription -> subscription
+         | Error _ -> failwith "Action.bind failed in a handler"
+       in
+       inner := Some subscription;
+       Action.fire "test.reentrant.inner" ())
+   with
+   | Error _ -> check "an Action handler can bind another action" false
+   | Ok subscription ->
+       Action.fire "test.reentrant" ();
+       let fired = !reentrant_calls = 1 in
+       (match !inner with Some inner -> Subscription.dispose inner | None -> ());
+       Subscription.dispose subscription;
+       Action.fire "test.reentrant.inner" ();
+       check "an Action handler can bind another action"
+         (fired && !reentrant_calls = 1));
   let default_calls = ref 0 in
   let default = Action.set_default_handler (fun _sender _action -> incr default_calls) in
   Action.fire "test.default" ();
@@ -503,6 +523,19 @@ let () =
   Action.fire "test.default" ();
   check "default action handler is replaceable and disposable"
     (default_fired && !default_calls = 1);
+  (* A default subscription from a previous session must not match the first
+     handler of the next one: [Action.clear] bumps the identity. *)
+  Action.clear ();
+  let stale_calls = ref 0 in
+  let stale = Action.set_default_handler (fun _ _ -> incr stale_calls) in
+  Action.clear ();
+  let fresh_calls = ref 0 in
+  let fresh = Action.set_default_handler (fun _ _ -> incr fresh_calls) in
+  Subscription.dispose stale;
+  Action.fire "test.default.after-clear" ();
+  let stale_ok = !stale_calls = 0 && !fresh_calls = 1 in
+  Subscription.dispose fresh;
+  check "a stale default subscription stays stale after Action.clear" stale_ok;
   let disposed = ref 0 in
   let once = Subscription.create (fun () -> incr disposed) in
   Subscription.dispose once;
