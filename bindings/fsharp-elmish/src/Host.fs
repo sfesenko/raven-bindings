@@ -14,7 +14,8 @@ type Program<'Model, 'Msg> =
       Subscribe : Dispatch<'Msg> -> IDisposable list }
 
 /// Opaque to applications: start it with [Host.start] or [Host.run], drive it
-/// with [Host.step], and release its subscriptions with [Host.stop].
+/// with [Host.step], read its model with [Host.model], and release its
+/// subscriptions with [Host.stop].
 [<Sealed>]
 type HostState<'Model, 'Msg> internal
         (program: Program<'Model, 'Msg>,
@@ -58,6 +59,10 @@ module Host =
         Cmd.run dispatch initialCommands
         host.Subscriptions <- program.Subscribe dispatch
         host
+
+    /// Returns the model the host currently holds. The host owns the value:
+    /// read it on the UI thread after [start] or [step], and do not mutate it.
+    let model (host: HostState<'Model, 'Msg>) : 'Model = host.Model
 
     let private release (host: HostState<'Model, 'Msg>) =
         if not host.Stopped then

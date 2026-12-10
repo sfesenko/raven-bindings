@@ -109,6 +109,7 @@ let main _ =
                         Testing.testClick button |> ignore
                         Host.step host |> ignore
                         check "button click updates model" (lastModel = 1)
+                        check "host.model exposes the current model" (Host.model host = 1)
                         check "button click updates label" (Controls.labelGetText label = "1")
                         Host.stop host |> ignore)))
 

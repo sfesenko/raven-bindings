@@ -219,16 +219,20 @@ open Raven.Elmish
 type Model = { Count : int }
 type Msg = Increment | SliderChanged of float32
 
-let program =
+let makeProgram (mounted: Ui) =
     { Init = fun () -> { Count = 0 }, []
       Update = fun msg model -> (* ... *) model, []
       View = fun model _dispatch ->
-          Bindings.apply [ Binding.Text (ui.Count, fun m -> string m.Count) ] model
+          Bindings.apply
+              [ Binding.Text (mounted.Count, fun m -> string m.Count) ]
+              model
       Subscribe = fun dispatch ->
-          [ Sub.buttonClicked dispatch ui.Increment Increment
-            Sub.sliderChanged dispatch ui.Volume SliderChanged ] }
+          [ Sub.buttonClicked dispatch mounted.Increment Increment
+            Sub.sliderChanged dispatch mounted.Volume SliderChanged ] }
 
-App.run initDesc (fun () -> Host.run program) |> exit
+App.run initDesc (fun () ->
+    // create the window and Ui.mount it, then run the program
+    Host.run (makeProgram mounted)) |> exit
 ```
 
 - `Host.start` applies the initial view and subscriptions and starts the
@@ -237,6 +241,9 @@ App.run initDesc (fun () -> Host.run program) |> exit
   returns the exit code; `Host.run` is the blocking loop over them.
 - `Dispatch` is safe from any thread: it enqueues the message and wakes the
   frame loop (`Core.wakeUp`), and the next `step` applies it on the UI thread.
+- `Host.model host` returns the model the host currently holds. Read it after
+  `start` or `step`; the host owns the value, so applications do not mirror it
+  in a mutable global.
 - `Bindings.apply` writes only changed values. Its per-`WidgetRef` cache
   re-applies values after a live reload without echoing into `Update`.
 - `Sub.action`, `Sub.buttonClicked`, `Sub.sliderChanged` and `Sub.timer` take
@@ -246,6 +253,23 @@ App.run initDesc (fun () -> Host.run program) |> exit
 `samples/fsharp/counter_elmish` is the complete sample. Elmish is a pinned
 dependency, and the Elmish package and sample also publish with Native AOT
 (validated on linux-x64).
+
+### Known limitations
+
+- `Subscribe` runs once in `Host.start` and receives only the dispatch. It
+  cannot depend on the model, and there is no keyed subscription diffing,
+  `Sub.map` or `Program.map`. Bind the static widgets up front and decide
+  conditional behavior in `Update`; subscriptions for dynamically created
+  widgets have to be managed by the application.
+- Timers are created with the host subscriptions, so they are fixed at start
+  too.
+- `Host.stop` disposes subscriptions but does not cancel commands that are
+  already running. A late dispatch is enqueued; it is only applied if the host
+  is stepped again.
+- `Bindings.apply` keeps its cache in one process-wide table. Concurrent
+  hosts/windows share it, and `Host.stop` clears it for all of them. A stopped
+  host can therefore make another host re-apply an unchanged value: correct,
+  but extra work. Multiple hosts are not isolated.
 
 ## Errors and ownership
 
