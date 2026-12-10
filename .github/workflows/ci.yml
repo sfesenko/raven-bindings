@@ -164,6 +164,8 @@ jobs:
     if: needs.changes.outputs.ocaml == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      OCAML_VERSION: '5.2.1'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -193,12 +195,48 @@ jobs:
             libffi-dev \
             libx11-dev \
             pkg-config
+      - name: Restore opam switch
+        id: opam-cache
+        uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: |
+            ~/.opam
+            _opam
+          key: opam-v1-ubuntu-24.04-${{ runner.arch }}-ocaml-${{ env.OCAML_VERSION }}-${{ hashFiles('bindings/ocaml/*.opam.locked') }}
       - uses: ocaml/setup-ocaml@v3
         with:
-          ocaml-compiler: '5.2.x'
+          ocaml-compiler: ${{ env.OCAML_VERSION }}
+          cache: false
+          opam-local-packages: bindings/ocaml/*.opam
+        env:
+          OPAMLOCKED: locked
       - name: Install opam dependencies
         working-directory: bindings/ocaml
-        run: opam install . --deps-only --with-test -y
+        run: opam install . --deps-only --with-test --locked -y
+      - name: Check opam lock files
+        working-directory: bindings/ocaml
+        run: |
+          opam install raven-gui -y
+          opam lock ./raven-gui.opam ./raven-gui-static.opam
+          # git diff alone misses deleted or newly created lock files.
+          if [[ -n "$(git status --porcelain --untracked-files=all -- '*.opam.locked')" ]]; then
+            git status --short --untracked-files=all -- '*.opam.locked' >&2
+            echo "ci: checked-in opam lock files are stale" >&2
+            exit 1
+          fi
+      - name: Clean opam caches
+        if: steps.opam-cache.outputs.cache-hit != 'true'
+        run: opam clean --all-switches --download-cache --logs --repo-cache --untracked --unused-repositories
+      - name: Save opam switch
+        if: steps.opam-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: |
+            ~/.opam
+            _opam
+          key: opam-v1-ubuntu-24.04-${{ runner.arch }}-ocaml-${{ env.OCAML_VERSION }}-${{ hashFiles('bindings/ocaml/*.opam.locked') }}
       - name: Run OCaml suite
         run: scripts/test-all.sh --full --suite ocaml
 
