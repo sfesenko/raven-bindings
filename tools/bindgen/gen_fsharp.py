@@ -5,6 +5,7 @@ import re
 
 from cparse import classify, doc_lines
 import gen_ocaml as ocaml
+import bindgen_core as core
 
 SCALAR = {
     "int": "int",
@@ -2107,79 +2108,8 @@ def handle_type(handle):
         handle, handle[:1].upper() + handle[1:])
 
 
-# The parameters whose handle kind cannot be read from the function prefix and
-# the parameter name. Everything else in Rfont_*, Rtexture_*, Ricon_*,
-# Rxml_document_*, Rxml_node_* and Rshader_* is mapped by the function prefix.
-FS_HANDLE_PARAM_OVERRIDES = {
-    ("Rfont_set_fallback", "fallback"): "font",
-    ("Rfont_set_variant", "variant"): "font",
-    ("Rtheme_set_font", "font"): "font",
-    ("Rwidget_set_font", "font"): "font",
-    ("Rlabel_set_font", "font"): "font",
-    ("Rtext_editor_set_font", "font"): "font",
-    ("Rwindow_set_background", "texture"): "texture",
-    ("Rtheme_set_wallpaper", "texture"): "texture",
-    ("Rtab_view_set_tab_icon", "texture"): "texture",
-    ("Rimage_set_texture", "texture"): "texture",
-    ("Rtree_item_set_icon", "texture"): "texture",
-    ("Rmenu_item_set_icon", "texture"): "texture",
-    ("Rdock_area_set_panel_icon", "texture"): "texture",
-    ("Rnode_graph_set_node_icon", "texture"): "texture",
-    ("Rviewport_set_texture", "texture"): "texture",
-    ("Rdraw_image", "texture"): "texture",
-    ("Rdraw_text", "font"): "font",
-    ("Rdraw_shader", "shader"): "shader",
-    ("Rborder_set_effect", "shader"): "shader",
-}
-
-# The returns whose handle kind cannot be read from the function prefix.
-FS_HANDLE_RETURN_OVERRIDES = {
-    "Rxml_document_get_root": "xml_node",
-    "Rxml_document_create_widget": "widget",
-    "Rxml_document_create_window": "window",
-    "Rxml_node_get_document": "document",
-    "Rwidget_get_font": "font",
-    "Rwidget_get_xml_node": "xml_node",
-    "Rtheme_get_font": "font",
-    "Rtheme_get_wallpaper": "texture",
-}
-
-
-def fs_param_handle(f, p):
-    override = FS_HANDLE_PARAM_OVERRIDES.get((f.name, p.name))
-    if override is not None:
-        return override
-    if f.name.startswith("Rfont_") and (
-            p.name == "font" or p.name.endswith("_font")):
-        return "font"
-    if f.name.startswith(("Rtexture_", "Ricon_")) and (
-            p.name in ("texture", "icon")
-            or p.name.endswith("_texture") or p.name.endswith("_icon")):
-        return "texture"
-    if f.name.startswith("Rxml_document_"):
-        return "document"
-    if f.name.startswith("Rxml_node_"):
-        return "xml_node"
-    if f.name.startswith("Rshader_") and p.name == "shader":
-        return "shader"
-    return ocaml.param_handle(f, p)
-
-
-def fs_return_handle(f):
-    override = FS_HANDLE_RETURN_OVERRIDES.get(f.name)
-    if override is not None:
-        return override
-    if f.name.startswith("Rfont_"):
-        return "font"
-    if f.name.startswith(("Rtexture_", "Ricon_")):
-        return "texture"
-    if f.name.startswith("Rshader_"):
-        return "shader"
-    if f.name.startswith("Rxml_document_"):
-        return "document"
-    if f.name.startswith("Rxml_node_"):
-        return "xml_node"
-    return ocaml.return_handle(f)
+fs_param_handle = core.param_handle
+fs_return_handle = core.return_handle
 
 
 def fs_enum(detail):
@@ -2201,8 +2131,7 @@ def float_type(ctype):
 def result_is_creator(f, handle):
     return (f.name in RESULT_RETURNS
             or (ocaml.is_creator(f)
-                and handle in ("window", "widget", "font", "texture",
-                               "document", "xml_node", "shader")))
+                and handle in core.CREATABLE_HANDLES))
 
 
 def find_param(f, name):

@@ -3,6 +3,11 @@
 
 type window
 type widget
+type font
+type texture
+type document
+type xml_node
+type shader
 type resource
 type timer
 type target =

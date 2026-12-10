@@ -4,23 +4,23 @@
 let create spirv flags =
   let rid = Raw_shader.rshader_create (spirv) (Types.Shader_flags.to_int flags) in
   if Internal.is_valid_rid rid then
-    Ok (Internal.resource_of_rid rid)
+    Ok (Internal.shader_of_rid rid)
   else Error (Error.last_or "Rshader_create")
 
 let create_from_file path flags =
   let rid = Raw_shader.rshader_create_from_file (path) (Types.Shader_flags.to_int flags) in
   if Internal.is_valid_rid rid then
-    Ok (Internal.resource_of_rid rid)
+    Ok (Internal.shader_of_rid rid)
   else Error (Error.last_or "Rshader_create_from_file")
 
 let destroy shader =
-  Raw_shader.rshader_destroy (Internal.resource_to_rid shader)
+  Raw_shader.rshader_destroy (Internal.shader_to_rid shader)
 
 let is_valid shader =
-  Raw_shader.rshader_is_valid (Internal.resource_to_rid shader)
+  Raw_shader.rshader_is_valid (Internal.shader_to_rid shader)
 
 let get_flags shader =
-  let raw_value = Raw_shader.rshader_get_flags (Internal.resource_to_rid shader) in
+  let raw_value = Raw_shader.rshader_get_flags (Internal.shader_to_rid shader) in
   Types.Shader_flags.of_int raw_value
 
 let effect_get effect_ =

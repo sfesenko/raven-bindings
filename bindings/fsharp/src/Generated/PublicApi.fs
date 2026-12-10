@@ -3840,11 +3840,11 @@ module Controls =
         let raw_value = R.Rsystem_web_view_get_error(view.Value)
         Runtime.text raw_value
 
-    let pdfDocumentCreate () : Result<Raven.Types.Widget, RavenError> =
+    let pdfDocumentCreate () : Result<Raven.Types.Resource, RavenError> =
         let raw_value = R.Rpdf_document_create()
         if raw_value = R.R_INVALID_ID then
             Error (Raven.Error.lastOr "Rpdf_document_create")
-        else Ok (Raven.Types.Widget raw_value)
+        else Ok (Raven.Types.Resource raw_value)
 
     let pdfDocumentDelete (document: Raven.Types.Resource) : unit =
         R.Rpdf_document_delete(document.Value)

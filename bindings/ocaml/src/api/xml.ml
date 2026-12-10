@@ -16,7 +16,7 @@ let widget_from_xml xml =
   else Error (Error.last_or "Xml.widget_from_xml")
 
 let node_get_widget node =
-  let rid = Raw_xml.rxml_node_get_widget (Internal.resource_to_rid node) in
+  let rid = Raw_xml.rxml_node_get_widget (Internal.xml_node_to_rid node) in
   if not (Internal.is_valid_rid rid) then None
   else if Raw_window.rwindow_is_valid rid then
     Some (Types.Window_target (Internal.window_of_rid rid))

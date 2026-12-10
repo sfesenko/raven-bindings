@@ -6,16 +6,16 @@
     when the code is not SPIR-V; a backend that refuses it reports an error
     and the effect is drawn as a rectangle.
 *)
-val create : string -> Types.Shader_flags.t -> (Types.resource, Error.t) result
+val create : string -> Types.Shader_flags.t -> (Types.shader, Error.t) result
 
 (** The same, from a .spv file (UTF-8 path, relative to the current folder). *)
-val create_from_file : string -> Types.Shader_flags.t -> (Types.resource, Error.t) result
+val create_from_file : string -> Types.Shader_flags.t -> (Types.shader, Error.t) result
 
-val destroy : Types.resource -> unit
+val destroy : Types.shader -> unit
 
-val is_valid : Types.resource -> bool
+val is_valid : Types.shader -> bool
 
-val get_flags : Types.resource -> Types.Shader_flags.t
+val get_flags : Types.shader -> Types.Shader_flags.t
 
 (** A built-in effect, created the first time it is asked for. *)
 val effect_get : Types.Effect.t -> Types.resource option

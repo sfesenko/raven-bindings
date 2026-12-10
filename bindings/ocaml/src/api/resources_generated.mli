@@ -6,26 +6,26 @@
     pixel size needed by each window scale, into a shared atlas.
     Returns: R_INVALID_ID on failure.
 *)
-val font_create : string -> (Types.resource, Error.t) result
+val font_create : string -> (Types.font, Error.t) result
 
-val font_create_from_file : string -> (Types.resource, Error.t) result
+val font_create_from_file : string -> (Types.font, Error.t) result
 
-val font_destroy : Types.resource -> unit
+val font_destroy : Types.font -> unit
 
-val font_is_valid : Types.resource -> bool
+val font_is_valid : Types.font -> bool
 
 (** Returns: The font embedded in the library (Roboto, Latin and Latin Extended-A). *)
-val font_get_default : unit -> Types.resource
+val font_get_default : unit -> Types.font
 
 (** Returns: The fixed-width font embedded in the library (Roboto Mono, same
     characters), used by default by the text editors. In XML: Font="monospace".
 *)
-val font_get_monospace : unit -> Types.resource
+val font_get_monospace : unit -> Types.font
 
 (** Font used for the characters missing from `font` (symbols, icons,
     other scripts). Fallbacks can be chained.
 *)
-val font_set_fallback : font:Types.resource -> fallback:Types.resource -> unit
+val font_set_fallback : font:Types.font -> fallback:Types.font -> unit
 
 (** Gives a font the font to use for one of its styles: the bold
     file of the same family, its italic file. Formatted text (Markdown
@@ -36,33 +36,33 @@ val font_set_fallback : font:Types.resource -> fallback:Types.resource -> unit
     advances, so that text does not move when its style changes.
     variant R_INVALID_ID goes back to the style Raven derives.
 *)
-val font_set_variant : Types.resource -> Types.Font_style.t -> Types.resource option -> unit
+val font_set_variant : Types.font -> Types.Font_style.t -> Types.font option -> unit
 
 (** Returns: The font drawn for a style of `font`: the one given with
     Rfont_set_variant, else the one Raven derives from it (made on first
     use; it lives as long as `font` and cannot be deleted by itself).
     Usable wherever a font is: Rlabel_set_font, Rdraw_text...
 *)
-val font_get_variant : Types.resource -> Types.Font_style.t -> Types.resource option
+val font_get_variant : Types.font -> Types.Font_style.t -> Types.font option
 
 (** Measures a UTF-8 string, in logical units, at scale 1.
     font R_INVALID_ID uses the theme font.
     size Font size; 0 uses R_METRIC_FONT_SIZE.
 *)
-val font_measure_text : Types.resource option -> float -> string -> float * float
+val font_measure_text : Types.font option -> float -> string -> float * float
 
 (** Creates a texture from the content of an image file (PNG, JPEG,
     BMP, TGA, GIF, PSD, SVG). Decoding happens on the calling thread. An
     animated GIF or APNG keeps its frames: an Image showing it plays them.
     Returns: R_INVALID_ID on failure.
 *)
-val texture_create : string -> (Types.resource, Error.t) result
+val texture_create : string -> (Types.texture, Error.t) result
 
 (** Same as Rtexture_create, decoded on a worker thread. The handle
     is usable at once; widgets showing it draw nothing until it is ready.
     The buffer is copied.
 *)
-val texture_create_async : string -> (Types.resource, Error.t) result
+val texture_create_async : string -> (Types.texture, Error.t) result
 
 (** Draws an SVG image (an icon) into a texture, at `scale` pixels per
     unit of the SVG. The widgets show it at the size the SVG gives, whatever
@@ -88,21 +88,21 @@ val texture_create_async : string -> (Types.resource, Error.t) result
     color. In an SVG that also uses other colors, currentColor is black.
     See Rtexture_uses_current_color.
 *)
-val texture_create_from_svg : string -> float -> (Types.resource, Error.t) result
+val texture_create_from_svg : string -> float -> (Types.texture, Error.t) result
 
 (** R_TRUE when the texture is an SVG painted only in currentColor:
     white where it is painted, tinted with the color of the text by the
     widgets that show it (see Rtexture_create_from_svg).
 *)
-val texture_uses_current_color : Types.resource -> bool
+val texture_uses_current_color : Types.texture -> bool
 
 (** Pixels of the texture per logical unit: the scale of an SVG, 1 otherwise. *)
-val texture_get_density : Types.resource -> float
+val texture_get_density : Types.texture -> float
 
-val texture_create_from_file : string -> (Types.resource, Error.t) result
+val texture_create_from_file : string -> (Types.texture, Error.t) result
 
 (** Reads and decodes the file on a worker thread. *)
-val texture_create_from_file_async : string -> (Types.resource, Error.t) result
+val texture_create_from_file_async : string -> (Types.texture, Error.t) result
 
 (** Downloads an http:// or https:// image and decodes it on a worker
     thread, as an Image whose Source is a URL does. The handle is usable at
@@ -113,7 +113,7 @@ val texture_create_from_file_async : string -> (Types.resource, Error.t) result
     permission in the manifest; iOS refuses http:// unless Info.plist allows
     it (App Transport Security). Up to 32 MiB.
 *)
-val texture_create_from_url_async : string -> (Types.resource, Error.t) result
+val texture_create_from_url_async : string -> (Types.texture, Error.t) result
 
 (** Reads what an image file in memory holds without keeping its
     pixels: its size, its frames (1 for a still image, more for an animated
@@ -124,22 +124,22 @@ val texture_create_from_url_async : string -> (Types.resource, Error.t) result
 val image_decode_info : string -> bool * int * int * int * int
 
 (** Returns: R_TRUE once an asynchronous texture is decoded (or failed). *)
-val texture_is_ready : Types.resource -> bool
+val texture_is_ready : Types.texture -> bool
 
 (** Blocks until an asynchronous texture is ready. *)
-val texture_wait : Types.resource -> unit
+val texture_wait : Types.texture -> unit
 
-val texture_destroy : Types.resource -> unit
+val texture_destroy : Types.texture -> unit
 
-val texture_is_valid : Types.resource -> bool
+val texture_is_valid : Types.texture -> bool
 
-val texture_get_size : Types.resource -> int * int
+val texture_get_size : Types.texture -> int * int
 
 (** How the texture is smoothed when it is scaled. The textures made
     from image files start with R_FILTER_MIPMAP, the others with
     R_FILTER_LINEAR.
 *)
-val texture_set_filter : Types.resource -> Types.Filter_type.t -> unit
+val texture_set_filter : Types.texture -> Types.Filter_type.t -> unit
 
 (** An icon shipped with Raven, by its name: "search", "settings",
     "close"... (Ricon_get_name lists them; "raven:search" works too, as in
@@ -152,7 +152,7 @@ val texture_set_filter : Types.resource -> Types.Filter_type.t -> unit
     (do not destroy it; if it was, the next call makes it again);
     R_INVALID_ID, with an error, when there is no icon of that name.
 *)
-val icon_get : string -> (Types.resource, Error.t) result
+val icon_get : string -> (Types.texture, Error.t) result
 
 (** Returns: The number of icons shipped with Raven. *)
 val icon_get_count : unit -> int

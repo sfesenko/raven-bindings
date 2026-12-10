@@ -254,7 +254,7 @@ val get_theme : Types.widget -> string
     follow.
     font R_INVALID_ID: the font of the parent (in the end, the one of the theme, Rtheme_set_font) again.
 *)
-val set_font : widget:Types.widget -> font:Types.resource option -> unit
+val set_font : widget:Types.widget -> font:Types.font option -> unit
 
 (** Returns: The font given to the widget itself, or R_INVALID_ID. *)
-val get_font : Types.widget -> Types.resource option
+val get_font : Types.widget -> Types.font option

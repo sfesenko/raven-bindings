@@ -152,7 +152,7 @@ val tab_view_find_tab : tab_view:Types.widget -> content:Types.widget -> int
 val tab_view_set_tab_title : tab_view:Types.widget -> content:Types.widget -> string -> unit
 
 (** Icon before the title (documents). R_INVALID_ID removes it; tint: a mask in the text color (always, for an SVG in currentColor). XML: Slot.Icon. *)
-val tab_view_set_tab_icon : tab_view:Types.widget -> content:Types.widget -> texture:Types.resource option -> u0:float -> v0:float -> u1:float -> v1:float -> bool -> unit
+val tab_view_set_tab_icon : tab_view:Types.widget -> content:Types.widget -> texture:Types.texture option -> u0:float -> v0:float -> u1:float -> v1:float -> bool -> unit
 
 (** R_FALSE: no close button (documents ; the level tab). Tabs can be closed by default. *)
 val tab_view_set_tab_closable : tab_view:Types.widget -> content:Types.widget -> bool -> unit

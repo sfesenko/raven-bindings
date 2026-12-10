@@ -2,7 +2,7 @@
 [@@@warning "-33"]
 
 (** Shows a texture. R_INVALID_ID shows nothing. *)
-val set_texture : viewport:Types.widget -> texture:Types.resource option -> unit
+val set_texture : viewport:Types.widget -> texture:Types.texture option -> unit
 
 (** How the texture is fitted in the widget. Default: R_STRETCH_FILL. *)
 val set_stretch : Types.widget -> Types.Stretch.t -> unit

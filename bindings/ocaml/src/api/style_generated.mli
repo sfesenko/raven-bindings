@@ -40,9 +40,9 @@ val theme_set_material : Types.Material.t -> unit
 val theme_get_material : unit -> Types.Material.t
 
 (** Font used by widgets that have no font of their own. *)
-val theme_set_font : Types.resource -> unit
+val theme_set_font : Types.font -> unit
 
-val theme_get_font : unit -> Types.resource
+val theme_get_font : unit -> Types.font
 
 (** Sets the accent color and everything that follows from it: its
     hovered and pressed shades, the focus outline, the selection, the links.
@@ -76,9 +76,9 @@ val theme_is_dark : unit -> bool
 (** Image drawn behind the content of the windows that have no
     background of their own, or R_INVALID_ID for none (the window color).
 *)
-val theme_set_wallpaper : Types.resource option -> unit
+val theme_set_wallpaper : Types.texture option -> unit
 
-val theme_get_wallpaper : unit -> Types.resource option
+val theme_get_wallpaper : unit -> Types.texture option
 
 (** Gives a color to the widgets of a type and / or of a class,
     instead of the color of the theme.

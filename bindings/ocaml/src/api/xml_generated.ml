@@ -64,142 +64,142 @@ let widget_set_attribute widget ~name ~value =
 let document_create root_tag =
   let rid = Raw_xml.rxml_document_create (root_tag) in
   if Internal.is_valid_rid rid then
-    Ok (Internal.resource_of_rid rid)
+    Ok (Internal.document_of_rid rid)
   else Error (Error.last_or "Rxml_document_create")
 
 let document_load path =
   let rid = Raw_xml.rxml_document_load (path) in
   if Internal.is_valid_rid rid then
-    Ok (Internal.resource_of_rid rid)
+    Ok (Internal.document_of_rid rid)
   else Error (Error.last_or "Rxml_document_load")
 
 let document_destroy document =
-  Raw_xml.rxml_document_destroy (Internal.resource_to_rid document)
+  Raw_xml.rxml_document_destroy (Internal.document_to_rid document)
 
 let document_is_valid document =
-  Raw_xml.rxml_document_is_valid (Internal.resource_to_rid document)
+  Raw_xml.rxml_document_is_valid (Internal.document_to_rid document)
 
 let document_get_root document =
-  let rid = Raw_xml.rxml_document_get_root (Internal.resource_to_rid document) in
+  let rid = Raw_xml.rxml_document_get_root (Internal.document_to_rid document) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.xml_node_of_rid rid)
   else None
 
 let document_to_string document =
-  Raw_xml.rxml_document_to_string (Internal.resource_to_rid document)
+  Raw_xml.rxml_document_to_string (Internal.document_to_rid document)
 
 let document_save document path =
-  Raw_xml.rxml_document_save (Internal.resource_to_rid document) (path)
+  Raw_xml.rxml_document_save (Internal.document_to_rid document) (path)
 
 let document_create_widget document =
-  let rid = Raw_xml.rxml_document_create_widget (Internal.resource_to_rid document) in
+  let rid = Raw_xml.rxml_document_create_widget (Internal.document_to_rid document) in
   if Internal.is_valid_rid rid then
     Ok (Internal.widget_of_rid rid)
   else Error (Error.last_or "Rxml_document_create_widget")
 
 let document_create_window document =
-  let rid = Raw_xml.rxml_document_create_window (Internal.resource_to_rid document) in
+  let rid = Raw_xml.rxml_document_create_window (Internal.document_to_rid document) in
   if Internal.is_valid_rid rid then
     Ok (Internal.window_of_rid rid)
   else Error (Error.last_or "Rxml_document_create_window")
 
 let node_is_valid node =
-  Raw_xml.rxml_node_is_valid (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_is_valid (Internal.xml_node_to_rid node)
 
 let node_get_document node =
-  let rid = Raw_xml.rxml_node_get_document (Internal.resource_to_rid node) in
+  let rid = Raw_xml.rxml_node_get_document (Internal.xml_node_to_rid node) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.document_of_rid rid)
   else None
 
 let node_get_tag node =
-  Raw_xml.rxml_node_get_tag (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_get_tag (Internal.xml_node_to_rid node)
 
 let node_set_tag node tag =
-  Raw_xml.rxml_node_set_tag (Internal.resource_to_rid node) (tag)
+  Raw_xml.rxml_node_set_tag (Internal.xml_node_to_rid node) (tag)
 
 let node_is_comment node =
-  Raw_xml.rxml_node_is_comment (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_is_comment (Internal.xml_node_to_rid node)
 
 let node_get_text node =
-  Raw_xml.rxml_node_get_text (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_get_text (Internal.xml_node_to_rid node)
 
 let node_set_text node text =
-  Raw_xml.rxml_node_set_text (Internal.resource_to_rid node) (text)
+  Raw_xml.rxml_node_set_text (Internal.xml_node_to_rid node) (text)
 
 let node_get_parent node =
-  let rid = Raw_xml.rxml_node_get_parent (Internal.resource_to_rid node) in
+  let rid = Raw_xml.rxml_node_get_parent (Internal.xml_node_to_rid node) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.xml_node_of_rid rid)
   else None
 
 let node_get_child_count node =
-  Raw_xml.rxml_node_get_child_count (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_get_child_count (Internal.xml_node_to_rid node)
 
 let node_get_child node index =
-  let rid = Raw_xml.rxml_node_get_child (Internal.resource_to_rid node) (index) in
+  let rid = Raw_xml.rxml_node_get_child (Internal.xml_node_to_rid node) (index) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.xml_node_of_rid rid)
   else None
 
 let node_get_index node =
-  Raw_xml.rxml_node_get_index (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_get_index (Internal.xml_node_to_rid node)
 
 let node_add_child parent tag index =
-  let rid = Raw_xml.rxml_node_add_child (Internal.resource_to_rid parent) (tag) (index) in
+  let rid = Raw_xml.rxml_node_add_child (Internal.xml_node_to_rid parent) (tag) (index) in
   if Internal.is_valid_rid rid then
-    Ok (Internal.resource_of_rid rid)
+    Ok (Internal.xml_node_of_rid rid)
   else Error (Error.last_or "Rxml_node_add_child")
 
 let node_add_comment parent text index =
-  let rid = Raw_xml.rxml_node_add_comment (Internal.resource_to_rid parent) (text) (index) in
+  let rid = Raw_xml.rxml_node_add_comment (Internal.xml_node_to_rid parent) (text) (index) in
   if Internal.is_valid_rid rid then
-    Ok (Internal.resource_of_rid rid)
+    Ok (Internal.xml_node_of_rid rid)
   else Error (Error.last_or "Rxml_node_add_comment")
 
 let node_add_xml parent xml index =
-  let rid = Raw_xml.rxml_node_add_xml (Internal.resource_to_rid parent) (xml) (index) in
+  let rid = Raw_xml.rxml_node_add_xml (Internal.xml_node_to_rid parent) (xml) (index) in
   if Internal.is_valid_rid rid then
-    Ok (Internal.resource_of_rid rid)
+    Ok (Internal.xml_node_of_rid rid)
   else Error (Error.last_or "Rxml_node_add_xml")
 
 let node_remove node =
-  Raw_xml.rxml_node_remove (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_remove (Internal.xml_node_to_rid node)
 
 let node_move ~node ~new_parent index =
-  Raw_xml.rxml_node_move ~node:(Internal.resource_to_rid node) ~new_parent:(Internal.resource_to_rid new_parent) (index)
+  Raw_xml.rxml_node_move ~node:(Internal.xml_node_to_rid node) ~new_parent:(Internal.xml_node_to_rid new_parent) (index)
 
 let node_duplicate node =
-  let rid = Raw_xml.rxml_node_duplicate (Internal.resource_to_rid node) in
+  let rid = Raw_xml.rxml_node_duplicate (Internal.xml_node_to_rid node) in
   if Internal.is_valid_rid rid then
-    Ok (Internal.resource_of_rid rid)
+    Ok (Internal.xml_node_of_rid rid)
   else Error (Error.last_or "Rxml_node_duplicate")
 
 let node_to_string node =
-  Raw_xml.rxml_node_to_string (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_to_string (Internal.xml_node_to_rid node)
 
 let node_get_attribute_count node =
-  Raw_xml.rxml_node_get_attribute_count (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_get_attribute_count (Internal.xml_node_to_rid node)
 
 let node_get_attribute_name node index =
-  Raw_xml.rxml_node_get_attribute_name (Internal.resource_to_rid node) (index)
+  Raw_xml.rxml_node_get_attribute_name (Internal.xml_node_to_rid node) (index)
 
 let node_get_attribute_value node index =
-  Raw_xml.rxml_node_get_attribute_value (Internal.resource_to_rid node) (index)
+  Raw_xml.rxml_node_get_attribute_value (Internal.xml_node_to_rid node) (index)
 
 let node_get_attribute node name =
-  Raw_xml.rxml_node_get_attribute (Internal.resource_to_rid node) (name)
+  Raw_xml.rxml_node_get_attribute (Internal.xml_node_to_rid node) (name)
 
 let node_set_attribute node name value =
-  Raw_xml.rxml_node_set_attribute (Internal.resource_to_rid node) (name) (value)
+  Raw_xml.rxml_node_set_attribute (Internal.xml_node_to_rid node) (name) (value)
 
 let node_get_line node =
-  Raw_xml.rxml_node_get_line (Internal.resource_to_rid node)
+  Raw_xml.rxml_node_get_line (Internal.xml_node_to_rid node)
 
 let widget_get_xml_node widget =
   let rid = Raw_xml.rwidget_get_xml_node (Internal.widget_to_rid widget) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.xml_node_of_rid rid)
   else None
 
 let get_tag_count () =

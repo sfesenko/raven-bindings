@@ -20,6 +20,14 @@ let check name condition =
     Printf.printf "FAIL %s\n%!" name
   end
 
+(* Compile-time checks: the resource handle kinds are distinct. *)
+let _font_destroy : Types.font -> unit = Resources.font_destroy
+let _texture_destroy : Types.texture -> unit = Resources.texture_destroy
+let _document_destroy : Types.document -> unit = Xml.document_destroy
+let _font_set : widget:Types.widget -> font:Types.font option -> unit = Widget.set_font
+let _theme_font : Types.font -> unit = Style.theme_set_font
+let _wallpaper : unit -> Types.texture option = Style.theme_get_wallpaper
+
 (* The generated callback type of the raw layer: a text that may be NULL
    arrives as None. *)
 let _system_web_view_result : Raw.Types.r_system_web_view_result_callback =
@@ -106,6 +114,10 @@ let () =
          Window.destroy window;
          same
      | Error _ -> false);
+  check "Raven.Raw.Handle round-trips a font"
+    (let font = Resources.font_get_default () in
+     let rid = Raw.Handle.font_to_rid font in
+     Raw.Handle.font_to_rid (Raw.Handle.font_of_rid rid) = rid);
   check "Xml.node_add_child and node_add_xml take a node"
     (match Xml.document_create "Window" with
      | Error _ -> false

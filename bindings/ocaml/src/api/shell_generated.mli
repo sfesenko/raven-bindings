@@ -56,7 +56,7 @@ val dock_area_set_panel_title : area:Types.widget -> panel:Types.widget -> strin
     u0,v0,u1,v1 Region of the texture (0, 0, 1, 1 : all of it).
     tint    R_TRUE: the texture is a mask drawn in the text color of the tab (monochrome icons).
 *)
-val dock_area_set_panel_icon : area:Types.widget -> panel:Types.widget -> texture:Types.resource option -> u0:float -> v0:float -> u1:float -> v1:float -> bool -> unit
+val dock_area_set_panel_icon : area:Types.widget -> panel:Types.widget -> texture:Types.texture option -> u0:float -> v0:float -> u1:float -> v1:float -> bool -> unit
 
 (** R_FALSE removes the close button of the tab of a panel. Panels can be closed by default. *)
 val dock_area_set_panel_closable : area:Types.widget -> panel:Types.widget -> bool -> unit

@@ -145,7 +145,7 @@ val set_syntax : Types.widget -> Types.Syntax.t -> unit
     font, with a language).
     size 0 uses the font size of the theme.
 *)
-val set_font : editor:Types.widget -> font:Types.resource option -> float -> unit
+val set_font : editor:Types.widget -> font:Types.font option -> float -> unit
 
 (** Text shown, dimmed, while the editor is empty. *)
 val set_placeholder : Types.widget -> string -> unit

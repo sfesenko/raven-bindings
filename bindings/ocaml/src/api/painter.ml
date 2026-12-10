@@ -40,7 +40,7 @@ let triangle painter ~x0 ~y0 ~x1 ~y1 ~x2 ~y2 (color : Color.t) =
 
 let image painter texture (rectangle : Rect.t) ~(tint : Color.t) =
   let r, g, b, a = components tint in
-  Raw_draw.rdraw_image painter (Internal.resource_to_rid texture)
+  Raw_draw.rdraw_image painter (Internal.texture_to_rid texture)
     ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
     ~r ~g ~b ~a
 
@@ -48,7 +48,7 @@ let text painter font ~size ~x ~y value (color : Color.t) =
   let r, g, b, a = components color in
   let font_id =
     match font with
-    | Some font -> Internal.resource_to_rid font
+    | Some font -> Internal.font_to_rid font
     | None -> Raven_common.Types.r_invalid_id
   in
   Raw_draw.rdraw_text painter font_id ~size ~x ~y value ~r ~g ~b ~a

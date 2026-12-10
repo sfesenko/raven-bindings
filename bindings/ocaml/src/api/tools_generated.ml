@@ -419,7 +419,7 @@ let node_graph_set_link_shown graph link =
   Raw_tools.rnode_graph_set_link_shown (Internal.widget_to_rid graph) (link)
 
 let node_graph_set_node_icon graph node texture =
-  Raw_tools.rnode_graph_set_node_icon (Internal.widget_to_rid graph) (node) ((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value))
+  Raw_tools.rnode_graph_set_node_icon (Internal.widget_to_rid graph) (node) ((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value))
 
 let node_graph_set_node_badge graph node text =
   Raw_tools.rnode_graph_set_node_badge (Internal.widget_to_rid graph) (node) (text)

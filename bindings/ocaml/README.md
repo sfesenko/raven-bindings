@@ -54,10 +54,12 @@ let () =
 
 Semantics:
 
-- **Handles are abstract.** `Types.window`, `Types.widget`, `Types.resource`
-  and `Types.timer` are distinct types; no `rid`, `Unsigned` or Ctypes value
-  appears in a `Raven` signature. APIs that accept a window or a widget use
-  `Types.target` (`Window_target` / `Widget_target`).
+- **Handles are abstract.** `Types.window`, `Types.widget`, `Types.font`,
+  `Types.texture`, `Types.document`, `Types.xml_node`, `Types.shader`,
+  `Types.resource` and `Types.timer` are distinct types; no `rid`, `Unsigned`
+  or Ctypes value appears in a `Raven` signature. APIs that accept a window or
+  a widget use `Types.target` (`Window_target` / `Widget_target`). Use
+  `Types.resource` only for the APIs whose C contract says “any resource”.
 - **Enums are variants.** Every C enum is a module in `Types`, with a case per
   value and `Unknown of int` for forward compatibility
   (`Types.Widget_type.Tab_view`, `Types.Visibility.Collapsed`).

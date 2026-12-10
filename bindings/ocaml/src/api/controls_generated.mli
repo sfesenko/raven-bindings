@@ -10,7 +10,7 @@ val label_set_text : Types.widget -> string -> unit
 val label_get_text : Types.widget -> string
 
 (** R_INVALID_ID uses the theme font. *)
-val label_set_font : label:Types.widget -> font:Types.resource option -> unit
+val label_set_font : label:Types.widget -> font:Types.font option -> unit
 
 (** Font size in logical units. 0 uses R_METRIC_FONT_SIZE. *)
 val label_set_text_size : Types.widget -> float -> unit
@@ -117,7 +117,7 @@ val progress_bar_set_value : Types.widget -> float -> unit
 
 val progress_bar_get_value : Types.widget -> float
 
-val image_set_texture : image:Types.widget -> texture:Types.resource option -> unit
+val image_set_texture : image:Types.widget -> texture:Types.texture option -> unit
 
 (** Color the image is multiplied by (white by default). An SVG in
     currentColor (Ricon_get, Rtexture_create_from_svg) is drawn in the color of
@@ -387,7 +387,7 @@ val tree_view_get_selected_item : Types.widget -> Types.widget option
 (** Icon drawn before the text of the item (a region u0,v0,u1,v1 of the texture). R_INVALID_ID removes it.
     An SVG in currentColor (Ricon_get) takes the color of the text. XML: Icon on an Item.
 *)
-val tree_item_set_icon : item:Types.widget -> texture:Types.resource option -> u0:float -> v0:float -> u1:float -> v1:float -> unit
+val tree_item_set_icon : item:Types.widget -> texture:Types.texture option -> u0:float -> v0:float -> u1:float -> v1:float -> unit
 
 (** Color of the text of the item; alpha 0 goes back to the theme. *)
 val tree_item_set_text_color : Types.widget -> r:float -> g:float -> b:float -> a:float -> unit
@@ -478,7 +478,7 @@ val menu_item_set_checked : Types.widget -> bool -> unit
     tint    R_TRUE: the texture is a mask drawn in the text color (monochrome icons).
                    An SVG in currentColor (Ricon_get) always is. XML: Icon.
 *)
-val menu_item_set_icon : item:Types.widget -> texture:Types.resource option -> u0:float -> v0:float -> u1:float -> v1:float -> bool -> unit
+val menu_item_set_icon : item:Types.widget -> texture:Types.texture option -> u0:float -> v0:float -> u1:float -> v1:float -> bool -> unit
 
 val menu_item_is_checked : Types.widget -> bool
 
@@ -1336,7 +1336,7 @@ val system_web_view_is_loading : Types.widget -> bool
 (** Returns: Why the last page could not be shown, or "" when all is well. *)
 val system_web_view_get_error : Types.widget -> string
 
-val pdf_document_create : unit -> (Types.widget, Error.t) result
+val pdf_document_create : unit -> (Types.resource, Error.t) result
 
 val pdf_document_delete : Types.resource -> unit
 

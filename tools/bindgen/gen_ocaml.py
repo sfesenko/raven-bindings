@@ -4,6 +4,13 @@ import os
 import re
 
 from cparse import classify, doc_lines
+from bindgen_core import (
+    IDIOMATIC_HANDLES, CREATABLE_HANDLES,
+    WINDOW_RETURNS, WIDGET_RETURNS, RESOURCE_RETURNS,
+    TARGET_PARAMS,
+    HANDLE_PARAM_OVERRIDES, HANDLE_RETURN_OVERRIDES,
+    is_resource_function, param_handle, return_handle,
+)
 
 
 SCALAR_TYPE = {
@@ -786,6 +793,16 @@ def check_api_tables(api):
         if handle not in IDIOMATIC_HANDLES:
             raise ValueError("%s(%s): in HANDLE_PARAM_OVERRIDES, but %s is not a handle"
                              % (function, parameter, handle))
+    for function, handle in sorted(HANDLE_RETURN_OVERRIDES.items()):
+        if function not in returns:
+            raise ValueError("%s: in HANDLE_RETURN_OVERRIDES, but there is no such function"
+                             % function)
+        if function not in rid_returns:
+            raise ValueError("%s: in HANDLE_RETURN_OVERRIDES, but it does not return Rid"
+                             % function)
+        if handle not in IDIOMATIC_HANDLES:
+            raise ValueError("%s: in HANDLE_RETURN_OVERRIDES, but %s is not a handle"
+                             % (function, handle))
     for name, table in (("OPTION_RETURNS", OPTION_RETURNS),
                         ("RESULT_RETURNS", RESULT_RETURNS),
                         ("WINDOW_RETURNS", WINDOW_RETURNS),
@@ -1474,7 +1491,7 @@ def emit_raw_module(api):
     w("(* The typed handles of the idiomatic API and the raw ids have the same")
     w("   representation: these are the way from one world to the other. *)")
     w("module Handle = struct")
-    for handle in ("window", "widget", "resource", "timer"):
+    for handle in IDIOMATIC_HANDLES:
         w("  external %s_to_rid : Types.%s -> Raven_common.Types.rid = \"%%identity\""
           % (handle, handle))
         w("  external %s_of_rid : Raven_common.Types.rid -> Types.%s = \"%%identity\""
@@ -1496,8 +1513,6 @@ def emit_raw_module(api):
 # ---------------------------------------------------------------------------
 # The idiomatic layer: handles, typed enums and the application surface.
 # ---------------------------------------------------------------------------
-
-IDIOMATIC_HANDLES = ("window", "widget", "resource", "timer")
 
 # The C API under its own names is complete; the idiomatic wrapper of a
 # function whose OCaml shape needs hand-written code is left out here and
@@ -1595,29 +1610,6 @@ CREATOR_SUFFIXES = (
     "_create_from_xml_file",
 )
 
-WINDOW_RETURNS = {
-    "Rwindow_create", "Rwindow_create_from_xml", "Rwindow_create_from_xml_file",
-    "Rwindow_get_owner", "Rwindow_get_inspector", "Rdock_area_get_panel_window",
-    "Rdock_area_float_panel",
-    "Rwidget_get_window", "Rxml_document_create_window",
-}
-WIDGET_RETURNS = {
-    "Rwindow_get_content", "Rwindow_get_focused_widget",
-    "Rwindow_get_hovered_widget", "Rwindow_get_popup", "Rwindow_get_island",
-    "Rxml_document_create_widget",
-}
-# Functions whose Rid return is a resource even though the function name does
-# not use one of the resource prefixes below.
-RESOURCE_RETURNS = {
-    "Rwidget_get_font",
-    "Rwidget_get_xml_node",
-    "Rtray_create",
-}
-RESOURCE_PREFIXES = (
-    "Rfont_", "Rtexture_", "Ricon_", "Rshader_", "Reffect_",
-    "Rxml_document_", "Rxml_node_", "Rborder_get_effect", "Rtheme_get_font",
-    "Rtheme_get_wallpaper",
-)
 
 
 def enum_module(name):
@@ -1675,8 +1667,23 @@ def emit_idiomatic_types_mli(api):
     w("(** A widget handle: every kind of widget Raven creates. *)")
     w("type widget")
     w("")
-    w("(** A handle that is not a window or a widget: a font, a texture, an")
-    w("    XML document, a node, a shader. *)")
+    w("(** A font handle. *)")
+    w("type font")
+    w("")
+    w("(** A texture handle. *)")
+    w("type texture")
+    w("")
+    w("(** An XML document handle. *)")
+    w("type document")
+    w("")
+    w("(** An XML node handle. *)")
+    w("type xml_node")
+    w("")
+    w("(** A shader handle. *)")
+    w("type shader")
+    w("")
+    w("(** A resource that is none of the typed handles above: a tray, an")
+    w("    effect, a border effect. *)")
     w("type resource")
     w("")
     w("(** A timer handle. *)")
@@ -1721,6 +1728,11 @@ def emit_idiomatic_types_ml(api):
     w("")
     w("type window")
     w("type widget")
+    w("type font")
+    w("type texture")
+    w("type document")
+    w("type xml_node")
+    w("type shader")
     w("type resource")
     w("type timer")
     w("type target =")
@@ -1756,69 +1768,6 @@ def emit_idiomatic_types_ml(api):
             w("    | Unknown value -> value")
             w("end")
     return "\n".join(out) + "\n"
-
-
-def is_resource_function(f):
-    return f.name.startswith(RESOURCE_PREFIXES)
-
-
-RESOURCE_PARAM_NAMES = {
-    "font", "fallback", "texture", "icon", "document", "node", "shader",
-    "effect", "wallpaper", "tray",
-}
-
-# The functions whose Rid parameter is a window or a widget: the idiomatic
-# layer takes a `Types.target` (a tagged either), so that both work.
-TARGET_PARAMS = {
-    ("Rtest_find", "scope"),
-    ("Rtest_click_at", "target"),
-    ("Rtest_hover_at", "target"),
-    ("Rtest_key", "target"),
-    ("Rtest_type_text", "target"),
-    ("Rtest_expect_golden", "target"),
-    ("Rtest_dump_tree", "target"),
-    ("Rtest_save_tree", "target"),
-    ("Rtest_save_png", "target"),
-}
-
-# Parameters whose handle kind cannot be read from their name.
-HANDLE_PARAM_OVERRIDES = {
-    ("Rwindow_set_owner", "owner"): "window",
-}
-
-
-def param_handle(f, p):
-    override = HANDLE_PARAM_OVERRIDES.get((f.name, p.name))
-    if override is not None:
-        return override
-    if (f.name, p.name) in TARGET_PARAMS:
-        return "target"
-    if p.name == "window" or p.name.endswith("_window"):
-        return "window"
-    if p.name == "timer":
-        return "timer"
-    if p.name in RESOURCE_PARAM_NAMES or p.name.endswith("_font") \
-            or p.name.endswith("_texture") or p.name.endswith("_icon"):
-        return "resource"
-    # An XML function works on nodes even when the parameter is called
-    # `parent` or `child`; the widget tree functions do not.
-    if is_resource_function(f) and p.name != "widget":
-        return "resource"
-    return "widget"
-
-
-def return_handle(f):
-    if f.name in WINDOW_RETURNS:
-        return "window"
-    if f.name in WIDGET_RETURNS:
-        return "widget"
-    if f.name in RESOURCE_RETURNS:
-        return "resource"
-    if f.name == "Rtimer_create":
-        return "timer"
-    if is_resource_function(f):
-        return "resource"
-    return "widget"
 
 
 def idiomatic_name(file, f):
@@ -1937,7 +1886,7 @@ def idiomatic_function(api, file, f):
     # lookup whose C contract uses R_INVALID_ID reports an option.
     create = (len(raw_results) == 1 and raw_results[0][2] == "rid"
               and (is_creator(f) or f.name in RESULT_RETURNS)
-              and return_handle(f) in ("window", "widget", "resource"))
+              and return_handle(f) in CREATABLE_HANDLES)
     optional = (len(raw_results) == 1 and raw_results[0][2] == "rid"
                 and f.name in OPTION_RETURNS)
     if create:

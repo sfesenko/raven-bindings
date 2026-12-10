@@ -128,7 +128,7 @@ let set_syntax editor syntax =
   Raw_text_editor.rtext_editor_set_syntax (Internal.widget_to_rid editor) (Types.Syntax.to_int syntax)
 
 let set_font ~editor ~font size =
-  Raw_text_editor.rtext_editor_set_font ~editor:(Internal.widget_to_rid editor) ~font:((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value)) (size)
+  Raw_text_editor.rtext_editor_set_font ~editor:(Internal.widget_to_rid editor) ~font:((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_to_rid value)) (size)
 
 let set_placeholder editor text =
   Raw_text_editor.rtext_editor_set_placeholder (Internal.widget_to_rid editor) (text)

@@ -239,10 +239,10 @@ let get_theme widget =
   Raw_widget.rwidget_get_theme (Internal.widget_to_rid widget)
 
 let set_font ~widget ~font =
-  Raw_widget.rwidget_set_font ~widget:(Internal.widget_to_rid widget) ~font:((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value))
+  Raw_widget.rwidget_set_font ~widget:(Internal.widget_to_rid widget) ~font:((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_to_rid value))
 
 let get_font widget =
   let rid = Raw_widget.rwidget_get_font (Internal.widget_to_rid widget) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.font_of_rid rid)
   else None

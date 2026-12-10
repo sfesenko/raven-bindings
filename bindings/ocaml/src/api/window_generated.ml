@@ -92,7 +92,7 @@ let set_clear_color window ~r ~g ~b ~a =
   Raw_window.rwindow_set_clear_color (Internal.window_to_rid window) ~r:(r) ~g:(g) ~b:(b) ~a:(a)
 
 let set_background ~window ~texture =
-  Raw_window.rwindow_set_background ~window:(Internal.window_to_rid window) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value))
+  Raw_window.rwindow_set_background ~window:(Internal.window_to_rid window) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value))
 
 let set_backdrop window backdrop =
   Raw_window.rwindow_set_backdrop (Internal.window_to_rid window) (Types.Backdrop.to_int backdrop)

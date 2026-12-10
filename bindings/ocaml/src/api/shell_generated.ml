@@ -44,7 +44,7 @@ let dock_area_set_panel_title ~area ~panel title =
   Raw_shell.rdock_area_set_panel_title ~area:(Internal.widget_to_rid area) ~panel:(Internal.widget_to_rid panel) (title)
 
 let dock_area_set_panel_icon ~area ~panel ~texture ~u0 ~v0 ~u1 ~v1 tint =
-  Raw_shell.rdock_area_set_panel_icon ~area:(Internal.widget_to_rid area) ~panel:(Internal.widget_to_rid panel) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value)) ~u0:(u0) ~v0:(v0) ~u1:(u1) ~v1:(v1) (tint)
+  Raw_shell.rdock_area_set_panel_icon ~area:(Internal.widget_to_rid area) ~panel:(Internal.widget_to_rid panel) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value)) ~u0:(u0) ~v0:(v0) ~u1:(u1) ~v1:(v1) (tint)
 
 let dock_area_set_panel_closable ~area ~panel closable =
   Raw_shell.rdock_area_set_panel_closable ~area:(Internal.widget_to_rid area) ~panel:(Internal.widget_to_rid panel) (closable)

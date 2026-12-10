@@ -92,7 +92,7 @@ val set_clear_color : Types.window -> r:float -> g:float -> b:float -> a:float -
 (** Image drawn behind the content, scaled to cover the window:
     what the glass of a glass theme looks through. R_INVALID_ID removes it.
 *)
-val set_background : window:Types.window -> texture:Types.resource option -> unit
+val set_background : window:Types.window -> texture:Types.texture option -> unit
 
 (** Chooses what shows behind a window created with
     R_WINDOW_TRANSPARENT (see RBackdrop). With anything but

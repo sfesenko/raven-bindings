@@ -14,7 +14,7 @@ let label_get_text label =
   Raw_controls.rlabel_get_text (Internal.widget_to_rid label)
 
 let label_set_font ~label ~font =
-  Raw_controls.rlabel_set_font ~label:(Internal.widget_to_rid label) ~font:((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value))
+  Raw_controls.rlabel_set_font ~label:(Internal.widget_to_rid label) ~font:((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_to_rid value))
 
 let label_set_text_size label size =
   Raw_controls.rlabel_set_text_size (Internal.widget_to_rid label) (size)
@@ -116,7 +116,7 @@ let progress_bar_get_value progress_bar =
   Raw_controls.rprogress_bar_get_value (Internal.widget_to_rid progress_bar)
 
 let image_set_texture ~image ~texture =
-  Raw_controls.rimage_set_texture ~image:(Internal.widget_to_rid image) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value))
+  Raw_controls.rimage_set_texture ~image:(Internal.widget_to_rid image) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value))
 
 let image_set_tint_color image ~r ~g ~b ~a =
   Raw_controls.rimage_set_tint_color (Internal.widget_to_rid image) ~r:(r) ~g:(g) ~b:(b) ~a:(a)
@@ -409,7 +409,7 @@ let tree_view_get_selected_item tree_view =
   else None
 
 let tree_item_set_icon ~item ~texture ~u0 ~v0 ~u1 ~v1 =
-  Raw_controls.rtree_item_set_icon ~item:(Internal.widget_to_rid item) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value)) ~u0:(u0) ~v0:(v0) ~u1:(u1) ~v1:(v1)
+  Raw_controls.rtree_item_set_icon ~item:(Internal.widget_to_rid item) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value)) ~u0:(u0) ~v0:(v0) ~u1:(u1) ~v1:(v1)
 
 let tree_item_set_text_color item ~r ~g ~b ~a =
   Raw_controls.rtree_item_set_text_color (Internal.widget_to_rid item) ~r:(r) ~g:(g) ~b:(b) ~a:(a)
@@ -511,7 +511,7 @@ let menu_item_set_checked item checked =
   Raw_controls.rmenu_item_set_checked (Internal.widget_to_rid item) (checked)
 
 let menu_item_set_icon ~item ~texture ~u0 ~v0 ~u1 ~v1 tint =
-  Raw_controls.rmenu_item_set_icon ~item:(Internal.widget_to_rid item) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value)) ~u0:(u0) ~v0:(v0) ~u1:(u1) ~v1:(v1) (tint)
+  Raw_controls.rmenu_item_set_icon ~item:(Internal.widget_to_rid item) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value)) ~u0:(u0) ~v0:(v0) ~u1:(u1) ~v1:(v1) (tint)
 
 let menu_item_is_checked item =
   Raw_controls.rmenu_item_is_checked (Internal.widget_to_rid item)
@@ -1426,7 +1426,7 @@ let system_web_view_get_error view =
 let pdf_document_create () =
   let rid = Raw_controls.rpdf_document_create () in
   if Internal.is_valid_rid rid then
-    Ok (Internal.widget_of_rid rid)
+    Ok (Internal.resource_of_rid rid)
   else Error (Error.last_or "Rpdf_document_create")
 
 let pdf_document_delete document =

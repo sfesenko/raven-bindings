@@ -77,112 +77,112 @@ val resolve_path : string -> string
 val widget_set_attribute : Types.widget -> name:string -> value:string -> bool
 
 (** A new document with one element. *)
-val document_create : string -> (Types.resource, Error.t) result
+val document_create : string -> (Types.document, Error.t) result
 
 (** Reads a file. The paths written in it are relative to its folder. *)
-val document_load : string -> (Types.resource, Error.t) result
+val document_load : string -> (Types.document, Error.t) result
 
 (** Releases a document and its nodes. What was built from it lives on. *)
-val document_destroy : Types.resource -> unit
+val document_destroy : Types.document -> unit
 
-val document_is_valid : Types.resource -> bool
+val document_is_valid : Types.document -> bool
 
-val document_get_root : Types.resource -> Types.resource option
+val document_get_root : Types.document -> Types.xml_node option
 
 (** Writes the document as text, one element per line, indented
     with tabs. Rxml_node_get_line then says where each node was written.
     Returns: The text, valid until the next call for this document or its destruction.
 *)
-val document_to_string : Types.resource -> string option
+val document_to_string : Types.document -> string option
 
-val document_save : Types.resource -> string -> int
+val document_save : Types.document -> string -> int
 
 (** Builds the widgets the document describes, as
     Rwidget_create_from_xml does. When the root is a <Window>, builds what
     the window would show (R_INVALID_ID when it is empty).
 *)
-val document_create_widget : Types.resource -> (Types.widget, Error.t) result
+val document_create_widget : Types.document -> (Types.widget, Error.t) result
 
 (** Builds the window the document describes, as Rwindow_create_from_xml does. *)
-val document_create_window : Types.resource -> (Types.window, Error.t) result
+val document_create_window : Types.document -> (Types.window, Error.t) result
 
-val node_is_valid : Types.resource -> bool
+val node_is_valid : Types.xml_node -> bool
 
-val node_get_document : Types.resource -> Types.resource option
+val node_get_document : Types.xml_node -> Types.document option
 
 (** Returns: The tag of an element, "" for a comment. *)
-val node_get_tag : Types.resource -> string
+val node_get_tag : Types.xml_node -> string
 
-val node_set_tag : Types.resource -> string -> unit
+val node_set_tag : Types.xml_node -> string -> unit
 
-val node_is_comment : Types.resource -> bool
+val node_is_comment : Types.xml_node -> bool
 
 (** The text inside an element (<Label>this</Label>), or the text of a comment. *)
-val node_get_text : Types.resource -> string
+val node_get_text : Types.xml_node -> string
 
-val node_set_text : Types.resource -> string -> unit
+val node_set_text : Types.xml_node -> string -> unit
 
-val node_get_parent : Types.resource -> Types.resource option
+val node_get_parent : Types.xml_node -> Types.xml_node option
 
-val node_get_child_count : Types.resource -> int
+val node_get_child_count : Types.xml_node -> int
 
-val node_get_child : Types.resource -> int -> Types.resource option
+val node_get_child : Types.xml_node -> int -> Types.xml_node option
 
 (** Returns: The place of a node among the children of its parent; 0 for the root. *)
-val node_get_index : Types.resource -> int
+val node_get_index : Types.xml_node -> int
 
 (** index Where among the children; -1 for the end.
     Returns: The new node; R_INVALID_ID (R_ERROR_XML) when it would be nested
             deeper than a document can be: 256 levels under the root, as
             when a text is read. The same holds for the functions below.
 *)
-val node_add_child : Types.resource -> string -> int -> (Types.resource, Error.t) result
+val node_add_child : Types.xml_node -> string -> int -> (Types.xml_node, Error.t) result
 
-val node_add_comment : Types.resource -> string -> int -> (Types.resource, Error.t) result
+val node_add_comment : Types.xml_node -> string -> int -> (Types.xml_node, Error.t) result
 
 (** Reads a piece of XML (one element and what it contains) and
     adds it: what a palette, a paste or a template inserts.
 *)
-val node_add_xml : Types.resource -> string -> int -> (Types.resource, Error.t) result
+val node_add_xml : Types.xml_node -> string -> int -> (Types.xml_node, Error.t) result
 
 (** Removes a node and what it contains. The root stays. *)
-val node_remove : Types.resource -> unit
+val node_remove : Types.xml_node -> unit
 
 (** Moves a node, with what it contains, under another parent of
     the same document or elsewhere under its own.
     index Where among the children of the new parent, counted once the node has left its place; -1 for the end.
     Returns: R_FALSE when it cannot be done (the root, a parent that is inside the node, or a place too deep).
 *)
-val node_move : node:Types.resource -> new_parent:Types.resource -> int -> bool
+val node_move : node:Types.xml_node -> new_parent:Types.xml_node -> int -> bool
 
 (** Copies a node and what it contains, right after it. Returns the copy. *)
-val node_duplicate : Types.resource -> (Types.resource, Error.t) result
+val node_duplicate : Types.xml_node -> (Types.xml_node, Error.t) result
 
 (** The node as text. Valid until the next call for this document. *)
-val node_to_string : Types.resource -> string
+val node_to_string : Types.xml_node -> string
 
-val node_get_attribute_count : Types.resource -> int
+val node_get_attribute_count : Types.xml_node -> int
 
-val node_get_attribute_name : Types.resource -> int -> string option
+val node_get_attribute_name : Types.xml_node -> int -> string option
 
-val node_get_attribute_value : Types.resource -> int -> string option
+val node_get_attribute_value : Types.xml_node -> int -> string option
 
 (** Returns: The value of an attribute (names are compared without case), or NULL when the node does not have it. *)
-val node_get_attribute : Types.resource -> string -> string option
+val node_get_attribute : Types.xml_node -> string -> string option
 
 (** Sets an attribute, added after the others when it is new. A NULL value removes it. *)
-val node_set_attribute : Types.resource -> string -> string option -> unit
+val node_set_attribute : Types.xml_node -> string -> string option -> unit
 
 (** Returns: The line of the node, starting at 1, in the text the document
     was read from or last written to; 0 for a node added since.
 *)
-val node_get_line : Types.resource -> int
+val node_get_line : Types.xml_node -> int
 
 (** Returns: The node a widget was built from, or R_INVALID_ID: not built
     from a document, or the document is gone. The widgets inside a tag
     declared with <Widget> all come from the node where the tag is used.
 *)
-val widget_get_xml_node : Types.widget -> Types.resource option
+val widget_get_xml_node : Types.widget -> Types.xml_node option
 
 (** The tags of the library, <Window> included. Those declared with <Widget> are listed by Rxml_get_registered_widget_name. *)
 val get_tag_count : unit -> int

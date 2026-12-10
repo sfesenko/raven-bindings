@@ -2,7 +2,7 @@
 
 
 let set_texture ~viewport ~texture =
-  Raw_viewport.rviewport_set_texture ~viewport:(Internal.widget_to_rid viewport) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value))
+  Raw_viewport.rviewport_set_texture ~viewport:(Internal.widget_to_rid viewport) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value))
 
 let set_stretch viewport stretch =
   Raw_viewport.rviewport_set_stretch (Internal.widget_to_rid viewport) (Types.Stretch.to_int stretch)

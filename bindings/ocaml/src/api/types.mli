@@ -7,8 +7,23 @@ type window
 (** A widget handle: every kind of widget Raven creates. *)
 type widget
 
-(** A handle that is not a window or a widget: a font, a texture, an
-    XML document, a node, a shader. *)
+(** A font handle. *)
+type font
+
+(** A texture handle. *)
+type texture
+
+(** An XML document handle. *)
+type document
+
+(** An XML node handle. *)
+type xml_node
+
+(** A shader handle. *)
+type shader
+
+(** A resource that is none of the typed handles above: a tray, an
+    effect, a border effect. *)
 type resource
 
 (** A timer handle. *)

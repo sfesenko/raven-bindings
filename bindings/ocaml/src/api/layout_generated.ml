@@ -141,7 +141,7 @@ let tab_view_set_tab_title ~tab_view ~content title =
   Raw_layout.rtab_view_set_tab_title ~tab_view:(Internal.widget_to_rid tab_view) ~content:(Internal.widget_to_rid content) (title)
 
 let tab_view_set_tab_icon ~tab_view ~content ~texture ~u0 ~v0 ~u1 ~v1 tint =
-  Raw_layout.rtab_view_set_tab_icon ~tab_view:(Internal.widget_to_rid tab_view) ~content:(Internal.widget_to_rid content) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.resource_to_rid value)) ~u0:(u0) ~v0:(v0) ~u1:(u1) ~v1:(v1) (tint)
+  Raw_layout.rtab_view_set_tab_icon ~tab_view:(Internal.widget_to_rid tab_view) ~content:(Internal.widget_to_rid content) ~texture:((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value)) ~u0:(u0) ~v0:(v0) ~u1:(u1) ~v1:(v1) (tint)
 
 let tab_view_set_tab_closable ~tab_view ~content closable =
   Raw_layout.rtab_view_set_tab_closable ~tab_view:(Internal.widget_to_rid tab_view) ~content:(Internal.widget_to_rid content) (closable)

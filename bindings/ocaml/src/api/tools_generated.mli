@@ -393,7 +393,7 @@ val node_graph_set_node_shown : Types.widget -> int -> unit
 val node_graph_set_link_shown : Types.widget -> int -> unit
 
 (** An icon before the title: a texture of the application, shared by many nodes and not deleted with them (the "Icon" style loads one per node from a file). R_INVALID_ID removes it. *)
-val node_graph_set_node_icon : Types.widget -> int -> Types.resource option -> unit
+val node_graph_set_node_icon : Types.widget -> int -> Types.texture option -> unit
 
 (** A short text in a pill on the top right corner of the node ("1", "!"...); NULL or "" removes it. *)
 val node_graph_set_node_badge : Types.widget -> int -> string option -> unit
