@@ -81,10 +81,12 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
+          # libvulkan-dev provides the headers CMake otherwise fetches from
+          # Khronos during every Raven configure.
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             cmake \
-            ninja-build \
+            libvulkan-dev \
             libx11-dev \
             pkg-config
       - name: Check out Raven
