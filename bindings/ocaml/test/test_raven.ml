@@ -229,6 +229,75 @@ let () =
               in
               Window.destroy window;
               first && second && missing && raises));
+  check "custom measure sizes the widget"
+    (match Window.create "custom" ~width:200 ~height:120,
+           Widget.create Types.Widget_type.Custom with
+     | Ok window, Ok widget ->
+         Widget.slot_set_halign widget Types.Rh_align.Left;
+         Widget.slot_set_valign widget Types.Rv_align.Top;
+         Window.set_content ~window ~widget;
+         let measures = ref 0 in
+         let subscription =
+           Custom.on_measure widget (fun () ->
+               incr measures;
+               40.0, 20.0)
+         in
+         ignore (Core.draw_frame ());
+         let _, _, width, height = Widget.get_rect widget in
+         Gc.full_major ();
+         Gc.compact ();
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         let survived = !measures >= 2 in
+         let before = !measures in
+         Subscription.dispose subscription;
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         let stopped = !measures = before in
+         Window.destroy window;
+         Float.abs (width -. 40.0) <= 1.0
+         && Float.abs (height -. 20.0) <= 1.0
+         && survived
+         && stopped
+     | _ -> false);
+  check "custom paint fires and unsubscribes"
+    (match Window.create "custom-paint" ~width:200 ~height:120,
+           Widget.create Types.Widget_type.Custom with
+     | Ok window, Ok widget ->
+         Window.set_content ~window ~widget;
+         let paints = ref 0 in
+         let subscription =
+           Custom.on_paint widget (fun painter ~width ~height ->
+               incr paints;
+               Painter.rect painter
+                 { Rect.x = 0.0
+                 ; y = 0.0
+                 ; width
+                 ; height
+                 }
+                 ~radius:4.0
+                 { Color.r = 1.0
+                 ; g = 0.0
+                 ; b = 0.0
+                 ; a = 1.0
+                 })
+         in
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         let fired = !paints > 0 in
+         Gc.full_major ();
+         Gc.compact ();
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         let survived = !paints > 1 in
+         let before = !paints in
+         Subscription.dispose subscription;
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         let stopped = !paints = before in
+         Window.destroy window;
+         fired && survived && stopped
+     | _ -> false);
   check "font_create reports a refused buffer"
     (match Resources.font_create "not a font" with
      | Error _ -> true

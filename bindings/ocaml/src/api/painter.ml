@@ -1,0 +1,108 @@
+open Ctypes
+
+type t = Raw.Types.r_painter structure ptr
+
+let of_raw painter = painter
+
+let components (color : Color.t) =
+  (color.r, color.g, color.b, color.a)
+
+let rect painter (rectangle : Rect.t) ~radius (color : Color.t) =
+  let r, g, b, a = components color in
+  Raw_draw.rdraw_rect painter
+    ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
+    ~radius ~r ~g ~b ~a
+
+let rect_outline painter (rectangle : Rect.t) ~radius ~thickness
+    (color : Color.t) =
+  let r, g, b, a = components color in
+  Raw_draw.rdraw_rect_outline painter
+    ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
+    ~radius ~thickness ~r ~g ~b ~a
+
+let circle painter ~x ~y ~radius (color : Color.t) =
+  let r, g, b, a = components color in
+  Raw_draw.rdraw_circle painter ~center_x:x ~center_y:y ~radius ~r ~g ~b ~a
+
+let line painter ~x0 ~y0 ~x1 ~y1 ~thickness (color : Color.t) =
+  let r, g, b, a = components color in
+  Raw_draw.rdraw_line painter ~x0 ~y0 ~x1 ~y1 ~thickness ~r ~g ~b ~a
+
+let curve painter ~x0 ~y0 ~cx0 ~cy0 ~cx1 ~cy1 ~x1 ~y1 ~thickness
+    (color : Color.t) =
+  let r, g, b, a = components color in
+  Raw_draw.rdraw_curve painter ~x0 ~y0 ~cx0 ~cy0 ~cx1 ~cy1 ~x1 ~y1
+    ~thickness ~r ~g ~b ~a
+
+let triangle painter ~x0 ~y0 ~x1 ~y1 ~x2 ~y2 (color : Color.t) =
+  let r, g, b, a = components color in
+  Raw_draw.rdraw_triangle painter ~x0 ~y0 ~x1 ~y1 ~x2 ~y2 ~r ~g ~b ~a
+
+let image painter texture (rectangle : Rect.t) ~(tint : Color.t) =
+  let r, g, b, a = components tint in
+  Raw_draw.rdraw_image painter (Internal.resource_to_rid texture)
+    ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
+    ~r ~g ~b ~a
+
+let text painter font ~size ~x ~y value (color : Color.t) =
+  let r, g, b, a = components color in
+  let font_id =
+    match font with
+    | Some font -> Internal.resource_to_rid font
+    | None -> Raven_common.Types.r_invalid_id
+  in
+  Raw_draw.rdraw_text painter font_id ~size ~x ~y value ~r ~g ~b ~a
+
+let push_clip painter (rectangle : Rect.t) =
+  Raw_draw.rdraw_push_clip_rect painter
+    ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
+
+let pop_clip painter =
+  Raw_draw.rdraw_pop_clip_rect painter
+
+module Custom = struct
+  type paint_handler = t -> width:float -> height:float -> unit
+  type measure_handler = unit -> float * float
+
+  let widget_key widget event =
+    Event_registry.Widget (Internal.widget_to_rid widget, event)
+
+  let on_paint widget handler =
+    Event_registry.rebind
+      (widget_key widget "paint")
+      ~make_callback:(fun slot ->
+        Obj.repr (fun _widget painter width height _user ->
+            match Atomic.get slot with
+            | None -> ()
+            | Some handler ->
+                Raven_common.Helpers.protect "custom paint" (fun () ->
+                    (Obj.obj handler : paint_handler)
+                      (of_raw painter) ~width ~height)))
+      ~install:(fun callback ->
+        Raw_draw.rcustom_set_paint_callback
+          (Internal.widget_to_rid widget)
+          (Some (Obj.obj callback)) Ctypes.null)
+      (Obj.repr handler)
+
+  let on_measure widget handler =
+    Event_registry.rebind
+      (widget_key widget "measure")
+      ~make_callback:(fun slot ->
+        Obj.repr (fun _widget width height _user ->
+            width <-@ 0.0;
+            height <-@ 0.0;
+            match Atomic.get slot with
+            | None -> ()
+            | Some handler ->
+                Raven_common.Helpers.protect "custom measure" (fun () ->
+                    let measured_width, measured_height =
+                      (Obj.obj handler : measure_handler) ()
+                    in
+                    width <-@ measured_width;
+                    height <-@ measured_height)))
+      ~install:(fun callback ->
+        Raw_draw.rcustom_set_measure_callback
+          (Internal.widget_to_rid widget)
+          (Some (Obj.obj callback)) Ctypes.null)
+      (Obj.repr handler)
+end
