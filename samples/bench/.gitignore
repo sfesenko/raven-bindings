@@ -1,0 +1,6 @@
+/.err.*
+/.out.*
+/.time.*
+/run_all.log
+/__pycache__/
+/*.pyc
