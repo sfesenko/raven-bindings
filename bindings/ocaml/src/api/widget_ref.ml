@@ -1,17 +1,17 @@
 type t = {
   window : Types.window;
   name : string;
-  mutable cached : Types.widget option;
+  cached : Types.widget option Atomic.t;
 }
 
-let create window name = { window; name; cached = None }
+let create window name = { window; name; cached = Atomic.make None }
 
 let get reference =
-  match reference.cached with
+  match Atomic.get reference.cached with
   | Some widget when Widget.is_valid widget -> Some widget
   | _ ->
       let found = Widget.find reference.window reference.name in
-      reference.cached <- found;
+      Atomic.set reference.cached found;
       found
 
 let get_exn reference =
@@ -21,7 +21,7 @@ let get_exn reference =
       failwith
         (Printf.sprintf "Raven widget '%s' was not found" reference.name)
 
-let invalidate reference = reference.cached <- None
+let invalidate reference = Atomic.set reference.cached None
 
 let window reference = reference.window
 let name reference = reference.name

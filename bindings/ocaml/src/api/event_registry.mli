@@ -14,6 +14,9 @@ type entry = {
   install : Obj.t -> unit;
 }
 
+(** Installs [handler] for [key]. The event name in the key must identify one
+    callback shape: binding the same key again replaces its handler and reuses
+    the native callback the first binding installed. *)
 val rebind :
   key ->
   make_callback:(Obj.t option Atomic.t -> Obj.t) ->
@@ -22,7 +25,8 @@ val rebind :
   Subscription.t
 
 (** Drops the cached callback for every widget or window that Raven no longer
-    knows. Global callbacks stay until [clear]. *)
+    knows. Global callbacks stay until [clear]. Runs on the UI thread with the
+    rest of the widget tree, so the validity checks cannot race a destroy. *)
 val prune : unit -> unit
 
 (** Forgets every callback. Call after [Rshutdown]. *)

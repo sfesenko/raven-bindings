@@ -35,6 +35,8 @@ end) = struct
     with_lock (fun () ->
         Hashtbl.replace actions name handler;
         Hashtbl.replace callbacks name callback;
+        (* raction_bind only stores the pointer: the lock keeps the closure
+           reachable until C owns it, and keeps concurrent binds in order. *)
         C.raction_bind name (Some callback) null)
 
   let action_bind_with_parameters name signature handler =
@@ -98,6 +100,8 @@ end) = struct
     in
     with_lock (fun () ->
         prune_timers ();
+        (* rtimer_create only stores the callback; the timer fires later,
+           outside this lock. *)
         let id = C.rtimer_create seconds repeating (Some callback) null in
         if Unsigned.UInt32.compare id r_invalid_id = 0 then
           invalid_arg "timer_start: Raven could not create the timer";
@@ -121,12 +125,7 @@ end) = struct
         Helpers.protect "error callback" (fun () -> handler code severity detail)
 
   let error_set_callback handler =
-    let wrapped =
-      Option.map
-        (fun function_ code severity detail -> function_ code severity detail)
-        handler
-    in
-    Atomic.set error_slot wrapped;
+    Atomic.set error_slot handler;
     C.rerror_set_callback (Some error_callback)
 
   (* Raven is going away: release every closure the binding retained, so a

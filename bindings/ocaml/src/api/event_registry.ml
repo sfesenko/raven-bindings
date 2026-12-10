@@ -21,31 +21,38 @@ let with_lock function_ =
   Fun.protect ~finally:(fun () -> Mutex.unlock mutex) function_
 
 let rebind key ~make_callback ~install handler =
-  with_lock (fun () ->
-      let entry =
-        match Hashtbl.find_opt table key with
-        | Some entry -> entry
-        | None ->
-            let slot = Atomic.make None in
-            let entry = {
-              token = 0;
-              slot;
-              callback = make_callback slot;
-              install;
-            } in
-            Hashtbl.replace table key entry;
-            entry
-      in
-      incr next_token;
-      let token = !next_token in
-      entry.token <- token;
-      (* The slot is set before the native pointer: a callback that fires
-         immediately already sees the handler. *)
-      Atomic.set entry.slot (Some handler);
-      entry.install entry.callback;
-      Subscription.create (fun () ->
-          with_lock (fun () ->
-              if entry.token = token then Atomic.set entry.slot None)))
+  let entry, token =
+    with_lock (fun () ->
+        let entry =
+          match Hashtbl.find_opt table key with
+          | Some entry -> entry
+          | None ->
+              let slot = Atomic.make None in
+              let entry = {
+                token = 0;
+                slot;
+                callback = make_callback slot;
+                install;
+              } in
+              Hashtbl.replace table key entry;
+              entry
+        in
+        incr next_token;
+        let token = !next_token in
+        entry.token <- token;
+        (* The slot is set before the native pointer: a callback that fires
+           immediately already sees the handler. *)
+        Atomic.set entry.slot (Some handler);
+        (entry, token))
+  in
+  (* Install outside the lock: a refused handle reports through the error
+     callback, which may call back into this module. The entry (and so the
+     callback Raven is about to store) stays reachable here and in the table,
+     and two rebinds of one key install the same callback. *)
+  entry.install entry.callback;
+  Subscription.create (fun () ->
+      with_lock (fun () ->
+          if entry.token = token then Atomic.set entry.slot None))
 
 let valid_key = function
   | Widget (rid, _) -> Raw_widget.rwidget_is_valid rid

@@ -69,7 +69,7 @@ module Custom = struct
 
   let on_paint widget handler =
     Event_registry.rebind
-      (widget_key widget "paint")
+      (widget_key widget "custom.paint")
       ~make_callback:(fun slot ->
         Obj.repr (fun _widget painter width height _user ->
             match Atomic.get slot with
@@ -86,18 +86,26 @@ module Custom = struct
 
   let on_measure widget handler =
     Event_registry.rebind
-      (widget_key widget "measure")
+      (widget_key widget "custom.measure")
       ~make_callback:(fun slot ->
+        let last_width = ref 0.0 in
+        let last_height = ref 0.0 in
         Obj.repr (fun _widget width height _user ->
-            width <-@ 0.0;
-            height <-@ 0.0;
             match Atomic.get slot with
-            | None -> ()
+            | None ->
+                width <-@ 0.0;
+                height <-@ 0.0
             | Some handler ->
+                (* A handler that raises keeps the last size instead of
+                   collapsing the widget to 0 x 0. *)
+                width <-@ !last_width;
+                height <-@ !last_height;
                 Raven_common.Helpers.protect "custom measure" (fun () ->
                     let measured_width, measured_height =
                       (Obj.obj handler : measure_handler) ()
                     in
+                    last_width := measured_width;
+                    last_height := measured_height;
                     width <-@ measured_width;
                     height <-@ measured_height)))
       ~install:(fun callback ->

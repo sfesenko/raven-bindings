@@ -59,7 +59,8 @@ Semantics:
   `Types.resource` and `Types.timer` are distinct types; no `rid`, `Unsigned`
   or Ctypes value appears in a `Raven` signature. APIs that accept a window or
   a widget use `Types.target` (`Window_target` / `Widget_target`). Use
-  `Types.resource` only for the APIs whose C contract says “any resource”.
+  `Types.resource` for tray, effect and PDF document handles, and for the
+  APIs whose C contract says “any resource”.
 - **Enums are variants.** Every C enum is a module in `Types`, with a case per
   value and `Unknown of int` for forward compatibility
   (`Types.Widget_type.Tab_view`, `Types.Visibility.Collapsed`).
@@ -94,6 +95,12 @@ Semantics:
   Raven's C frames. Raw callbacks are not wrapped for you: use
   `Raven.Raw.Helpers.protect` in their body and keep the closure reachable
   while Raven may call it.
+
+The callback API changed in this release: `Action.unbind` and
+`Action.subscription` are gone, `Action.bind` and
+`Action.set_default_handler` return a `Subscription.t`, and clearing the
+default handler is `Subscription.dispose` instead of
+`Action.set_default_handler None`.
 
 ## Widget references
 
@@ -139,6 +146,9 @@ frames through the raw API (`Raw.Core.draw_frame`, `Testing.test_pump`,
 `Testing.test_frames`) skips that pruning; the entries then stay until
 `Core.shutdown`. They are inert: a Rid carries a generation, so a reused slot
 never matches the old key.
+
+Disposing a `Window.on_close` subscription restores Raven's no-handler
+default: the window is allowed to close.
 
 ## Custom widgets
 

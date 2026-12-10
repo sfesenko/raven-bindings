@@ -29,6 +29,8 @@ val is_builtin : string -> bool
 (** Whether the built-in actions run. *)
 val set_builtins : bool -> unit
 
-(** Releases the subscription identities. [Core.shutdown] calls it; a later
-    init starts clean. *)
+(** Releases the subscription identities. [Core.shutdown] calls it after
+    Raven has stopped. Do not call it while the application runs: the native
+    bindings stay installed, so their handlers keep firing but can no longer
+    be disposed through their subscriptions. *)
 val clear : unit -> unit

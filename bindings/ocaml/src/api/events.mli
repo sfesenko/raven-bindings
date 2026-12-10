@@ -26,6 +26,9 @@ module List_view : sig
 end
 
 module Window : sig
+  (** [on_close window handler] runs [handler] when the user asks to close
+      [window]. Returning [true] closes it; [false] keeps it open. A handler
+      that raises is reported and also keeps it open. *)
   val on_close : Types.window -> (unit -> bool) -> Subscription.t
   val on_resize : Types.window -> (int -> int -> unit) -> Subscription.t
 end
@@ -39,10 +42,11 @@ module Core : sig
   val on_device_reset : (unit -> unit) -> Subscription.t
 end
 
-(** Test hooks for callbacks the null backend cannot produce. *)
+(** Test hooks for callbacks the null backend cannot produce. They invoke
+    the callback installed by the corresponding subscription, if any. *)
 module Test : sig
-  val widget : Types.widget -> string -> Obj.t option
-  val window : Types.window -> string -> Obj.t option
-  val global : string -> Obj.t option
-  val count : unit -> int
+  val close : Types.window -> bool
+  val device_reset : unit -> unit
+  val reload : string -> bool -> unit
+  val entry_count : unit -> int
 end

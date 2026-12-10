@@ -27,6 +27,8 @@ let _document_destroy : Types.document -> unit = Xml.document_destroy
 let _font_set : widget:Types.widget -> font:Types.font option -> unit = Widget.set_font
 let _theme_font : Types.font -> unit = Style.theme_set_font
 let _wallpaper : unit -> Types.texture option = Style.theme_get_wallpaper
+let _pdf_document : unit -> (Types.resource, Error.t) result =
+  Controls.pdf_document_create
 
 (* The generated callback type of the raw layer: a text that may be NULL
    arrives as None. *)
@@ -272,6 +274,32 @@ let () =
          && survived
          && stopped
      | _ -> false);
+  check "a throwing custom measure keeps the last size"
+    (match Window.create "custom-error" ~width:200 ~height:120,
+           Widget.create Types.Widget_type.Custom with
+     | Ok window, Ok widget ->
+         Widget.slot_set_halign widget Types.Rh_align.Left;
+         Widget.slot_set_valign widget Types.Rv_align.Top;
+         Window.set_content ~window ~widget;
+         let first = Custom.on_measure widget (fun () -> 40.0, 20.0) in
+         ignore (Core.draw_frame ());
+         let _, _, before_width, before_height = Widget.get_rect widget in
+         Subscription.dispose first;
+         let attempts = ref 0 in
+         let throwing =
+           Custom.on_measure widget (fun () ->
+               incr attempts;
+               failwith "measure failed")
+         in
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         let _, _, width, height = Widget.get_rect widget in
+         Subscription.dispose throwing;
+         Window.destroy window;
+         !attempts > 0
+         && Float.abs (width -. before_width) <= 1.0
+         && Float.abs (height -. before_height) <= 1.0
+     | _ -> false);
   check "custom paint fires and unsubscribes"
     (match Window.create "custom-paint" ~width:200 ~height:120,
            Widget.create Types.Widget_type.Custom with
@@ -348,6 +376,67 @@ let () =
               Subscription.dispose fresh;
               Window.destroy window;
               fired && survived && stopped && rebound));
+  check "a button handler can dispose and subscribe again"
+    (match Window.create_from_xml
+             "<Window Title='event-reentrant' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find window "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let clicks = ref 0 in
+              let current = ref None in
+              let rec handler () =
+                incr clicks;
+                (match !current with
+                 | Some subscription -> Subscription.dispose subscription
+                 | None -> ());
+                current := Some (Events.Button.on_clicked button handler)
+              in
+              current := Some (Events.Button.on_clicked button handler);
+              ignore (Testing.test_click button);
+              let reentered = !clicks = 1 in
+              (match !current with
+               | Some subscription -> Subscription.dispose subscription
+               | None -> ());
+              ignore (Testing.test_click button);
+              let stopped = !clicks = 1 in
+              Window.destroy window;
+              reentered && stopped));
+  check "event disposal from another domain stops callbacks"
+    (match Window.create_from_xml
+             "<Window Title='event-domain' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find window "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let clicks = Atomic.make 0 in
+              let subscription =
+                Events.Button.on_clicked button (fun () -> Atomic.incr clicks)
+              in
+              let domains =
+                List.init 4 (fun _ ->
+                    Domain.spawn (fun () ->
+                        for _ = 1 to 64 do
+                          Subscription.dispose subscription
+                        done))
+              in
+              for _ = 1 to 64 do
+                ignore (Testing.test_click button)
+              done;
+              List.iter Domain.join domains;
+              let after = Atomic.get clicks in
+              for _ = 1 to 8 do
+                ignore (Testing.test_click button)
+              done;
+              let stopped = Atomic.get clicks = after in
+              Window.destroy window;
+              stopped));
   check "checkbox event receives the new state"
     (match Widget.create Types.Widget_type.Checkbox, Window.create "event-check" ~width:120 ~height:80 with
      | Ok checkbox, Ok window ->
@@ -366,22 +455,24 @@ let () =
     (match Window.create "event-close" ~width:120 ~height:80 with
      | Error _ -> false
      | Ok window ->
-         let closed = ref false in
          let subscription =
-           Events.Window.on_close window (fun () ->
-               closed := true;
-               false)
+           Events.Window.on_close window (fun () -> false)
          in
-         let callback =
-           match Events.Test.window window "close" with
-           | Some callback ->
-               (Obj.obj callback : Raw.Types.r_window_close_callback)
-           | None -> fun _ _ -> 1
-         in
-         let allowed = callback (Raw.Handle.window_to_rid window) Ctypes.null in
+         let allowed = Events.Test.close window in
          Subscription.dispose subscription;
          Window.destroy window;
-         !closed && allowed = 0);
+         not allowed);
+  check "a throwing window close handler keeps the window open"
+    (match Window.create "event-close-error" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let subscription =
+           Events.Window.on_close window (fun () -> failwith "save failed")
+         in
+         let allowed = Events.Test.close window in
+         Subscription.dispose subscription;
+         Window.destroy window;
+         not allowed);
   check "frame event fires"
     (let frames = ref 0 in
      let subscription = Events.Core.on_frame (fun _ -> incr frames) in
@@ -394,12 +485,7 @@ let () =
      let subscription =
        Events.Core.on_device_reset (fun () -> incr resets)
      in
-     let callback =
-       match Events.Test.global "device_reset" with
-       | Some callback -> (Obj.obj callback : Raw.Types.r_device_reset_callback)
-       | None -> fun _ -> ()
-     in
-     callback Ctypes.null;
+     Events.Test.device_reset ();
      Subscription.dispose subscription;
      !resets = 1);
   check "xml reload event receives the path and result"
@@ -407,14 +493,172 @@ let () =
      let subscription =
        Events.Xml.on_reload (fun path ok -> reloads := (path, ok) :: !reloads)
      in
-     let callback =
-       match Events.Test.global "reload" with
-       | Some callback -> (Obj.obj callback : Raw.Types.r_xml_reload_callback)
-       | None -> fun _ _ _ -> ()
-     in
-     callback "ui.xml" 1 Ctypes.null;
+     Events.Test.reload "ui.xml" true;
      Subscription.dispose subscription;
      !reloads = [("ui.xml", true)]);
+  check "slider event fires, rebinds and stops"
+    (match Window.create "event-slider" ~width:240 ~height:120,
+           Widget.create Types.Widget_type.Slider with
+     | Ok window, Ok slider ->
+         Window.set_content ~window ~widget:slider;
+         Controls.slider_set_range slider ~minimum:0.0 ~maximum:100.0;
+         Controls.slider_set_value slider 0.0;
+         ignore (Core.draw_frame ());
+         let stale = ref 0 in
+         let current = ref 0.0 in
+         let old = Events.Slider.on_changed slider (fun _ -> incr stale) in
+         let fresh =
+           Events.Slider.on_changed slider (fun value -> current := value)
+         in
+         ignore (Testing.test_drag slider ~dx:40.0 ~dy:0.0);
+         let rebound = !stale = 0 && !current > 0.0 in
+         let before = !current in
+         Subscription.dispose fresh;
+         Controls.slider_set_value slider 0.0;
+         ignore (Testing.test_drag slider ~dx:40.0 ~dy:0.0);
+         let stopped = !current = before in
+         Subscription.dispose old;
+         Window.destroy window;
+         rebound && stopped
+     | _ -> false);
+  check "text input events fire and stop"
+    (match Window.create "event-text" ~width:240 ~height:80,
+           Widget.create Types.Widget_type.Text_input with
+     | Ok window, Ok input ->
+         Window.set_content ~window ~widget:input;
+         ignore (Core.draw_frame ());
+         let changed = ref [] in
+         let committed = ref [] in
+         let changed_subscription =
+           Events.Text_input.on_changed input (fun text ->
+               changed := text :: !changed)
+         in
+         let committed_subscription =
+           Events.Text_input.on_committed input (fun text ->
+               committed := text :: !committed)
+         in
+         ignore (Testing.test_type_text (Types.Widget_target input) "hi");
+         ignore
+           (Testing.test_key (Types.Widget_target input)
+              ~key:Types.Key.Enter ~modifiers:(Types.Modifier.of_int 0));
+         let fired = !changed <> [] && !committed <> [] in
+         let changed_count = List.length !changed in
+         let committed_count = List.length !committed in
+         Subscription.dispose changed_subscription;
+         Subscription.dispose committed_subscription;
+         Controls.text_input_set_text input "";
+         ignore (Testing.test_type_text (Types.Widget_target input) "x");
+         ignore
+           (Testing.test_key (Types.Widget_target input)
+              ~key:Types.Key.Enter ~modifiers:(Types.Modifier.of_int 0));
+         let stopped =
+           List.length !changed = changed_count
+           && List.length !committed = committed_count
+         in
+         Window.destroy window;
+         fired && stopped
+     | _ -> false);
+  check "tab view event fires and stops"
+    (match Window.create "event-tabs" ~width:320 ~height:200,
+           Widget.create Types.Widget_type.Tab_view,
+           Widget.create Types.Widget_type.Border,
+           Widget.create Types.Widget_type.Border with
+     | Ok window, Ok tabs, Ok first_page, Ok second_page ->
+         Window.set_content ~window ~widget:tabs;
+         ignore (Layout.tab_view_add_tab tabs "first tab" first_page);
+         ignore (Layout.tab_view_add_tab tabs "second tab" second_page);
+         Layout.tab_view_set_active tabs 1;
+         ignore (Core.draw_frame ());
+         let changes = ref [] in
+         let subscription =
+           Events.Tab_view.on_changed tabs (fun index ->
+               changes := index :: !changes)
+         in
+         ignore
+           (Testing.test_click_at (Types.Widget_target tabs)
+              ~x:10.0 ~y:10.0 ~button:Types.Mouse_button.Left ~clicks:1
+              ~modifiers:(Types.Modifier.of_int 0));
+         let fired = !changes = [ 0 ] in
+         let before = List.length !changes in
+         Layout.tab_view_set_active tabs 1;
+         Subscription.dispose subscription;
+         ignore
+           (Testing.test_click_at (Types.Widget_target tabs)
+              ~x:10.0 ~y:10.0 ~button:Types.Mouse_button.Left ~clicks:1
+              ~modifiers:(Types.Modifier.of_int 0));
+         let stopped = List.length !changes = before in
+         Window.destroy window;
+         fired && stopped
+     | _ -> false);
+  check "list view event fires and stops"
+    (match Window.create "event-list" ~width:240 ~height:160,
+           Widget.create Types.Widget_type.List_view with
+     | Ok window, Ok list_view ->
+         Window.set_content ~window ~widget:list_view;
+         ignore (Controls.list_view_add_item list_view "one");
+         ignore (Controls.list_view_add_item list_view "two");
+         Controls.list_view_set_selected list_view (-1);
+         ignore (Core.draw_frame ());
+         let changes = ref [] in
+         let subscription =
+           Events.List_view.on_selection_changed list_view
+             (fun index -> changes := index :: !changes)
+         in
+         ignore
+           (Testing.test_click_at (Types.Widget_target list_view)
+              ~x:10.0 ~y:10.0 ~button:Types.Mouse_button.Left ~clicks:1
+              ~modifiers:(Types.Modifier.of_int 0));
+         let fired = !changes = [ 0 ] in
+         let before = List.length !changes in
+         Controls.list_view_set_selected list_view (-1);
+         Subscription.dispose subscription;
+         ignore
+           (Testing.test_click_at (Types.Widget_target list_view)
+              ~x:10.0 ~y:10.0 ~button:Types.Mouse_button.Left ~clicks:1
+              ~modifiers:(Types.Modifier.of_int 0));
+         let stopped = List.length !changes = before in
+         Window.destroy window;
+         fired && stopped
+     | _ -> false);
+  check "window resize event fires and stops"
+    (match Window.create "event-resize" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let sizes = ref [] in
+         let subscription =
+           Events.Window.on_resize window (fun width height ->
+               sizes := (width, height) :: !sizes)
+         in
+         Window.set_size window ~width:200 ~height:100;
+         let fired = List.mem (200, 100) !sizes in
+         let before = List.length !sizes in
+         Subscription.dispose subscription;
+         Window.set_size window ~width:240 ~height:120;
+         let stopped = List.length !sizes = before in
+         Window.destroy window;
+         fired && stopped);
+  check "destroyed widget callbacks are pruned"
+    (let before = Events.Test.entry_count () in
+     match Window.create_from_xml
+             "<Window Title='event-prune' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find window "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let subscription =
+                Events.Button.on_clicked button (fun () -> ())
+              in
+              let bound = Events.Test.entry_count () = before + 1 in
+              Window.destroy window;
+              for _ = 1 to 60 do
+                ignore (Core.draw_frame ())
+              done;
+              let pruned = Events.Test.entry_count () <= before in
+              Subscription.dispose subscription;
+              bound && pruned));
   check "font_create reports a refused buffer"
     (match Resources.font_create "not a font" with
      | Error _ -> true
@@ -426,6 +670,15 @@ let () =
   check "font_measure_text accepts None"
     (let width, height = Resources.font_measure_text None 12.0 "x" in
      width >= 0.0 && height >= 0.0);
+  check "a PDF document is one resource handle"
+    (match Controls.pdf_document_create () with
+     | Error _ -> false
+     | Ok document ->
+         ignore
+           (Controls.pdf_document_add_page document ~width:200.0 ~height:100.0);
+         let pages = Controls.pdf_document_get_page_count document in
+         Controls.pdf_document_delete document;
+         pages = 1);
   check "a creator reports a refused handle"
     (match Widget.create (Types.Widget_type.Unknown 9999) with
      | Ok _ -> false
