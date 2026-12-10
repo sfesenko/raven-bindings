@@ -45,7 +45,7 @@ let () =
         | Some status -> Controls.label_set_text status "ready"
         | None -> ());
        (match Action.bind "quit" (fun _sender _action -> Core.quit 0) with
-        | Ok subscription -> Action.unbind subscription
+        | Ok subscription -> Subscription.dispose subscription
         | Error error -> prerr_endline (Error.to_string error));
        Window.destroy window
    | Error error -> prerr_endline (Error.to_string error));
@@ -75,10 +75,12 @@ Semantics:
   uses `R_INVALID_ID` for a default or a removal, such as
   `Resources.font_set_variant` and `Resources.font_measure_text`, take an
   `option` too.
-- **Callbacks are explicit.** `Action.bind` returns a subscription that
-  `Action.unbind` releases; `Core.timer_start` returns a `timer` and
-  `Core.timer_stop` removes it; `Error.set_callback` replaces or clears the
-  handler. The binding keeps every closure alive until then.
+- **Callbacks are explicit.** `Action.bind`, `Custom.on_paint`,
+  `Custom.on_measure` and the `Events` subscriptions return a
+  `Subscription.t`; `Subscription.dispose` releases it. `Core.timer_start`
+  returns a `timer` and `Core.timer_stop` removes it. `Error.set_callback`
+  replaces or clears the handler. The binding keeps every closure alive until
+  the subscription is disposed or Raven shuts down.
 - **Programmer errors are not hidden.** Passing an invalid handle is a bug;
   the binding does not validate every handle at the boundary. Constructors and
   loaders return `result`, and `Window.is_valid`, `Widget.is_valid`,
@@ -88,6 +90,72 @@ Semantics:
   Raven's C frames. Raw callbacks are not wrapped for you: use
   `Raven.Raw.Helpers.protect` in their body and keep the closure reachable
   while Raven may call it.
+
+## Widget references
+
+`Widget_ref` remembers a widget name and re-finds it when the handle became
+stale after a live reload:
+
+```ocaml
+let status = Widget_ref.create window "status" in
+match Widget_ref.get status with
+| Some widget -> Controls.label_set_text widget "ready"
+| None -> prerr_endline "ui.xml has no status widget"
+```
+
+`Widget_ref.get_exn` raises `Failure` with the name; `Widget_ref.invalidate`
+drops the cached handle.
+
+## Typed events
+
+`Events` wraps the common widget and lifecycle callbacks. Every subscription
+is a `Subscription.t`:
+
+```ocaml
+let clicks = Events.Button.on_clicked button (fun () -> incr count) in
+let closed = Events.Window.on_close window (fun () -> save (); true) in
+(* ... *)
+Subscription.dispose clicks;
+Subscription.dispose closed
+```
+
+The module also has `Checkbox.on_changed`, `Slider.on_changed`,
+`Text_input.on_changed` / `on_committed`, `Tab_view.on_changed`,
+`List_view.on_selection_changed`, `Window.on_resize`, `Xml.on_reload`,
+`Core.on_frame` and `Core.on_device_reset`.
+
+The handlers run on the UI thread for these events. A callback may still be in
+flight when its subscription is disposed; it is safe, but it can run once
+after `Subscription.dispose` returns. Touch, pen, gesture, drop, input and
+viewport-draw callbacks remain raw.
+
+## Custom widgets
+
+A `Widget_type.Custom` widget paints through `Painter` and reports its size
+through `Custom.on_measure`:
+
+```ocaml
+let measure = Custom.on_measure widget (fun () -> 160.0, 80.0) in
+let paint =
+  Custom.on_paint widget (fun painter ~width ~height ->
+      Painter.rect painter
+        { Rect.x = 0.0; y = 0.0; width; height }
+        ~radius:8.0 (Color.rgba 0.2 0.5 0.9 1.0);
+      Painter.circle painter
+        ~x:(width /. 2.0) ~y:(height /. 2.0) ~radius:18.0
+        (Color.rgba 1.0 0.8 0.2 1.0))
+in
+(* ... *)
+Subscription.dispose measure;
+Subscription.dispose paint
+```
+
+`Painter` has `rect`, `rect_outline`, `circle`, `line`, `curve`, `triangle`,
+`image`, `text`, `push_clip` and `pop_clip`. A painter value is valid only
+while its callback runs. Custom widgets ask for `0 x 0` when they have no
+measure callback; a throwing measure handler leaves that size.
+
+`samples/ocaml/custom_widget` is the complete example.
 
 ## The raw API
 
@@ -147,14 +215,18 @@ RAVEN_LIBRARY=/path/to/libraven.so dune runtest
 PKG_CONFIG_PATH=/path/to/raven/lib/pkgconfig RAVEN_STATIC_TESTS=1 dune runtest
 ```
 
-The sample in `samples/ocaml/widget_factory` runs against both
-implementations:
+The samples in `samples/ocaml` run against both implementations:
 
 ```sh
+cd samples/ocaml/widget_factory
 ./build.sh --test             # dynamic
 ./build.sh --static --test    # static, including the direct-stub pilot test
+
+cd samples/ocaml/custom_widget
+./build.sh --test             # custom measure/paint and typed events
 ```
 
 The tests cover nullable texts, options, enums, creator results, `Widget.find`,
-ownership, XML, tree/dock areas, raw handles, actions across a major GC,
-timers, error callbacks, worker-thread callbacks and Ctypes helpers.
+`Widget_ref`, ownership, XML, tree/dock areas, raw handles, actions across a
+major GC, timers, error callbacks, worker-thread callbacks, custom measure and
+paint callbacks, typed events and Ctypes helpers.

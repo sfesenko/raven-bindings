@@ -30,3 +30,6 @@ val clear : unit -> unit
 
 (** The number of retained callback entries; for tests. *)
 val count : unit -> int
+
+(** The native callback installed for [key]; for tests. *)
+val callback : key -> Obj.t option

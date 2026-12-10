@@ -298,6 +298,111 @@ let () =
          Window.destroy window;
          fired && survived && stopped
      | _ -> false);
+  check "button event fires and unsubscribes"
+    (match Window.create_from_xml
+             "<Window Title='event' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find window "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let clicks = ref 0 in
+              let subscription =
+                Events.Button.on_clicked button (fun () -> incr clicks)
+              in
+              ignore (Testing.test_click button);
+              let fired = !clicks = 1 in
+              Gc.full_major ();
+              Gc.compact ();
+              ignore (Testing.test_click button);
+              let survived = !clicks = 2 in
+              let before = !clicks in
+              Subscription.dispose subscription;
+              ignore (Testing.test_click button);
+              let stopped = !clicks = before in
+              let stale = ref 0 in
+              let current = ref 0 in
+              let old =
+                Events.Button.on_clicked button (fun () -> incr stale)
+              in
+              let fresh =
+                Events.Button.on_clicked button (fun () -> incr current)
+              in
+              Subscription.dispose old;
+              ignore (Testing.test_click button);
+              let rebound = !stale = 0 && !current = 1 in
+              Subscription.dispose fresh;
+              Window.destroy window;
+              fired && survived && stopped && rebound));
+  check "checkbox event receives the new state"
+    (match Widget.create Types.Widget_type.Checkbox, Window.create "event-check" ~width:120 ~height:80 with
+     | Ok checkbox, Ok window ->
+         Window.set_content ~window ~widget:checkbox;
+         let changed = ref None in
+         let subscription =
+           Events.Checkbox.on_changed checkbox (fun value -> changed := Some value)
+         in
+         ignore (Testing.test_click checkbox);
+         let fired = !changed = Some true in
+         Subscription.dispose subscription;
+         Window.destroy window;
+         fired
+     | _ -> false);
+  check "window close event receives and returns the decision"
+    (match Window.create "event-close" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let closed = ref false in
+         let subscription =
+           Events.Window.on_close window (fun () ->
+               closed := true;
+               false)
+         in
+         let callback =
+           match Events.Test.window window "close" with
+           | Some callback ->
+               (Obj.obj callback : Raw.Types.r_window_close_callback)
+           | None -> fun _ _ -> 1
+         in
+         let allowed = callback (Raw.Handle.window_to_rid window) Ctypes.null in
+         Subscription.dispose subscription;
+         Window.destroy window;
+         !closed && allowed = 0);
+  check "frame event fires"
+    (let frames = ref 0 in
+     let subscription = Events.Core.on_frame (fun _ -> incr frames) in
+     ignore (Core.draw_frame ());
+     let fired = !frames > 0 in
+     Subscription.dispose subscription;
+     fired);
+  check "device reset event is installed"
+    (let resets = ref 0 in
+     let subscription =
+       Events.Core.on_device_reset (fun () -> incr resets)
+     in
+     let callback =
+       match Events.Test.global "device_reset" with
+       | Some callback -> (Obj.obj callback : Raw.Types.r_device_reset_callback)
+       | None -> fun _ -> ()
+     in
+     callback Ctypes.null;
+     Subscription.dispose subscription;
+     !resets = 1);
+  check "xml reload event receives the path and result"
+    (let reloads = ref [] in
+     let subscription =
+       Events.Xml.on_reload (fun path ok -> reloads := (path, ok) :: !reloads)
+     in
+     let callback =
+       match Events.Test.global "reload" with
+       | Some callback -> (Obj.obj callback : Raw.Types.r_xml_reload_callback)
+       | None -> fun _ _ _ -> ()
+     in
+     callback "ui.xml" 1 Ctypes.null;
+     Subscription.dispose subscription;
+     !reloads = [("ui.xml", true)]);
   check "font_create reports a refused buffer"
     (match Resources.font_create "not a font" with
      | Error _ -> true

@@ -144,8 +144,10 @@ run_ocaml() {
     dune runtest
   )
   "$ROOT/samples/ocaml/widget_factory/build.sh" --test
+  "$ROOT/samples/ocaml/custom_widget/build.sh" --test
   if ((FULL)); then
     "$ROOT/samples/ocaml/widget_factory/build.sh" --static --test
+    "$ROOT/samples/ocaml/custom_widget/build.sh" --static --test
   fi
 }
 

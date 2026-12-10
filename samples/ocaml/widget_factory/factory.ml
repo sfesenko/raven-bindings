@@ -326,7 +326,7 @@ let dock_action _sender action =
 
 let quit _sender _action = Core.quit 0
 
-let subscriptions : (string, Action.subscription) Hashtbl.t = Hashtbl.create 32
+let subscriptions : (string, Subscription.t) Hashtbl.t = Hashtbl.create 32
 
 let bind name handler =
   match Action.bind name handler with
@@ -339,7 +339,7 @@ let bind name handler =
 let unbind name =
   match Hashtbl.find_opt subscriptions name with
   | Some subscription ->
-      Action.unbind subscription;
+      Subscription.dispose subscription;
       Hashtbl.remove subscriptions name
   | None -> ()
 

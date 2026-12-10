@@ -26,6 +26,10 @@ val make_zeroed : ('a, 's) structured typ -> ('a, 's) structured
     standard error instead of letting it unwind into Raven's C frames. *)
 val protect : string -> (unit -> unit) -> unit
 
+(** [protect_ret what function_ fallback] is [protect] for a callback whose C
+    return value decides what Raven does; an exception returns [fallback]. *)
+val protect_ret : string -> (unit -> 'a) -> 'a -> 'a
+
 (** [with_c_string text f] gives [f] a NUL-terminated copy of [text] that lives
     while [f] runs: for a structure field of type [char ptr], which C must be
     able to read after the call. *)

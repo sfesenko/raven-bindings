@@ -1,0 +1,48 @@
+(** Typed subscriptions for the common widget and lifecycle callbacks. *)
+
+module Button : sig
+  val on_clicked : Types.widget -> (unit -> unit) -> Subscription.t
+end
+
+module Checkbox : sig
+  val on_changed : Types.widget -> (bool -> unit) -> Subscription.t
+end
+
+module Slider : sig
+  val on_changed : Types.widget -> (float -> unit) -> Subscription.t
+end
+
+module Text_input : sig
+  val on_changed : Types.widget -> (string -> unit) -> Subscription.t
+  val on_committed : Types.widget -> (string -> unit) -> Subscription.t
+end
+
+module Tab_view : sig
+  val on_changed : Types.widget -> (int -> unit) -> Subscription.t
+end
+
+module List_view : sig
+  val on_selection_changed : Types.widget -> (int -> unit) -> Subscription.t
+end
+
+module Window : sig
+  val on_close : Types.window -> (unit -> bool) -> Subscription.t
+  val on_resize : Types.window -> (int -> int -> unit) -> Subscription.t
+end
+
+module Xml : sig
+  val on_reload : (string -> bool -> unit) -> Subscription.t
+end
+
+module Core : sig
+  val on_frame : (float -> unit) -> Subscription.t
+  val on_device_reset : (unit -> unit) -> Subscription.t
+end
+
+(** Test hooks for callbacks the null backend cannot produce. *)
+module Test : sig
+  val widget : Types.widget -> string -> Obj.t option
+  val window : Types.window -> string -> Obj.t option
+  val global : string -> Obj.t option
+  val count : unit -> int
+end

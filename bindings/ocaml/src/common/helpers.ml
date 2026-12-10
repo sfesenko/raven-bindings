@@ -49,6 +49,12 @@ let protect what function_ =
   | exception_ ->
       Printf.eprintf "raven: %s: %s\n%!" what (Printexc.to_string exception_)
 
+let protect_ret what function_ fallback =
+  try function_ () with
+  | exception_ ->
+      Printf.eprintf "raven: %s: %s\n%!" what (Printexc.to_string exception_);
+      fallback
+
 (* The C strings below live in C memory that outlives a minor collection;
    String_val does not, so a structure field can only be filled from a copy. *)
 let c_string text =

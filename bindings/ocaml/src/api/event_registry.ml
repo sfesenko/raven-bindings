@@ -62,3 +62,9 @@ let clear () =
   with_lock (fun () -> Hashtbl.reset table)
 
 let count () = with_lock (fun () -> Hashtbl.length table)
+
+let callback key =
+  with_lock (fun () ->
+      match Hashtbl.find_opt table key with
+      | Some entry -> Some entry.callback
+      | None -> None)
