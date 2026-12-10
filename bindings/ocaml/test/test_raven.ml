@@ -304,7 +304,7 @@ let () =
        Gc.full_major ();
        Gc.compact ();
        Action.fire "test.action" ();
-       Action.unbind subscription;
+       Subscription.dispose subscription;
        check "Action.bind keeps the handler alive" (!fired = 2)
    | Error _ -> check "Action.bind keeps the handler alive" false);
 
@@ -314,13 +314,26 @@ let () =
    | Ok first ->
        (match Action.bind "test.rebind" (fun _ _ -> rebound := !rebound + 10) with
         | Error _ ->
-            Action.unbind first;
+            Subscription.dispose first;
             check "an old Action subscription keeps the new binding" false
         | Ok second ->
-            Action.unbind first;
+            Subscription.dispose first;
             Action.fire "test.rebind" ();
             check "an old Action subscription keeps the new binding" (!rebound = 10);
-            Action.unbind second));
+            Subscription.dispose second));
+  let default_calls = ref 0 in
+  let default = Action.set_default_handler (fun _sender _action -> incr default_calls) in
+  Action.fire "test.default" ();
+  let default_fired = !default_calls = 1 in
+  Subscription.dispose default;
+  Action.fire "test.default" ();
+  check "default action handler is replaceable and disposable"
+    (default_fired && !default_calls = 1);
+  let disposed = ref 0 in
+  let once = Subscription.create (fun () -> incr disposed) in
+  Subscription.dispose once;
+  Subscription.dispose once;
+  check "Subscription.dispose is idempotent" (!disposed = 1);
 
   (* A timer handler is retained by the binding: a full GC does not collect it. *)
   let ticks = ref 0 in
@@ -340,6 +353,32 @@ let () =
   Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "no such window";
   check "error callback fires after a major GC" (!errors > 0);
   Error.set_callback None;
+
+  (* Error callbacks may run on worker threads while the handler is replaced
+     or cleared: the native callback stays installed and reads the new slot. *)
+  let reported = Atomic.make 0 in
+  Error.set_callback (Some (fun _ -> ignore (Atomic.fetch_and_add reported 1)));
+  let domains =
+    List.init 8 (fun _ ->
+        Domain.spawn (fun () ->
+            for _ = 1 to 128 do
+              Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "worker error"
+            done))
+  in
+  for _ = 1 to 128 do
+    Error.set_callback None;
+    Error.set_callback (Some (fun _ -> ignore (Atomic.fetch_and_add reported 1)))
+  done;
+  List.iter Domain.join domains;
+  Gc.full_major ();
+  Gc.compact ();
+  check "worker errors survive callback replacement" (Atomic.get reported > 0);
+  Error.set_callback None;
+  Gc.full_major ();
+  Gc.compact ();
+  let before = Atomic.get reported in
+  Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "after clear";
+  check "clearing the error callback stops reports" (Atomic.get reported = before);
 
   (* Raven calls task callbacks from worker threads: the binding takes the
      OCaml runtime lock and registers the thread. *)

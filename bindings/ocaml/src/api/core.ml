@@ -43,8 +43,24 @@ let init ?(desc = default_init_desc) () =
 
 let shutdown () =
   Raw_core.rshutdown ();
+  Event_registry.clear ();
   Raw_core.clear_callbacks ();
   Action.clear ()
+
+let frames = ref 0
+
+let prune_callbacks () =
+  incr frames;
+  if !frames mod 60 = 0 then Event_registry.prune ()
+
+let draw_frame () =
+  prune_callbacks ();
+  Core_generated.draw_frame ()
+
+let wait_frame timeout_seconds =
+  let running = Core_generated.wait_frame timeout_seconds in
+  prune_callbacks ();
+  running
 
 type memory_stats = {
   used_bytes : int64;

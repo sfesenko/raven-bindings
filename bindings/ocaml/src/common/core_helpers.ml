@@ -14,6 +14,12 @@ module Make (C : sig
   val rtimer_destroy : rid -> unit
   val rerror_set_callback : r_error_callback option -> unit
 end) = struct
+  let mutex = Mutex.create ()
+
+  let with_lock function_ =
+    Mutex.lock mutex;
+    Fun.protect ~finally:(fun () -> Mutex.unlock mutex) function_
+
   let actions : (string, rid -> string -> unit) Hashtbl.t = Hashtbl.create 16
 
   (* Ctypes closures are ordinary OCaml values: keep the one passed to C alive
@@ -26,9 +32,10 @@ end) = struct
     let callback sender action _ =
       Helpers.protect ("action " ^ name) (fun () -> handler sender action)
     in
-    Hashtbl.replace actions name handler;
-    Hashtbl.replace callbacks name callback;
-    C.raction_bind name (Some callback) null
+    with_lock (fun () ->
+        Hashtbl.replace actions name handler;
+        Hashtbl.replace callbacks name callback;
+        C.raction_bind name (Some callback) null)
 
   let action_bind_with_parameters name signature handler =
     let callback context _user =
@@ -37,29 +44,32 @@ end) = struct
     (* false: Raven refused the signature and reported the error. It then
        keeps the binding it had, so the table must keep that one too: only a
        binding Raven accepted replaces it. *)
-    if C.raction_bind_with_parameters name signature (Some callback) null then
-      Hashtbl.replace parameter_callbacks name callback
-    else
-      invalid_arg ("action_bind_with_parameters: " ^ name)
+    with_lock (fun () ->
+        if C.raction_bind_with_parameters name signature (Some callback) null then
+          Hashtbl.replace parameter_callbacks name callback
+        else
+          invalid_arg ("action_bind_with_parameters: " ^ name))
 
   let action_unbind name =
-    C.raction_unbind name;
-    Hashtbl.remove actions name;
-    Hashtbl.remove callbacks name;
-    Hashtbl.remove parameter_callbacks name
+    with_lock (fun () ->
+        C.raction_unbind name;
+        Hashtbl.remove actions name;
+        Hashtbl.remove callbacks name;
+        Hashtbl.remove parameter_callbacks name)
 
-  (* The Ctypes closure currently given to Raven, for the same reason. *)
-  let default_handler : r_action_callback option ref = ref None
+  (* The native default-action callback is installed once and reads this slot:
+     clearing the handler must not free the closure a worker may still call. *)
+  let default_slot : (rid -> string -> unit) option Atomic.t = Atomic.make None
+
+  let default_callback sender action _user =
+    match Atomic.get default_slot with
+    | None -> ()
+    | Some handler ->
+        Helpers.protect "default action" (fun () -> handler sender action)
 
   let action_set_default_handler handler =
-    let callback =
-      Option.map
-        (fun function_ sender action _user ->
-           Helpers.protect "default action" (fun () -> function_ sender action))
-        handler
-    in
-    C.raction_set_default_handler callback null;
-    default_handler := callback
+    Atomic.set default_slot handler;
+    C.raction_set_default_handler (Some default_callback) null
 
   type timer = {
     timer_handler : unit -> unit;
@@ -83,41 +93,50 @@ end) = struct
 
   let timer_start seconds ~repeating handler =
     if seconds < 0.0 then invalid_arg "timer_start: negative interval";
-    prune_timers ();
     let callback _id _user =
       Helpers.protect "timer" handler
     in
-    let id = C.rtimer_create seconds repeating (Some callback) null in
-    if Unsigned.UInt32.compare id r_invalid_id = 0 then
-      invalid_arg "timer_start: Raven could not create the timer";
-    Hashtbl.replace timers id
-      { timer_handler = handler; timer_callback = callback; repeating };
-    id
+    with_lock (fun () ->
+        prune_timers ();
+        let id = C.rtimer_create seconds repeating (Some callback) null in
+        if Unsigned.UInt32.compare id r_invalid_id = 0 then
+          invalid_arg "timer_start: Raven could not create the timer";
+        Hashtbl.replace timers id
+          { timer_handler = handler; timer_callback = callback; repeating };
+        id)
 
   let timer_stop id =
-    if C.rtimer_is_valid id then C.rtimer_destroy id;
-    Hashtbl.remove timers id
+    with_lock (fun () ->
+        if C.rtimer_is_valid id then C.rtimer_destroy id;
+        Hashtbl.remove timers id)
 
-  (* The Ctypes closure currently given to Raven, for the same reason. *)
-  let error_callback : r_error_callback option ref = ref None
+  (* Errors may be reported from any thread. The native callback is installed
+     once; replacing or clearing the handler only swaps this slot. *)
+  let error_slot : (int -> int -> string -> unit) option Atomic.t = Atomic.make None
+
+  let error_callback code severity detail =
+    match Atomic.get error_slot with
+    | None -> ()
+    | Some handler ->
+        Helpers.protect "error callback" (fun () -> handler code severity detail)
 
   let error_set_callback handler =
-    let callback =
+    let wrapped =
       Option.map
-        (fun function_ code severity detail ->
-           Helpers.protect "error callback" (fun () -> function_ code severity detail))
+        (fun function_ code severity detail -> function_ code severity detail)
         handler
     in
-    C.rerror_set_callback callback;
-    error_callback := callback
+    Atomic.set error_slot wrapped;
+    C.rerror_set_callback (Some error_callback)
 
   (* Raven is going away: release every closure the binding retained, so a
      later init starts clean instead of keeping the old handlers alive. *)
   let clear_callbacks () =
-    Hashtbl.reset actions;
-    Hashtbl.reset callbacks;
-    Hashtbl.reset parameter_callbacks;
-    Hashtbl.reset timers;
-    default_handler := None;
-    error_callback := None
+    with_lock (fun () ->
+        Hashtbl.reset actions;
+        Hashtbl.reset callbacks;
+        Hashtbl.reset parameter_callbacks;
+        Hashtbl.reset timers);
+    Atomic.set default_slot None;
+    Atomic.set error_slot None
 end

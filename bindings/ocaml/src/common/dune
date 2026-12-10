@@ -2,4 +2,4 @@
  (name raven_common)
  (public_name raven-gui.common)
  (modules :standard)
- (libraries ctypes ctypes-foreign))
+ (libraries ctypes ctypes-foreign threads))

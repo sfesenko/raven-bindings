@@ -32,6 +32,7 @@
   device_generated
   dialogs_generated
   draw_generated
+  event_registry
   host_generated
   internal
   layout_generated
@@ -49,5 +50,5 @@
   widget_generated
   window_generated
   xml_generated)
- (libraries raven_common ctypes)
+ (libraries raven_common ctypes threads)
  (default_implementation raven_dynamic))
