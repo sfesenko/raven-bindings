@@ -197,6 +197,38 @@ let () =
             let no_child = Widget.get_child label 0 = None in
             Window.destroy window;
             before && content && no_parent && no_child));
+  check "Widget_ref re-finds across a replaced widget"
+    (match Window.create_from_xml
+             "<Window Title='ref' Width='120' Height='80'><Label Name='target' Text='one'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         let reference = Widget_ref.create window "target" in
+         let first =
+           match Widget_ref.get reference with
+           | Some widget -> Controls.label_get_text widget = "one"
+           | None -> false
+         in
+         (match Controls.label_create "two" with
+          | Error _ ->
+              Window.destroy window;
+              false
+          | Ok replacement ->
+              Widget.set_name replacement "target";
+              Window.set_content ~window ~widget:replacement;
+              let second =
+                match Widget_ref.get reference with
+                | Some widget -> Controls.label_get_text widget = "two"
+                | None -> false
+              in
+              let missing = Widget_ref.get (Widget_ref.create window "absent") = None in
+              let raises =
+                try
+                  ignore (Widget_ref.get_exn (Widget_ref.create window "absent"));
+                  false
+                with Failure _ -> true
+              in
+              Window.destroy window;
+              first && second && missing && raises));
   check "font_create reports a refused buffer"
     (match Resources.font_create "not a font" with
      | Error _ -> true
