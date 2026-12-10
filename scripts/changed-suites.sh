@@ -3,6 +3,9 @@
 #
 #   BASE_SHA=<commit> scripts/changed-suites.sh
 #
+# In GitHub Actions the base is taken from PR_BASE_SHA (pull requests) or
+# PUSH_BEFORE_SHA (pushes) when BASE_SHA is not set.
+#
 # Writes booleans to GITHUB_OUTPUT (or stdout when it is not set):
 # bindgen, build, fsharp, ocaml, luajit, c_nim.
 #
@@ -11,7 +14,7 @@
 # ancestor is still diffed directly, which lists every differing path.
 set -euo pipefail
 
-BASE=${BASE_SHA:-}
+BASE=${BASE_SHA:-${PR_BASE_SHA:-${PUSH_BEFORE_SHA:-}}}
 EMPTY_TREE=$(git hash-object -t tree /dev/null)
 
 if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
@@ -36,7 +39,7 @@ build=0
 
 while IFS= read -r -d '' path; do
   case "$path" in
-    *.md|LICENSE|.gitignore|*/LICENSE|*/.gitignore) continue ;;
+    *.md|LICENSE|.gitignore|*/LICENSE|*/.gitignore|.github/dependabot.yml) continue ;;
     samples/bench/*) continue ;;
   esac
   case "$path" in
@@ -56,8 +59,6 @@ while IFS= read -r -d '' path; do
       bindings=1
       luajit=1
       build=1 ;;
-    bindings/*)
-      bindings=1 ;;
     samples/fsharp/*)
       fsharp=1
       build=1 ;;

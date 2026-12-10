@@ -2,15 +2,18 @@ name: ci
 
 on:
   push:
-    branches: ['**']
+    branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
+  # Cancel superseded pull request runs in progress, but never a running push
+  # to master. A queued run is still superseded by a newer run for the ref.
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RAVEN_SHARED_PREFIX: ${{ github.workspace }}/.ci/raven-shared
@@ -28,14 +31,15 @@ jobs:
       luajit: ${{ steps.filter.outputs.luajit }}
       c_nim: ${{ steps.filter.outputs.c_nim }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Detect changed suites
         id: filter
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: scripts/changed-suites.sh
 
   bindgen:
@@ -44,16 +48,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
-      - uses: actions/setup-python@v7
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: '3.x'
-      - name: Check generated bindings
-        run: python3 tools/bindgen/bindgen.py --check
-      - name: Run generator tests
-        run: python3 -m unittest discover -s tools/bindgen -p 'test_*.py'
+          python-version: '3.12'
+      - name: Run bindgen suite
+        run: scripts/test-all.sh --suite bindgen
 
   raven:
     needs: changes
@@ -61,66 +64,70 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
-      revision: ${{ steps.revision.outputs.sha }}
-      built: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      cache-key: ${{ steps.cache-key.outputs.key }}
     steps:
-      # The submodule is only needed for a build: its gitlink in HEAD gives
-      # the cache key without a checkout.
-      - uses: actions/checkout@v7
-      - name: Get Raven revision
-        id: revision
-        run: echo "sha=$(git rev-parse HEAD:Raven)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # One key for the raven job and every suite job, so the revision and the
+      # build script hash cannot drift between them.
+      - name: Compute Raven cache key
+        id: cache-key
+        run: |
+          build_hash=$(sha256sum scripts/build-raven.sh | cut -d' ' -f1)
+          revision=$(git rev-parse HEAD:Raven)
+          echo "key=raven-v2-ubuntu-24.04-${RUNNER_ARCH}-${revision}-${build_hash}" >> "$GITHUB_OUTPUT"
       - name: Restore Raven prefixes
         id: cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
-          path: .ci/raven-prefixes.tar.gz
-          key: raven-v1-ubuntu-24.04-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-${{ hashFiles('scripts/build-raven.sh') }}
+          path: |
+            .ci/raven-shared
+            .ci/raven-static
+          key: ${{ steps.cache-key.outputs.key }}
       - name: Install build dependencies
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          # libvulkan-dev provides the headers CMake otherwise fetches from
-          # Khronos during every Raven configure.
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             cmake \
             libvulkan-dev \
             libx11-dev \
             pkg-config
-      - name: Check out Raven
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: git submodule update --init --recursive Raven
-      # The pinned commit has no matching release archive; build it once and
-      # share the installed prefixes with every test job.
       - name: Build Raven
         if: steps.cache.outputs.cache-hit != 'true'
         run: scripts/build-raven.sh both "$GITHUB_WORKSPACE/.ci"
-      - name: Package Raven prefixes
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: tar -C .ci -czf .ci/raven-prefixes.tar.gz raven-shared raven-static
       - name: Verify Raven prefixes
         run: |
-          tar -tzf .ci/raven-prefixes.tar.gz | grep -qx 'raven-shared/lib/libraven.so'
-          tar -tzf .ci/raven-prefixes.tar.gz | grep -qx 'raven-static/lib/libraven.a'
+          test -f .ci/raven-shared/lib/libraven.so
+          test -f .ci/raven-static/lib/libraven.a
+      # Uploaded even on a cache hit: a suite job can miss its own cache while
+      # this job hits, and it needs the artifact as the fallback.
       - name: Upload Raven prefixes
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        # The cache alone can serve suite jobs; only a job that actually misses
+        # its cache needs this artifact, and that download will fail loudly.
+        continue-on-error: true
         with:
           name: raven-prefixes
-          path: .ci/raven-prefixes.tar.gz
+          path: |
+            .ci/raven-shared
+            .ci/raven-static
           if-no-files-found: error
           overwrite: true
-          compression-level: 0
+          include-hidden-files: true
           retention-days: 1
       - name: Save Raven prefixes
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
-          path: .ci/raven-prefixes.tar.gz
-          key: raven-v1-ubuntu-24.04-${{ runner.arch }}-${{ steps.revision.outputs.sha }}-${{ hashFiles('scripts/build-raven.sh') }}
+          path: |
+            .ci/raven-shared
+            .ci/raven-static
+          key: ${{ steps.cache-key.outputs.key }}
 
   fsharp:
     needs: [changes, raven]
@@ -128,26 +135,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Restore Raven prefixes
         id: cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
-          path: .ci/raven-prefixes.tar.gz
-          key: raven-v1-ubuntu-24.04-${{ runner.arch }}-${{ needs.raven.outputs.revision }}-${{ hashFiles('scripts/build-raven.sh') }}
+          path: |
+            .ci/raven-shared
+            .ci/raven-static
+          key: ${{ needs.raven.outputs.cache-key }}
       - name: Download Raven prefixes
-        if: needs.raven.outputs.built == 'true' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v8
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: raven-prefixes
           path: .ci
-      - name: Verify Raven prefixes
-        run: test -f .ci/raven-prefixes.tar.gz
-      - name: Extract Raven prefixes
-        run: tar -C .ci -xzf .ci/raven-prefixes.tar.gz
       - name: Install F# dependencies
         run: |
           sudo apt-get update
@@ -155,7 +160,7 @@ jobs:
             clang \
             zlib1g-dev \
             libx11-dev
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: '10.0.x'
           check-latest: false
@@ -171,26 +176,24 @@ jobs:
     env:
       OCAML_VERSION: '5.2.1'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Restore Raven prefixes
         id: cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
-          path: .ci/raven-prefixes.tar.gz
-          key: raven-v1-ubuntu-24.04-${{ runner.arch }}-${{ needs.raven.outputs.revision }}-${{ hashFiles('scripts/build-raven.sh') }}
+          path: |
+            .ci/raven-shared
+            .ci/raven-static
+          key: ${{ needs.raven.outputs.cache-key }}
       - name: Download Raven prefixes
-        if: needs.raven.outputs.built == 'true' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v8
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: raven-prefixes
           path: .ci
-      - name: Verify Raven prefixes
-        run: test -f .ci/raven-prefixes.tar.gz
-      - name: Extract Raven prefixes
-        run: tar -C .ci -xzf .ci/raven-prefixes.tar.gz
       - name: Install OCaml dependencies
         run: |
           sudo apt-get update
@@ -201,40 +204,28 @@ jobs:
             pkg-config
       - name: Restore opam switch
         id: opam-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
           path: |
             ~/.opam
             _opam
           key: opam-v1-ubuntu-24.04-${{ runner.arch }}-ocaml-${{ env.OCAML_VERSION }}-${{ hashFiles('bindings/ocaml/*.opam.locked') }}
-      - uses: ocaml/setup-ocaml@v3
+      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3
         with:
           ocaml-compiler: ${{ env.OCAML_VERSION }}
           cache: false
           opam-local-packages: bindings/ocaml/*.opam
         env:
           OPAMLOCKED: locked
-      - name: Install opam dependencies
-        working-directory: bindings/ocaml
-        run: opam install . --deps-only --with-test --locked -y
-      - name: Check opam lock files
-        working-directory: bindings/ocaml
-        run: |
-          opam install raven-gui -y
-          opam lock ./raven-gui.opam ./raven-gui-static.opam
-          # git diff alone misses deleted or newly created lock files.
-          if [[ -n "$(git status --porcelain --untracked-files=all -- '*.opam.locked')" ]]; then
-            git status --short --untracked-files=all -- '*.opam.locked' >&2
-            echo "ci: checked-in opam lock files are stale" >&2
-            exit 1
-          fi
+      - name: Verify opam lock files
+        run: scripts/ci/check-opam-locks.sh
       - name: Clean opam caches
         if: steps.opam-cache.outputs.cache-hit != 'true'
         run: opam clean --all-switches --download-cache --logs --repo-cache --untracked --unused-repositories
       - name: Save opam switch
         if: steps.opam-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
           path: |
@@ -250,26 +241,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Restore Raven prefixes
         id: cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
-          path: .ci/raven-prefixes.tar.gz
-          key: raven-v1-ubuntu-24.04-${{ runner.arch }}-${{ needs.raven.outputs.revision }}-${{ hashFiles('scripts/build-raven.sh') }}
+          path: |
+            .ci/raven-shared
+            .ci/raven-static
+          key: ${{ needs.raven.outputs.cache-key }}
       - name: Download Raven prefixes
-        if: needs.raven.outputs.built == 'true' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v8
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: raven-prefixes
           path: .ci
-      - name: Verify Raven prefixes
-        run: test -f .ci/raven-prefixes.tar.gz
-      - name: Extract Raven prefixes
-        run: tar -C .ci -xzf .ci/raven-prefixes.tar.gz
       - name: Install LuaJIT and Fennel
         run: |
           sudo apt-get update
@@ -277,6 +266,7 @@ jobs:
             luajit \
             libx11-dev
           sudo curl -fsSL https://fennel-lang.org/downloads/fennel-1.6.1 -o /usr/local/bin/fennel
+          echo "8d0c1e838c5604b42151ea8696a41251bebacf299273c3c5b3c99c0c5ad7d6d7  /usr/local/bin/fennel" | sha256sum -c -
           sudo sed -i '1s|^#!.*|#!/usr/bin/env luajit|' /usr/local/bin/fennel
           sudo chmod +x /usr/local/bin/fennel
           fennel --version
@@ -289,33 +279,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Restore Raven prefixes
         id: cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
-          path: .ci/raven-prefixes.tar.gz
-          key: raven-v1-ubuntu-24.04-${{ runner.arch }}-${{ needs.raven.outputs.revision }}-${{ hashFiles('scripts/build-raven.sh') }}
+          path: |
+            .ci/raven-shared
+            .ci/raven-static
+          key: ${{ needs.raven.outputs.cache-key }}
       - name: Download Raven prefixes
-        if: needs.raven.outputs.built == 'true' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v8
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: raven-prefixes
           path: .ci
-      - name: Verify Raven prefixes
-        run: test -f .ci/raven-prefixes.tar.gz
-      - name: Extract Raven prefixes
-        run: tar -C .ci -xzf .ci/raven-prefixes.tar.gz
       - name: Install C dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             libx11-dev
-      - uses: jiro4989/setup-nim-action@v2
+      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2
         with:
           nim-version: stable
       - name: Run C and Nim suite
@@ -329,18 +318,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Check job results
         env:
-          CHANGES: ${{ needs.changes.result }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          if [[ "$CHANGES" != success ]]; then
-            echo "ci: change detection did not succeed: $CHANGES" >&2
-            exit 1
-          fi
-          for result in $RESULTS; do
-            case "$result" in
-              success|skipped) ;;
-              *) echo "ci: a job did not succeed: $result" >&2; exit 1 ;;
-            esac
-          done
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: scripts/ci/check-results.py

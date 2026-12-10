@@ -3,7 +3,8 @@
 #
 #   ./build-raven.sh [shared|static|both] [prefix]
 #
-# Defaults: both, <repo>/.ci
+# Defaults: both, <repo>/.ci. Initializes the Raven submodule when it is not
+# checked out.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -15,6 +16,10 @@ case "$TARGET" in
   shared|static|both) ;;
   *) echo "build-raven.sh: expected shared, static or both" >&2; exit 2 ;;
 esac
+
+if [[ ! -f "$RAVEN/CMakeLists.txt" ]]; then
+  git -C "$ROOT" submodule update --init --recursive Raven
+fi
 
 cmake_base=(
   -DCMAKE_BUILD_TYPE=Release
@@ -45,5 +50,11 @@ build_static() {
   echo "build-raven: static -> $PREFIX/raven-static"
 }
 
-[[ "$TARGET" == shared || "$TARGET" == both ]] && build_shared
-[[ "$TARGET" == static || "$TARGET" == both ]] && build_static
+case "$TARGET" in
+  shared) build_shared ;;
+  static) build_static ;;
+  both)
+    build_shared
+    build_static
+    ;;
+esac
