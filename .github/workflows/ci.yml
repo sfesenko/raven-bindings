@@ -156,6 +156,8 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+          check-latest: false
+          skip-lts-prepass: true
       - name: Run F# suite
         run: scripts/test-all.sh --full --suite fsharp
 
