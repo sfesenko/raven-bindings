@@ -12,8 +12,8 @@ module Ui =
     let mount (window: Window) : Result<Ui, string list> =
         let missing =
             [
-                "count", Widget.find window "count"
-                "increment", Widget.find window "increment"
+                "count", Widget.find (Raven.Types.WindowTarget window) "count"
+                "increment", Widget.find (Raven.Types.WindowTarget window) "increment"
             ]
             |> List.choose (fun (name, found) -> if found.IsNone then Some name else None)
 

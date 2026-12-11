@@ -62,6 +62,12 @@ let set_name widget name =
 let get_name widget =
   Raw_widget.rwidget_get_name (Internal.widget_to_rid widget)
 
+let find scope name =
+  let rid = Raw_widget.rwidget_find (Internal.target_to_rid scope) (name) in
+  if Internal.is_valid_rid rid then
+    Some (Internal.widget_of_rid rid)
+  else None
+
 let slot_set_padding child ~left ~top ~right ~bottom =
   Raw_widget.rslot_set_padding (Internal.widget_to_rid child) ~left:(left) ~top:(top) ~right:(right) ~bottom:(bottom)
 

@@ -22,15 +22,15 @@ type xml_node
 (** A shader handle. *)
 type shader
 
-(** A resource that is none of the typed handles above: a tray, an
-    effect, a border effect. *)
+(** A resource that is none of the typed handles above: a tray or a
+    PDF document. *)
 type resource
 
 (** A timer handle. *)
 type timer
 
-(** A window or a widget, for the APIs that accept either (the test
-    functions and an XML node that became a window). *)
+(** A window or a widget, for the APIs that accept either ([Widget.find],
+    the test functions and an XML node that became a window). *)
 type target =
   | Window_target of window
   | Widget_target of widget

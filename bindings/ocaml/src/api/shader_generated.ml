@@ -26,20 +26,20 @@ let get_flags shader =
 let effect_get effect_ =
   let rid = Raw_shader.reffect_get (Types.Effect.to_int effect_) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.shader_of_rid rid)
   else None
 
 let effect_find name =
   let rid = Raw_shader.reffect_find (name) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.shader_of_rid rid)
   else None
 
 let effect_get_name effect_ =
   Raw_shader.reffect_get_name (Types.Effect.to_int effect_)
 
 let border_get_effect border =
-  let rid = Raw_shader.rborder_get_effect (Internal.resource_to_rid border) in
+  let rid = Raw_shader.rborder_get_effect (Internal.widget_to_rid border) in
   if Internal.is_valid_rid rid then
-    Some (Internal.resource_of_rid rid)
+    Some (Internal.shader_of_rid rid)
   else None

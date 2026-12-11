@@ -18,12 +18,12 @@ let dispatch slot what run =
   | Some handler ->
       Raven_common.Helpers.protect what (fun () -> run (Obj.obj handler))
 
-let dispatch_ret slot what fallback run =
+let dispatch_ret slot what ~absent ~failed run =
   match Atomic.get slot with
-  | None -> fallback
+  | None -> absent
   | Some handler ->
       Raven_common.Helpers.protect_ret what
-        (fun () -> run (Obj.obj handler)) fallback
+        (fun () -> run (Obj.obj handler)) failed
 
 let subscribe_widget widget event ~make_callback ~install handler =
   Event_registry.rebind (widget_key widget event)
@@ -121,12 +121,12 @@ end
 
 module Window = struct
   let on_close window handler =
-    subscribe_window window "window.close"
+    subscribe_window window Internal.event_window_close
       ~make_callback:(fun slot ->
         Obj.repr (fun _window _user ->
             (* An exception keeps the window open: closing on a failed save
-               would lose data. *)
-            dispatch_ret slot "window close" 0 (fun handler ->
+               would lose data. No handler means Raven's default: allow it. *)
+            dispatch_ret slot "window close" ~absent:1 ~failed:0 (fun handler ->
                 if (handler : unit -> bool) () then 1 else 0)))
       ~install:Raw_window.rwindow_set_close_callback
       handler
@@ -143,7 +143,7 @@ end
 
 module Xml = struct
   let on_reload handler =
-    subscribe_global "xml.reload"
+    subscribe_global Internal.event_xml_reload
       ~make_callback:(fun slot ->
         Obj.repr (fun path ok _user ->
             dispatch slot "xml reload" (fun handler ->
@@ -163,37 +163,11 @@ module Core = struct
       handler
 
   let on_device_reset handler =
-    subscribe_global "core.device_reset"
+    subscribe_global Internal.event_core_device_reset
       ~make_callback:(fun slot ->
         Obj.repr (fun _user ->
             dispatch slot "device reset" (fun handler ->
                 (handler : unit -> unit) ())))
       ~install:Raw_core.rset_device_reset_callback
       handler
-end
-
-(** Test hooks for callbacks the null backend cannot produce. *)
-module Test = struct
-  let close window =
-    match Event_registry.callback (window_key window "window.close") with
-    | None -> true
-    | Some callback ->
-        let callback : Raw.Types.r_window_close_callback = Obj.obj callback in
-        callback (Internal.window_to_rid window) Ctypes.null <> 0
-
-  let device_reset () =
-    match Event_registry.callback (global_key "core.device_reset") with
-    | None -> ()
-    | Some callback ->
-        let callback : Raw.Types.r_device_reset_callback = Obj.obj callback in
-        callback Ctypes.null
-
-  let reload path ok =
-    match Event_registry.callback (global_key "xml.reload") with
-    | None -> ()
-    | Some callback ->
-        let callback : Raw.Types.r_xml_reload_callback = Obj.obj callback in
-        callback path (if ok then 1 else 0) Ctypes.null
-
-  let entry_count () = Event_registry.count ()
 end

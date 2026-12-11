@@ -20,6 +20,18 @@ let rect_outline painter (rectangle : Rect.t) ~radius ~thickness
     ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
     ~radius ~thickness ~r ~g ~b ~a
 
+let shadow painter (rectangle : Rect.t) ~radius ~blur (color : Color.t) =
+  let r, g, b, a = components color in
+  Raw_draw.rdraw_shadow painter
+    ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
+    ~radius ~blur ~r ~g ~b ~a
+
+let glass painter (rectangle : Rect.t) ~radius (color : Color.t) =
+  let r, g, b, a = components color in
+  Raw_draw.rdraw_glass painter
+    ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
+    ~radius ~r ~g ~b ~a
+
 let circle painter ~x ~y ~radius (color : Color.t) =
   let r, g, b, a = components color in
   Raw_draw.rdraw_circle painter ~center_x:x ~center_y:y ~radius ~r ~g ~b ~a

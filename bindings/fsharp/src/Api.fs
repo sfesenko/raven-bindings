@@ -352,12 +352,17 @@ module WindowImpl =
         R.Rstate_get_string(key, Option.toObj fallback) |> Runtime.textOption
 
 module WidgetImpl =
-    let find (window: Raven.Types.Window) (name: string) : Raven.Types.Widget voption =
-        let id = R.Rwidget_find(window.Value, name)
+    /// Finds a widget by name. scope is a window or a widget; the search
+    /// covers the whole subtree of the scope.
+    let find (scope: Raven.Types.Target) (name: string) : Raven.Types.Widget voption =
+        let id =
+            match scope with
+            | Raven.Types.WindowTarget window -> R.Rwidget_find(window.Value, name)
+            | Raven.Types.WidgetTarget widget -> R.Rwidget_find(widget.Value, name)
         if id = R.R_INVALID_ID then ValueNone else ValueSome (Raven.Types.Widget id)
 
-    let exists (window: Raven.Types.Window) (name: string) =
-        (find window name).IsSome
+    let exists (scope: Raven.Types.Target) (name: string) =
+        (find scope name).IsSome
 
     let equal (left: Raven.Types.Widget) (right: Raven.Types.Widget) =
         left.Value = right.Value

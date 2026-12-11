@@ -41,7 +41,7 @@ let () =
    | Ok () -> ());
   (match Window.create_from_xml_file "ui.xml" with
    | Ok window ->
-       (match Widget.find window "status" with
+       (match Widget.find (Types.Window_target window) "status" with
         | Some status -> Controls.label_set_text status "ready"
         | None -> ());
        (match Action.bind "quit" (fun _sender _action -> Core.quit 0) with
@@ -59,8 +59,9 @@ Semantics:
   `Types.resource` and `Types.timer` are distinct types; no `rid`, `Unsigned`
   or Ctypes value appears in a `Raven` signature. APIs that accept a window or
   a widget use `Types.target` (`Window_target` / `Widget_target`). Use
-  `Types.resource` for tray, effect and PDF document handles, and for the
-  APIs whose C contract says “any resource”.
+  `Types.resource` for tray and PDF document handles, and for the APIs whose
+  C contract says “any resource”. Built-in effects are `Types.shader`
+  handles, like shaders created by the application.
 - **Enums are variants.** Every C enum is a module in `Types`, with a case per
   value and `Unknown of int` for forward compatibility
   (`Types.Widget_type.Tab_view`, `Types.Visibility.Collapsed`).
@@ -83,9 +84,11 @@ Semantics:
   `Subscription.t`; `Subscription.dispose` releases it. `Core.timer_start`
   returns a `timer` and `Core.timer_stop` removes it. `Error.set_callback`
   replaces or clears the handler. The binding keeps every closure alive until
-  the subscription is disposed or Raven shuts down. `Action` bindings belong
-  to the UI thread; events and custom callbacks may be disposed from any
-  thread.
+  the subscription is disposed or Raven shuts down. `Events` subscriptions and
+  `Custom` callbacks are created on the UI thread; they, like `Subscription`,
+  may be disposed from any thread. `Action.bind` must run on the UI thread;
+  disposing an action subscription from another thread posts the unbind to
+  the UI thread.
 - **Programmer errors are not hidden.** Passing an invalid handle is a bug;
   the binding does not validate every handle at the boundary. Constructors and
   loaders return `result`, and `Window.is_valid`, `Widget.is_valid`,
@@ -95,12 +98,6 @@ Semantics:
   Raven's C frames. Raw callbacks are not wrapped for you: use
   `Raven.Raw.Helpers.protect` in their body and keep the closure reachable
   while Raven may call it.
-
-The callback API changed in this release: `Action.unbind` and
-`Action.subscription` are gone, `Action.bind` and
-`Action.set_default_handler` return a `Subscription.t`, and clearing the
-default handler is `Subscription.dispose` instead of
-`Action.set_default_handler None`.
 
 ## Widget references
 
@@ -115,7 +112,8 @@ match Widget_ref.get status with
 ```
 
 `Widget_ref.get_exn` raises `Failure` with the name; `Widget_ref.invalidate`
-drops the cached handle.
+drops the cached handle. `Widget_ref.get` calls Raven: use it on the UI thread,
+like the rest of the widget tree.
 
 ## Typed events
 
@@ -141,11 +139,15 @@ after `Subscription.dispose` returns. Touch, pen, gesture, drop, input and
 viewport-draw callbacks remain raw.
 
 The binding prunes the entries of destroyed widgets and windows every 60
-frames, while `Core.draw_frame` or `Core.wait_frame` runs. A loop that drives
-frames through the raw API (`Raw.Core.draw_frame`, `Testing.test_pump`,
-`Testing.test_frames`) skips that pruning; the entries then stay until
-`Core.shutdown`. They are inert: a Rid carries a generation, so a reused slot
-never matches the old key.
+frames, while `Core.draw_frame`, `Core.wait_frame`, `Core.poll_events` or
+`Core.wait_events` runs. A loop that drives frames through the raw API
+(`Raw.Core.rdraw_frame`, `Raw.Core.rwait_frame`, `Raw.Core.rpoll_events`,
+`Raw.Core.rwait_events`, `Testing.test_pump`) skips that pruning; the
+entries then stay until `Core.shutdown`. They are inert: a
+Rid carries a generation, so a reused slot never matches the old key.
+After a live reload, widgets that had to be built again have new handles: a
+subscription to an old handle becomes inert once its entry is pruned. Re-find
+the widget through a `Widget_ref` and subscribe to the new handle.
 
 Disposing a `Window.on_close` subscription restores Raven's no-handler
 default: the window is allowed to close.
@@ -174,7 +176,8 @@ Subscription.dispose paint
 `Painter` has `rect`, `rect_outline`, `circle`, `line`, `curve`, `triangle`,
 `image`, `text`, `push_clip` and `pop_clip`. A painter value is valid only
 while its callback runs. Custom widgets ask for `0 x 0` when they have no
-measure callback; a throwing measure handler leaves that size.
+measure callback. A throwing measure handler keeps the last size the widget
+measured; that is `0 x 0` until a measurement succeeds.
 
 `samples/ocaml/custom_widget` is the complete example.
 

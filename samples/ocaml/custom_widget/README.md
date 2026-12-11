@@ -9,7 +9,7 @@ event and a `Widget_ref` lookup.
 ./build.sh --static --test    # static, including the binding tests
 ```
 
-The layout is the `ui` string in `custom_widget.ml`. The custom widget asks for
+The layout is the `ui` string in `custom_widget_app.ml`. The custom widget asks for
 `160 x 80`, paints a rounded rectangle, a circle and a text label, and the
 button changes the color.
 

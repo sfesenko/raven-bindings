@@ -50,5 +50,5 @@
   widget_generated
   window_generated
   xml_generated)
- (libraries raven_common ctypes threads)
+ (libraries raven_common ctypes)
  (default_implementation raven_dynamic))

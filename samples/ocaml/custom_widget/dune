@@ -1,9 +1,9 @@
 (executable
  (name custom_widget)
- (modules custom_widget)
+ (modules custom_widget custom_widget_app)
  (libraries raven-gui unix))
 
 (executable
  (name custom_widget_static)
- (modules custom_widget custom_widget_static)
+ (modules custom_widget_static custom_widget_app)
  (libraries raven-gui raven-gui-static unix))

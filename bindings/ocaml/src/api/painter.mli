@@ -1,11 +1,14 @@
 (** The immediate-mode painter handed to a custom widget. A [t] is valid only
     while the paint callback runs; do not store it or use it from another
-    thread. *)
+    thread. The spring primitive ([Rdraw_spring]) needs a Spring handle and is
+    not wrapped. *)
 
 type t
 
 val rect : t -> Rect.t -> radius:float -> Color.t -> unit
 val rect_outline : t -> Rect.t -> radius:float -> thickness:float -> Color.t -> unit
+val shadow : t -> Rect.t -> radius:float -> blur:float -> Color.t -> unit
+val glass : t -> Rect.t -> radius:float -> Color.t -> unit
 val circle : t -> x:float -> y:float -> radius:float -> Color.t -> unit
 
 val line :

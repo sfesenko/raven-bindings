@@ -245,7 +245,7 @@ let private generate (document: XDocument) (namespaceName: string) : Result<stri
 
         fields
         |> List.iter (fun field ->
-            append $"                \"{escapeFSharpString field.Name}\", Widget.find window \"{escapeFSharpString field.Name}\"")
+            append $"                \"{escapeFSharpString field.Name}\", Widget.find (Raven.Types.WindowTarget window) \"{escapeFSharpString field.Name}\"")
 
         append "            ]"
         append "            |> List.choose (fun (name, found) -> if found.IsNone then Some name else None)"

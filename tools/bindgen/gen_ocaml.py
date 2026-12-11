@@ -1063,29 +1063,29 @@ HELPER_INTERFACES = {
     "Core": [
         "",
         "(** Binds a named action to an OCaml handler, kept alive until",
-        "    [action_unbind] of that name. *)",
+        "    [action_unbind] of that name. UI thread. *)",
         "val action_bind : string -> (rid -> string -> unit) -> unit",
         "",
-        "(** Removes an action previously bound with [action_bind]. *)",
+        "(** Removes an action previously bound with [action_bind]. UI thread. *)",
         "val action_unbind : string -> unit",
         "",
         "(** Installs the handler of the actions that have no bound function,",
-        "    kept alive until it is replaced or cleared with [None]. *)",
+        "    kept alive until it is replaced or cleared with [None]. UI thread. *)",
         "val action_set_default_handler : (rid -> string -> unit) option -> unit",
         "",
         "(** Binds an action with a parameter signature ([action_bind], for the",
         "    actions of scripts that take arguments). The handler is kept alive",
         "    until [action_unbind]. Raises [Invalid_argument] when Raven refuses",
-        "    the signature. *)",
+        "    the signature. UI thread. *)",
         "val action_bind_with_parameters : string -> string -> (r_action_context structure ptr -> unit) -> unit",
         "",
         "(** Creates a timer whose handler is kept alive by the binding until the",
         "    timer is removed: [timer_stop], or the next [timer_start] once a",
         "    one-shot timer has fired. Raises [Invalid_argument] when [seconds] is",
-        "    negative or when Raven cannot create the timer. *)",
+        "    negative or when Raven cannot create the timer. UI thread. *)",
         "val timer_start : float -> repeating:bool -> (unit -> unit) -> rid",
         "",
-        "(** Stops and removes a timer created with [timer_start]. *)",
+        "(** Stops and removes a timer created with [timer_start]. UI thread. *)",
         "val timer_stop : rid -> unit",
         "",
         "(** Installs an error callback, kept alive by the binding until it is",
@@ -1426,7 +1426,7 @@ def emit_stub_generator():
 
 # Modules whose idiomatic surface has hand-written values in
 # src/api/<module>.ml, beyond the generated wrappers.
-HANDWRITTEN_MODULES = {"core", "window", "widget", "xml"}
+HANDWRITTEN_MODULES = {"core", "window", "widget", "xml", "testing"}
 
 
 def capitalized(file):
@@ -1521,7 +1521,6 @@ IDIOMATIC_SKIP = {
     "Rinit", "Rinit_ex", "Rshutdown",
     "Rwindow_create", "Rwindow_create_from_xml", "Rwindow_create_from_xml_file",
     "Rwindow_get_frame_stats",
-    "Rwidget_find",
     "Raction_bind", "Raction_unbind", "Raction_set_default_handler",
     "Raction_fire", "Raction_is_builtin", "Raction_set_builtins",
     "Rtimer_create", "Rtimer_destroy", "Rtimer_is_valid",
@@ -1593,7 +1592,7 @@ OPTION_PARAMS = {
     ("Rtest_save_tree", "target"),
 }
 OPTION_RETURNS.update({
-    "Rwidget_hit_test", "Rwidget_pick", "Rwidget_get_xml_node",
+    "Rwidget_find", "Rwidget_hit_test", "Rwidget_pick", "Rwidget_get_xml_node",
     "Rnode_graph_get_node_content",
     "Reffect_find",
     "Rxml_document_get_root", "Rxml_node_get_document",
@@ -1682,15 +1681,15 @@ def emit_idiomatic_types_mli(api):
     w("(** A shader handle. *)")
     w("type shader")
     w("")
-    w("(** A resource that is none of the typed handles above: a tray, an")
-    w("    effect, a border effect. *)")
+    w("(** A resource that is none of the typed handles above: a tray or a")
+    w("    PDF document. *)")
     w("type resource")
     w("")
     w("(** A timer handle. *)")
     w("type timer")
     w("")
-    w("(** A window or a widget, for the APIs that accept either (the test")
-    w("    functions and an XML node that became a window). *)")
+    w("(** A window or a widget, for the APIs that accept either ([Widget.find],")
+    w("    the test functions and an XML node that became a window). *)")
     w("type target =")
     w("  | Window_target of window")
     w("  | Widget_target of widget")

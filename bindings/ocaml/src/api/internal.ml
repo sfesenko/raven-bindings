@@ -29,3 +29,9 @@ let invalid_widget = widget_of_rid Raven_common.Types.r_invalid_id
 
 let is_valid_rid rid =
   rid <> Raven_common.Types.r_invalid_id && rid <> Unsigned.UInt32.zero
+
+(* Registry keys shared with [Testing]: the test helpers must name the same
+   event as the typed subscription, or they silently find no callback. *)
+let event_window_close = "window.close"
+let event_core_device_reset = "core.device_reset"
+let event_xml_reload = "xml.reload"

@@ -7,16 +7,12 @@ type key =
   | Window of Raven_common.Types.rid * string
   | Global of string
 
-type entry = {
-  mutable token : int;
-  slot : Obj.t option Atomic.t;
-  callback : Obj.t;
-  install : Obj.t -> unit;
-}
+type entry
 
 (** Installs [handler] for [key]. The event name in the key must identify one
     callback shape: binding the same key again replaces its handler and reuses
-    the native callback the first binding installed. *)
+    the native callback the first binding installed. A key whose widget or
+    window is already gone returns an inert subscription. *)
 val rebind :
   key ->
   make_callback:(Obj.t option Atomic.t -> Obj.t) ->

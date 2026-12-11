@@ -18,11 +18,11 @@ val is_valid : Types.shader -> bool
 val get_flags : Types.shader -> Types.Shader_flags.t
 
 (** A built-in effect, created the first time it is asked for. *)
-val effect_get : Types.Effect.t -> Types.resource option
+val effect_get : Types.Effect.t -> Types.shader option
 
 (** A built-in effect by its name ("aurora", "shimmer", "neon", "ripple", "plasma", "grain", "spotlight", "mesh"), or R_INVALID_ID. *)
-val effect_find : string -> Types.resource option
+val effect_find : string -> Types.shader option
 
 val effect_get_name : Types.Effect.t -> string
 
-val border_get_effect : Types.resource -> Types.resource option
+val border_get_effect : Types.widget -> Types.shader option

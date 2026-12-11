@@ -132,7 +132,8 @@ subscription (or `Core.shutdown` runs), and an exception in a handler is
 reported instead of unwinding through Raven's C frames.
 
 ```fsharp
-match Widget.find window "save" with
+// Widget.find takes a window or a widget: the search covers its subtree.
+match Widget.find (WindowTarget window) "save" with
 | ValueSome button ->
     let subscription = Button.onClicked button (fun () -> save ())
     // Keep the subscription for as long as the widget lives, then dispose it.
@@ -275,6 +276,10 @@ dependency, and the Elmish package and sample also publish with Native AOT
 
 - `Result<'T, RavenError>` — loaders, constructors, resource creators, timers,
   actions and operations that fail because of the environment or Raven state.
+- Handles — `Window`, `Widget`, `Font`, `Texture`, `Document`, `XmlNode`,
+  `Shader`, `Resource` and `Timer` are distinct types. PDF documents and
+  trays are `Resource`; built-in effects are `Shader`, like shaders created by
+  the application.
 - `voption` — `Widget.find`, `Widget.parent`, `Window.getContent`,
   `Widget.getChild`, `Layout.tabViewGetTab` and the other lookups whose C
   contract returns `R_INVALID_ID` for “nothing”.

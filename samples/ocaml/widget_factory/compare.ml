@@ -42,7 +42,7 @@ let () =
     | rid -> rid
   in
   let idiomatic_widget =
-    match Widget.find idiomatic_window "x" with
+    match Widget.find (Types.Window_target idiomatic_window) "x" with
     | Some widget -> widget
     | None -> failwith "compare: no widget"
   in

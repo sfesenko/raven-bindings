@@ -379,29 +379,29 @@ val rwindow_get_frame_stats : rid -> r_frame_stats structure
 
 
 (** Binds a named action to an OCaml handler, kept alive until
-    [action_unbind] of that name. *)
+    [action_unbind] of that name. UI thread. *)
 val action_bind : string -> (rid -> string -> unit) -> unit
 
-(** Removes an action previously bound with [action_bind]. *)
+(** Removes an action previously bound with [action_bind]. UI thread. *)
 val action_unbind : string -> unit
 
 (** Installs the handler of the actions that have no bound function,
-    kept alive until it is replaced or cleared with [None]. *)
+    kept alive until it is replaced or cleared with [None]. UI thread. *)
 val action_set_default_handler : (rid -> string -> unit) option -> unit
 
 (** Binds an action with a parameter signature ([action_bind], for the
     actions of scripts that take arguments). The handler is kept alive
     until [action_unbind]. Raises [Invalid_argument] when Raven refuses
-    the signature. *)
+    the signature. UI thread. *)
 val action_bind_with_parameters : string -> string -> (r_action_context structure ptr -> unit) -> unit
 
 (** Creates a timer whose handler is kept alive by the binding until the
     timer is removed: [timer_stop], or the next [timer_start] once a
     one-shot timer has fired. Raises [Invalid_argument] when [seconds] is
-    negative or when Raven cannot create the timer. *)
+    negative or when Raven cannot create the timer. UI thread. *)
 val timer_start : float -> repeating:bool -> (unit -> unit) -> rid
 
-(** Stops and removes a timer created with [timer_start]. *)
+(** Stops and removes a timer created with [timer_start]. UI thread. *)
 val timer_stop : rid -> unit
 
 (** Installs an error callback, kept alive by the binding until it is

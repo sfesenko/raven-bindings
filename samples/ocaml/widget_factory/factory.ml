@@ -36,7 +36,7 @@ let window () =
 
 let find name =
   match state.window with
-  | Some window -> Widget.find window name
+  | Some window -> Widget.find (Types.Window_target window) name
   | None -> None
 
 let get name =
@@ -509,7 +509,7 @@ let run test bench =
     let t_find = now_ms () in
     let find_ok = ref 0 in
     for _ = 0 to 99999 do
-      if Widget.find (window ()) "page1.status" <> None then incr find_ok
+      if Widget.find (Types.Window_target (window ())) "page1.status" <> None then incr find_ok
     done;
     let widget_find_ms = now_ms () -. t_find in
 

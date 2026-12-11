@@ -16,7 +16,7 @@ type WidgetRef(window: Window, name: string) =
         match cached with
         | ValueSome widget when Widget.isValid widget -> ValueSome widget
         | _ ->
-            let found = Widget.find window name
+            let found = Widget.find (Raven.Types.WindowTarget window) name
             cached <- found
             found
 

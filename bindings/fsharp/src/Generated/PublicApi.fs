@@ -6056,25 +6056,25 @@ module Shader =
         enum<Raven.Types.ShaderFlags> (int raw_value)
 
     /// A built-in effect, created the first time it is asked for.
-    let effectGet (effect_: Raven.Types.Effect) : Raven.Types.Resource voption =
+    let effectGet (effect_: Raven.Types.Effect) : Raven.Types.Shader voption =
         let raw_value = R.Reffect_get(enum<R.Effect> (int effect_))
         if raw_value = R.R_INVALID_ID then ValueNone
-        else ValueSome (Raven.Types.Resource raw_value)
+        else ValueSome (Raven.Types.Shader raw_value)
 
     /// A built-in effect by its name ("aurora", "shimmer", "neon", "ripple", "plasma", "grain", "spotlight", "mesh"), or R_INVALID_ID.
-    let effectFind (name: string) : Raven.Types.Resource voption =
+    let effectFind (name: string) : Raven.Types.Shader voption =
         let raw_value = R.Reffect_find(name)
         if raw_value = R.R_INVALID_ID then ValueNone
-        else ValueSome (Raven.Types.Resource raw_value)
+        else ValueSome (Raven.Types.Shader raw_value)
 
     let effectGetName (effect_: Raven.Types.Effect) : string =
         let raw_value = R.Reffect_get_name(enum<R.Effect> (int effect_))
         Runtime.text raw_value
 
-    let borderGetEffect (border: Raven.Types.Resource) : Raven.Types.Resource voption =
+    let borderGetEffect (border: Raven.Types.Widget) : Raven.Types.Shader voption =
         let raw_value = R.Rborder_get_effect(border.Value)
         if raw_value = R.R_INVALID_ID then ValueNone
-        else ValueSome (Raven.Types.Resource raw_value)
+        else ValueSome (Raven.Types.Shader raw_value)
 
 
 module Xml =

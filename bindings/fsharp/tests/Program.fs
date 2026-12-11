@@ -249,10 +249,10 @@ let main _ =
                 Widget.setName label "counter.label"
                 Window.setContent window label
                 check "find label"
-                    (match Widget.find window "counter.label" with
+                    (match Widget.find (Raven.Types.WindowTarget window) "counter.label" with
                      | ValueSome found -> Widget.equal found label
                      | ValueNone -> false)
-                check "find missing" ((Widget.find window "counter.missing").IsNone)
+                check "find missing" ((Widget.find (Raven.Types.WindowTarget window) "counter.missing").IsNone)
                 check "content is in voption"
                     (match Window.getContent window with
                      | ValueSome content -> Widget.equal content label

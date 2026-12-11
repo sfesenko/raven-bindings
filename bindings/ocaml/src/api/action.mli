@@ -1,8 +1,10 @@
 (** Named actions, and the handlers bound to them.
 
-    Raven's action registry belongs to the UI thread: [bind],
-    [set_default_handler] and disposing their subscriptions must run there.
-    A call from another thread reports Raven's wrong-thread error. *)
+    Raven's action registry belongs to the UI thread: [bind] and
+    [set_default_handler] must run there; a call from another thread reports
+    Raven's wrong-thread error. A subscription can be disposed from any
+    thread: from another thread the unbind is posted to the UI thread and
+    happens when Raven next runs its tasks (a frame or an event pump). *)
 
 (** [bind name handler] binds [name] to [handler], which receives the widget
     that fired the action and the action name. The sender is an invalid

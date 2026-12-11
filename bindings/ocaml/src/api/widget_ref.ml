@@ -10,7 +10,9 @@ let get reference =
   match Atomic.get reference.cached with
   | Some widget when Widget.is_valid widget -> Some widget
   | _ ->
-      let found = Widget.find reference.window reference.name in
+      let found =
+        Widget.find (Types.Window_target reference.window) reference.name
+      in
       Atomic.set reference.cached found;
       found
 

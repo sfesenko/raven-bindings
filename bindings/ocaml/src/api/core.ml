@@ -66,6 +66,16 @@ let wait_frame timeout_seconds =
   prune_callbacks ();
   running
 
+(* A loop that pumps events without drawing also passes through here: prune
+   there too instead of waiting for shutdown. *)
+let poll_events () =
+  prune_callbacks ();
+  Core_generated.poll_events ()
+
+let wait_events timeout_seconds =
+  Core_generated.wait_events timeout_seconds;
+  prune_callbacks ()
+
 type memory_stats = {
   used_bytes : int64;
   peak_bytes : int64;

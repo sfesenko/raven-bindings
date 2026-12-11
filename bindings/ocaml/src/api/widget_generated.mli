@@ -44,6 +44,12 @@ val set_name : Types.widget -> string -> unit
 
 val get_name : Types.widget -> string
 
+(** Finds a widget by name.
+    scope A window or a widget; the search covers its whole subtree.
+    Returns: R_INVALID_ID when no widget has that name.
+*)
+val find : Types.target -> string -> Types.widget option
+
 (** Space kept around the child, inside its slot. All panels. *)
 val slot_set_padding : Types.widget -> left:float -> top:float -> right:float -> bottom:float -> unit
 

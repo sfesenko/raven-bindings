@@ -28,7 +28,8 @@ end
 module Window : sig
   (** [on_close window handler] runs [handler] when the user asks to close
       [window]. Returning [true] closes it; [false] keeps it open. A handler
-      that raises is reported and also keeps it open. *)
+      that raises is reported and also keeps it open. Disposing the
+      subscription restores Raven's default: the window is allowed to close. *)
   val on_close : Types.window -> (unit -> bool) -> Subscription.t
   val on_resize : Types.window -> (int -> int -> unit) -> Subscription.t
 end
@@ -40,13 +41,4 @@ end
 module Core : sig
   val on_frame : (float -> unit) -> Subscription.t
   val on_device_reset : (unit -> unit) -> Subscription.t
-end
-
-(** Test hooks for callbacks the null backend cannot produce. They invoke
-    the callback installed by the corresponding subscription, if any. *)
-module Test : sig
-  val close : Types.window -> bool
-  val device_reset : unit -> unit
-  val reload : string -> bool -> unit
-  val entry_count : unit -> int
 end

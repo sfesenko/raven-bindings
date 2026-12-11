@@ -31,6 +31,9 @@ class HandleMappingTest(unittest.TestCase):
         self.assertEqual(self.return_handle("Rtexture_create"), "texture")
         self.assertEqual(self.return_handle("Ricon_get"), "texture")
         self.assertEqual(self.return_handle("Rshader_create"), "shader")
+        self.assertEqual(self.return_handle("Reffect_get"), "shader")
+        self.assertEqual(self.return_handle("Reffect_find"), "shader")
+        self.assertEqual(self.return_handle("Rborder_get_effect"), "shader")
         self.assertEqual(self.return_handle("Rxml_document_create"), "document")
         self.assertEqual(self.return_handle("Rxml_document_get_root"), "xml_node")
         self.assertEqual(self.return_handle("Rxml_node_get_document"), "document")
@@ -45,11 +48,30 @@ class HandleMappingTest(unittest.TestCase):
         self.assertEqual(self.param_handle("Rimage_set_texture", "texture"), "texture")
         self.assertEqual(self.param_handle("Rdraw_text", "font"), "font")
         self.assertEqual(self.param_handle("Rdraw_shader", "shader"), "shader")
+        self.assertEqual(
+            self.param_handle("Rborder_get_effect", "border"), "widget")
 
     def test_generic_resource_fallback(self):
         self.assertEqual(self.return_handle("Rtray_create"), "resource")
-        self.assertEqual(self.return_handle("Reffect_get"), "resource")
         self.assertEqual(self.param_handle("Rtray_set_menu", "tray"), "resource")
+
+    def test_only_trays_and_pdf_documents_are_resources(self):
+        for function in self.api.functions:
+            if function.ret == "Rid":
+                handle = core.return_handle(function)
+                if handle == "resource":
+                    self.assertTrue(
+                        function.name.startswith(("Rtray_", "Rpdf_document_")),
+                        "%s returns a resource" % function.name)
+            for parameter in function.params:
+                if parameter.ctype != "Rid":
+                    continue
+                if core.param_handle(function, parameter) != "resource":
+                    continue
+                self.assertTrue(
+                    parameter.name in ("tray", "document")
+                    or function.name.startswith("Rpdf_document_"),
+                    "%s(%s) is a resource" % (function.name, parameter.name))
 
     def test_pdf_documents_are_resources(self):
         self.assertEqual(self.return_handle("Rpdf_document_create"), "resource")

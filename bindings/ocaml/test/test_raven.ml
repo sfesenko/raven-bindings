@@ -29,6 +29,11 @@ let _theme_font : Types.font -> unit = Style.theme_set_font
 let _wallpaper : unit -> Types.texture option = Style.theme_get_wallpaper
 let _pdf_document : unit -> (Types.resource, Error.t) result =
   Controls.pdf_document_create
+let _effect_shader : Types.Effect.t -> Types.shader option = Shader.effect_get
+let _effect_by_name : string -> Types.shader option = Shader.effect_find
+let _border_effect : Types.widget -> Types.shader option =
+  Shader.border_get_effect
+let _find : Types.target -> string -> Types.widget option = Widget.find
 
 (* The generated callback type of the raw layer: a text that may be NULL
    arrives as None. *)
@@ -75,15 +80,30 @@ let () =
     (match Window.create_from_xml
              "<Window Title='find' Width='120' Height='80'><Label Name='first' Text='one'/></Window>" with
      | Ok window ->
-         let missing = Widget.find window "absent" = None in
+         let missing = Widget.find (Types.Window_target window) "absent" = None in
          let found =
-           match Widget.find window "first" with
+           match Widget.find (Types.Window_target window) "first" with
            | Some widget -> Controls.label_get_text widget = "one"
            | None -> false
          in
          Window.destroy window;
          missing && found
      | Error _ -> false);
+  check "Widget.find searches a widget subtree"
+    (match Window.create_from_xml
+             "<Window Title='find-widget' Width='120' Height='80'><VBox Name='box'><Button Name='button' Text='go'/></VBox></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         let found =
+           match Widget.find (Types.Window_target window) "box" with
+           | None -> false
+           | Some box -> (
+               match Widget.find (Types.Widget_target box) "button" with
+               | Some button -> Widget.is_valid button
+               | None -> false)
+         in
+         Window.destroy window;
+         found);
   check "Window.create returns a handle"
     (match Window.create "created" ~width:240 ~height:160 with
      | Ok window ->
@@ -120,6 +140,15 @@ let () =
     (let font = Resources.font_get_default () in
      let rid = Raw.Handle.font_to_rid font in
      Raw.Handle.font_to_rid (Raw.Handle.font_of_rid rid) = rid);
+  check "Raven.Raw.Handle round-trips every typed handle"
+    (let rid = Raw.Types.r_invalid_id in
+     Raw.Handle.font_to_rid (Raw.Handle.font_of_rid rid) = rid
+     && Raw.Handle.texture_to_rid (Raw.Handle.texture_of_rid rid) = rid
+     && Raw.Handle.document_to_rid (Raw.Handle.document_of_rid rid) = rid
+     && Raw.Handle.xml_node_to_rid (Raw.Handle.xml_node_of_rid rid) = rid
+     && Raw.Handle.shader_to_rid (Raw.Handle.shader_of_rid rid) = rid
+     && Raw.Handle.resource_to_rid (Raw.Handle.resource_of_rid rid) = rid
+     && Raw.Handle.timer_to_rid (Raw.Handle.timer_of_rid rid) = rid);
   check "Xml.node_add_child and node_add_xml take a node"
     (match Xml.document_create "Window" with
      | Error _ -> false
@@ -217,6 +246,11 @@ let () =
      | Error _ -> false
      | Ok window ->
          let reference = Widget_ref.create window "target" in
+         let identity =
+           Raw.Handle.window_to_rid (Widget_ref.window reference)
+           = Raw.Handle.window_to_rid window
+           && Widget_ref.name reference = "target"
+         in
          let first =
            match Widget_ref.get reference with
            | Some widget -> Controls.label_get_text widget = "one"
@@ -234,6 +268,12 @@ let () =
                 | Some widget -> Controls.label_get_text widget = "two"
                 | None -> false
               in
+              Widget_ref.invalidate reference;
+              let third =
+                match Widget_ref.get reference with
+                | Some widget -> Controls.label_get_text widget = "two"
+                | None -> false
+              in
               let missing = Widget_ref.get (Widget_ref.create window "absent") = None in
               let raises =
                 try
@@ -242,7 +282,7 @@ let () =
                 with Failure _ -> true
               in
               Window.destroy window;
-              first && second && missing && raises));
+              identity && first && second && third && missing && raises));
   check "custom measure sizes the widget"
     (match Window.create "custom" ~width:200 ~height:120,
            Widget.create Types.Widget_type.Custom with
@@ -338,12 +378,85 @@ let () =
          Window.destroy window;
          fired && survived && stopped
      | _ -> false);
+  check "custom paint runs every painter primitive"
+    (match Window.create "custom-painters" ~width:200 ~height:120,
+           Widget.create Types.Widget_type.Custom with
+     | Ok window, Ok widget ->
+         Window.set_content ~window ~widget;
+         let texture =
+           match
+             Resources.texture_create_from_svg
+               "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'><rect width='2' height='2' fill='red'/></svg>"
+               2.0
+           with
+           | Ok texture -> Some texture
+           | Error _ -> None
+         in
+         let painted = ref false in
+         let subscription =
+           Custom.on_paint widget (fun painter ~width ~height ->
+               let color = Color.rgba 0.5 0.5 0.5 1.0 in
+               let rectangle = { Rect.x = 0.0; y = 0.0; width; height } in
+               Painter.rect painter rectangle ~radius:2.0 color;
+               Painter.rect_outline painter rectangle ~radius:2.0
+                 ~thickness:1.0 color;
+               Painter.shadow painter rectangle ~radius:2.0 ~blur:4.0 color;
+               Painter.glass painter rectangle ~radius:2.0 color;
+               Painter.circle painter ~x:10.0 ~y:10.0 ~radius:4.0 color;
+               Painter.line painter ~x0:0.0 ~y0:0.0 ~x1:10.0 ~y1:10.0
+                 ~thickness:1.0 color;
+               Painter.curve painter ~x0:0.0 ~y0:0.0 ~cx0:1.0 ~cy0:1.0
+                 ~cx1:2.0 ~cy1:2.0 ~x1:3.0 ~y1:3.0 ~thickness:1.0 color;
+               Painter.triangle painter ~x0:0.0 ~y0:0.0 ~x1:10.0 ~y1:0.0
+                 ~x2:0.0 ~y2:10.0 color;
+               Painter.text painter None ~size:12.0 ~x:2.0 ~y:2.0 "x" color;
+               (match texture with
+                | Some texture ->
+                    Painter.image painter texture rectangle ~tint:color
+                | None -> ());
+               Painter.push_clip painter rectangle;
+               Painter.pop_clip painter;
+               painted := true)
+         in
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         Subscription.dispose subscription;
+         (match texture with
+          | Some texture -> Resources.texture_destroy texture
+          | None -> ());
+         Window.destroy window;
+         !painted
+     | _ -> false);
+  check "custom paint disposal from another domain stops callbacks"
+    (match Window.create "custom-paint-domain" ~width:200 ~height:120,
+           Widget.create Types.Widget_type.Custom with
+     | Ok window, Ok widget ->
+         Window.set_content ~window ~widget;
+         let paints = ref 0 in
+         let subscription =
+           Custom.on_paint widget (fun _painter ~width:_ ~height:_ ->
+               incr paints)
+         in
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         let fired = !paints > 0 in
+         let before = !paints in
+         let worker =
+           Domain.spawn (fun () -> Subscription.dispose subscription)
+         in
+         Domain.join worker;
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         let stopped = !paints = before in
+         Window.destroy window;
+         fired && stopped
+     | _ -> false);
   check "button event fires and unsubscribes"
     (match Window.create_from_xml
              "<Window Title='event' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
      | Error _ -> false
      | Ok window ->
-         (match Widget.find window "button" with
+         (match Widget.find (Types.Window_target window) "button" with
           | None ->
               Window.destroy window;
               false
@@ -381,7 +494,7 @@ let () =
              "<Window Title='event-reentrant' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
      | Error _ -> false
      | Ok window ->
-         (match Widget.find window "button" with
+         (match Widget.find (Types.Window_target window) "button" with
           | None ->
               Window.destroy window;
               false
@@ -410,7 +523,7 @@ let () =
              "<Window Title='event-domain' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
      | Error _ -> false
      | Ok window ->
-         (match Widget.find window "button" with
+         (match Widget.find (Types.Window_target window) "button" with
           | None ->
               Window.destroy window;
               false
@@ -458,7 +571,7 @@ let () =
          let subscription =
            Events.Window.on_close window (fun () -> false)
          in
-         let allowed = Events.Test.close window in
+         let allowed = Testing.test_event_close window in
          Subscription.dispose subscription;
          Window.destroy window;
          not allowed);
@@ -469,33 +582,50 @@ let () =
          let subscription =
            Events.Window.on_close window (fun () -> failwith "save failed")
          in
-         let allowed = Events.Test.close window in
+         let allowed = Testing.test_event_close window in
          Subscription.dispose subscription;
          Window.destroy window;
          not allowed);
-  check "frame event fires"
+  check "a disposed close handler allows the window to close"
+    (match Window.create "event-close-disposed" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let subscription =
+           Events.Window.on_close window (fun () -> false)
+         in
+         Subscription.dispose subscription;
+         let allowed = Testing.test_event_close window in
+         Window.destroy window;
+         allowed);
+  check "frame event fires and stops"
     (let frames = ref 0 in
      let subscription = Events.Core.on_frame (fun _ -> incr frames) in
      ignore (Core.draw_frame ());
      let fired = !frames > 0 in
+     let before = !frames in
      Subscription.dispose subscription;
-     fired);
-  check "device reset event is installed"
+     ignore (Core.draw_frame ());
+     fired && !frames = before);
+  check "device reset event fires and stops"
     (let resets = ref 0 in
      let subscription =
        Events.Core.on_device_reset (fun () -> incr resets)
      in
-     Events.Test.device_reset ();
+     Testing.test_event_device_reset ();
+     let fired = !resets = 1 in
      Subscription.dispose subscription;
-     !resets = 1);
-  check "xml reload event receives the path and result"
+     Testing.test_event_device_reset ();
+     fired && !resets = 1);
+  check "xml reload event fires and stops"
     (let reloads = ref [] in
      let subscription =
        Events.Xml.on_reload (fun path ok -> reloads := (path, ok) :: !reloads)
      in
-     Events.Test.reload "ui.xml" true;
+     Testing.test_event_reload "ui.xml" true;
+     let fired = !reloads = [("ui.xml", true)] in
      Subscription.dispose subscription;
-     !reloads = [("ui.xml", true)]);
+     Testing.test_event_reload "ui.xml" false;
+     fired && !reloads = [("ui.xml", true)]);
   check "slider event fires, rebinds and stops"
     (match Window.create "event-slider" ~width:240 ~height:120,
            Widget.create Types.Widget_type.Slider with
@@ -638,12 +768,12 @@ let () =
          Window.destroy window;
          fired && stopped);
   check "destroyed widget callbacks are pruned"
-    (let before = Events.Test.entry_count () in
+    (let before = Testing.test_event_count () in
      match Window.create_from_xml
              "<Window Title='event-prune' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
      | Error _ -> false
      | Ok window ->
-         (match Widget.find window "button" with
+         (match Widget.find (Types.Window_target window) "button" with
           | None ->
               Window.destroy window;
               false
@@ -651,14 +781,64 @@ let () =
               let subscription =
                 Events.Button.on_clicked button (fun () -> ())
               in
-              let bound = Events.Test.entry_count () = before + 1 in
+              let bound = Testing.test_event_count () = before + 1 in
               Window.destroy window;
               for _ = 1 to 60 do
                 ignore (Core.draw_frame ())
               done;
-              let pruned = Events.Test.entry_count () <= before in
+              let pruned = Testing.test_event_count () <= before in
               Subscription.dispose subscription;
               bound && pruned));
+  check "poll_events also prunes destroyed callbacks"
+    (let before = Testing.test_event_count () in
+     match Window.create_from_xml
+             "<Window Title='event-poll' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let subscription =
+                Events.Button.on_clicked button (fun () -> ())
+              in
+              Window.destroy window;
+              for _ = 1 to 60 do
+                Core.poll_events ()
+              done;
+              let pruned = Testing.test_event_count () <= before in
+              Subscription.dispose subscription;
+              pruned));
+  check "prune releases the handler of a destroyed widget"
+    (let before = Testing.test_event_count () in
+     match Window.create_from_xml
+             "<Window Title='event-prune-handler' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let weak =
+                let marker = ref () in
+                let weak = Weak.create 1 in
+                Weak.set weak 0 (Some marker);
+                let _subscription =
+                  Events.Button.on_clicked button (fun () ->
+                      ignore (Sys.opaque_identity marker))
+                in
+                weak
+              in
+              let bound = Testing.test_event_count () = before + 1 in
+              Window.destroy window;
+              for _ = 1 to 60 do
+                ignore (Core.draw_frame ())
+              done;
+              Gc.full_major ();
+              Gc.compact ();
+              bound && not (Weak.check weak 0)));
   check "font_create reports a refused buffer"
     (match Resources.font_create "not a font" with
      | Error _ -> true
@@ -803,9 +983,34 @@ let () =
   check "a stale default subscription stays stale after Action.clear" stale_ok;
   let disposed = ref 0 in
   let once = Subscription.create (fun () -> incr disposed) in
+  let live_before = not (Subscription.is_disposed once) in
   Subscription.dispose once;
   Subscription.dispose once;
-  check "Subscription.dispose is idempotent" (!disposed = 1);
+  check "Subscription.dispose is idempotent"
+    (!disposed = 1 && live_before && Subscription.is_disposed once);
+  check "Action.bind from another domain reports an error"
+    (let worker =
+       Domain.spawn (fun () ->
+           match Action.bind "test.wrong-thread" (fun _ _ -> ()) with
+           | Error _ -> true
+           | Ok subscription ->
+               Subscription.dispose subscription;
+               false)
+     in
+     Domain.join worker);
+  check "disposing an action subscription from another domain unbinds"
+    (let calls = ref 0 in
+     match Action.bind "test.domain.dispose" (fun _ _ -> incr calls) with
+     | Error _ -> false
+     | Ok subscription ->
+         let worker =
+           Domain.spawn (fun () -> Subscription.dispose subscription)
+         in
+         Domain.join worker;
+         (* The unbind is posted to the UI thread: run the queued tasks. *)
+         ignore (Core.draw_frame ());
+         Action.fire "test.domain.dispose" ();
+         !calls = 0);
 
   (* A timer handler is retained by the binding: a full GC does not collect it. *)
   let ticks = ref 0 in

@@ -38,8 +38,8 @@ RESOURCE_RETURNS = {
 }
 
 RESOURCE_PREFIXES = (
-    "Rfont_", "Rtexture_", "Ricon_", "Rshader_", "Reffect_",
-    "Rxml_document_", "Rxml_node_", "Rborder_get_effect", "Rtheme_get_font",
+    "Rfont_", "Rtexture_", "Ricon_", "Rshader_",
+    "Rxml_document_", "Rxml_node_", "Rtheme_get_font",
     "Rtheme_get_wallpaper",
 )
 
@@ -85,9 +85,13 @@ HANDLE_PARAM_OVERRIDES = {
     ("Rdraw_text", "font"): "font",
     ("Rdraw_shader", "shader"): "shader",
     ("Rborder_set_effect", "shader"): "shader",
+    ("Rborder_get_effect", "border"): "widget",
 }
 
 HANDLE_RETURN_OVERRIDES = {
+    "Reffect_get": "shader",
+    "Reffect_find": "shader",
+    "Rborder_get_effect": "shader",
     "Rxml_document_get_root": "xml_node",
     "Rxml_document_create_widget": "widget",
     "Rxml_document_create_window": "window",

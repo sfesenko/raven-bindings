@@ -5,6 +5,7 @@ type key =
 
 type entry = {
   mutable token : int;
+  mutable installed : bool;
   slot : Obj.t option Atomic.t;
   callback : Obj.t;
   install : Obj.t -> unit;
@@ -20,50 +21,80 @@ let with_lock function_ =
   Mutex.lock mutex;
   Fun.protect ~finally:(fun () -> Mutex.unlock mutex) function_
 
-let rebind key ~make_callback ~install handler =
-  let entry, token =
-    with_lock (fun () ->
-        let entry =
-          match Hashtbl.find_opt table key with
-          | Some entry -> entry
-          | None ->
-              let slot = Atomic.make None in
-              let entry = {
-                token = 0;
-                slot;
-                callback = make_callback slot;
-                install;
-              } in
-              Hashtbl.replace table key entry;
-              entry
-        in
-        incr next_token;
-        let token = !next_token in
-        entry.token <- token;
-        (* The slot is set before the native pointer: a callback that fires
-           immediately already sees the handler. *)
-        Atomic.set entry.slot (Some handler);
-        (entry, token))
-  in
-  (* Install outside the lock: a refused handle reports through the error
-     callback, which may call back into this module. The entry (and so the
-     callback Raven is about to store) stays reachable here and in the table,
-     and two rebinds of one key install the same callback. *)
-  entry.install entry.callback;
-  Subscription.create (fun () ->
-      with_lock (fun () ->
-          if entry.token = token then Atomic.set entry.slot None))
-
 let valid_key = function
   | Widget (rid, _) -> Raw_widget.rwidget_is_valid rid
   | Window (rid, _) -> Raw_window.rwindow_is_valid rid
   | Global _ -> true
 
+let rebind key ~make_callback ~install handler =
+  if not (valid_key key) then
+    (* The object is gone: installing would be refused, and adding the
+       entry would keep a later rebind from installing. *)
+    Subscription.create (fun () -> ())
+  else begin
+    let entry, token, needs_install =
+      with_lock (fun () ->
+          let entry =
+            match Hashtbl.find_opt table key with
+            | Some entry -> entry
+            | None ->
+                let slot = Atomic.make None in
+                let entry = {
+                  token = 0;
+                  installed = false;
+                  slot;
+                  callback = make_callback slot;
+                  install;
+                } in
+                Hashtbl.replace table key entry;
+                entry
+          in
+          incr next_token;
+          let token = !next_token in
+          entry.token <- token;
+          (* The slot is set before the native pointer: a callback that fires
+             immediately already sees the handler. *)
+          Atomic.set entry.slot (Some handler);
+          let needs_install = not entry.installed in
+          (entry, token, needs_install))
+    in
+    (* Install outside the lock: a refused handle reports through the error
+       callback, which may call back into this module. The entry (and so the
+       callback Raven is about to store) stays reachable here and in the table.
+       The stable callback is installed once per entry: a rebind only swaps the
+       slot, instead of allocating a new Ctypes trampoline each time. *)
+    if needs_install then begin
+      entry.install entry.callback;
+      (* [install] is a foreign call: it can be refused (wrong thread, unknown
+         handle) without raising. Mark installed only when the call ran on the
+         UI thread, so a refused off-thread install can be retried later. *)
+      if Raw_core.ris_ui_thread () then entry.installed <- true
+    end;
+    Subscription.create (fun () ->
+        with_lock (fun () ->
+            if entry.token = token then Atomic.set entry.slot None))
+  end
+
 let prune () =
-  with_lock (fun () ->
-      Hashtbl.filter_map_inplace
-        (fun key entry -> if valid_key key then Some entry else None)
-        table)
+  (* Raven's validity lookups are pure today, but they are still foreign
+     calls: keep them out of the lock so a future error report cannot call
+     back into this module while it is held. *)
+  let keys =
+    with_lock (fun () ->
+        Hashtbl.fold (fun key _ keys -> key :: keys) table [])
+  in
+  let stale = List.filter (fun key -> not (valid_key key)) keys in
+  if stale <> [] then
+    with_lock (fun () ->
+        List.iter (fun key ->
+            match Hashtbl.find_opt table key with
+            | Some entry ->
+                (* The object is gone: release the handler slot so a
+                   subscription that still holds the entry does not keep
+                   the handler closure alive. *)
+                Atomic.set entry.slot None;
+                Hashtbl.remove table key
+            | None -> ()) stale)
 
 let clear () =
   with_lock (fun () -> Hashtbl.reset table)
