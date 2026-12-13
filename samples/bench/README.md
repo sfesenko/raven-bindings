@@ -7,6 +7,16 @@ code.
 
 ## Run
 
+Local run with the current Raven checkout:
+
+```sh
+samples/bench/report.sh --build-raven --iterations 9
+```
+
+That builds Raven into `.ci`, rebuilds the samples, validates every variant and
+checksum, and regenerates `results.md` and `results_spread.md`. To use existing
+builds instead, omit `--build-raven`; to only collect data, run:
+
 ```sh
 cd samples/bench
 ./run_all.sh --build --iterations 9
@@ -14,8 +24,19 @@ python3 aggregate.py
 ```
 
 `run_all.sh` records `results.csv` and `environment.txt`; `aggregate.py` writes
-`results.md` (medians) and `results_spread.md` (min/median/P95/max/CV). All
-runs are recorded; no iteration is discarded.
+`results.md` (medians, including the C-baseline comparison) and
+`results_spread.md` (min/median/P95/max/CV). All runs are recorded; no iteration
+is discarded.
+
+## Automation
+
+`.github/workflows/bench.yml` runs the same report command on `workflow_dispatch`
+and monthly on `ubuntu-24.04`. It uploads `results.csv`, `results.md`,
+`results_spread.md`, and `environment.txt` as artifacts and writes the report to
+the Actions job summary. It does not commit results, run on pull requests, or
+gate merges: absolute timings on GitHub-hosted runners are too noisy for trend
+tracking. The checked-in report is the stable-machine run; the workflow shows the
+same-run C-baseline ratios and catches benchmark breakage.
 
 Each implementation has a `--bench` mode that runs the same fixed sequence and
 prints one JSON line (`bench: {...}`). `run_all.sh` invokes it under

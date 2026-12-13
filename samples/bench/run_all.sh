@@ -2,30 +2,80 @@
 # Run the Raven widget-factory benchmark across implementations.
 #
 #   ./run_all.sh            use existing builds
-#   ./run_all.sh --build    rebuild first
+#   ./run_all.sh --build    rebuild the sample binaries first
 #   ./run_all.sh --iterations N
+#
+# Environment:
+#   RAVEN_DIR       Raven checkout (default: ../../Raven)
+#   RAVEN_SHARED    shared libraven.so (default: $RAVEN_DIR/build-shared)
+#   RAVEN_STATIC    static libraven.a (default: $RAVEN_DIR/build or build-static)
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$HERE/.." && pwd)
-BINDINGS_DIR="$HERE/../../bindings"
+BINDINGS_DIR="$ROOT/../bindings"
 ITERATIONS=5
 BUILD=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build) BUILD=1 ;;
-    --iterations) ITERATIONS=$2; shift ;;
-    *) echo "unknown arg: $1" >&2; exit 2 ;;
+    --iterations)
+      [[ $# -ge 2 ]] || { echo "run_all.sh: --iterations needs a value" >&2; exit 2; }
+      ITERATIONS=$2
+      shift
+      ;;
+    -h|--help)
+      sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *) echo "run_all.sh: unknown arg: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
-RAVEN_DIR=${RAVEN_DIR:-"$HERE/../../Raven"}
-RAVEN_SHARED=${RAVEN_SHARED:-"$RAVEN_DIR/build-shared/libraven.so"}
-RAVEN_STATIC=${RAVEN_STATIC:-"$RAVEN_DIR/build/libraven.a"}
+if ! [[ "$ITERATIONS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "run_all.sh: --iterations must be a positive integer" >&2
+  exit 2
+fi
+
+RAVEN_CHECKOUT=${RAVEN_DIR:-"$HERE/../../Raven"}
+RAVEN_SHARED=${RAVEN_SHARED:-"$RAVEN_CHECKOUT/build-shared/libraven.so"}
+RAVEN_STATIC=${RAVEN_STATIC:-"$RAVEN_CHECKOUT/build/libraven.a"}
 if [[ ! -f "$RAVEN_STATIC" ]]; then
-  RAVEN_STATIC="$RAVEN_DIR/build-static/libraven.a"
+  RAVEN_STATIC="$RAVEN_CHECKOUT/build-static/libraven.a"
+fi
+
+absolute_file() {
+  local path=$1
+  (cd -- "$(dirname -- "$path")" && printf '%s/%s\n' "$PWD" "$(basename -- "$path")")
+}
+
+if [[ ! -f "$RAVEN_SHARED" ]]; then
+  echo "run_all.sh: no shared libraven at $RAVEN_SHARED" >&2
+  exit 1
+fi
+if [[ ! -f "$RAVEN_STATIC" ]]; then
+  echo "run_all.sh: no static libraven at $RAVEN_STATIC" >&2
+  exit 1
+fi
+RAVEN_SHARED=$(absolute_file "$RAVEN_SHARED")
+RAVEN_STATIC=$(absolute_file "$RAVEN_STATIC")
+RAVEN_CHECKOUT=$(cd -- "$RAVEN_CHECKOUT" && pwd)
+
+SHARED_LIB_DIR=$(dirname -- "$RAVEN_SHARED")
+STATIC_LIB_DIR=$(dirname -- "$RAVEN_STATIC")
+
+# An installed prefix has include/ next to lib/; a source-tree build keeps the
+# headers in the checkout instead.
+SHARED_INCLUDE_ROOT=$(dirname -- "$SHARED_LIB_DIR")
+if [[ ! -d "$SHARED_INCLUDE_ROOT/include" ]]; then
+  SHARED_INCLUDE_ROOT="$RAVEN_CHECKOUT"
+fi
+
+STATIC_PREFIX=""
+if [[ -f "$(dirname -- "$STATIC_LIB_DIR")/lib/pkgconfig/raven.pc" ]]; then
+  STATIC_PREFIX=$(dirname -- "$STATIC_LIB_DIR")
 fi
 
 sha256_file() {
@@ -89,6 +139,10 @@ cc_version=$(cc --version 2>/dev/null | head -1 || true)
 OUT="$HERE/results.csv"
 echo "variant,iteration,elapsed_s,peak_rss_kb,json" > "$OUT"
 
+cleanup() { rm -f "$HERE"/.time.* "$HERE"/.out.* "$HERE"/.err.*; }
+trap cleanup EXIT
+
+FAILED=0
 run_one() {
   local name=$1; shift
   # remaining args: command...
@@ -97,29 +151,52 @@ run_one() {
     local tfile="$HERE/.time.$name.$i"
     local ofile="$HERE/.out.$name.$i"
     local efile="$HERE/.err.$name.$i"
-    /usr/bin/time -f "%e,%M" -o "$tfile" "$@" >"$ofile" 2>"$efile" || true
-    local timing json
-    timing=$(cat "$tfile")
-    json=$(grep -o 'bench: .*' "$ofile" | sed 's/^bench: //')
+    local rc=0 timing json
+    if /usr/bin/time -f "%e,%M" -o "$tfile" "$@" >"$ofile" 2>"$efile"; then
+      rc=0
+    else
+      rc=$?
+    fi
+    timing=$(cat "$tfile" 2>/dev/null || true)
+    json=$(grep -o 'bench: .*' "$ofile" | sed 's/^bench: //' || true)
     json_csv=${json//\"/\"\"}
     printf '%s,%s,%s,"%s"\n' "$name" "$i" "$timing" "$json_csv" >> "$OUT"
     echo "$name iter $i: $timing  $json" >&2
+    if (( rc != 0 )) || [[ -z "$json" ]]; then
+      FAILED=1
+      echo "run_all.sh: $name iteration $i failed (exit $rc)" >&2
+      sed -n '1,20p' "$efile" >&2 || true
+    fi
   done
 }
 
 if (( BUILD )); then
-  (cd "$ROOT/c/widget_factory" && ./build.sh >/dev/null 2>&1)
+  echo "run_all.sh: building benchmark samples" >&2
+  (cd "$ROOT/c/widget_factory" && \
+    RAVEN_DIR="$SHARED_INCLUDE_ROOT" RAVEN_LIBRARY="$RAVEN_SHARED" ./build.sh)
   # build.sh always writes "widget_factory": keep the static one, then rebuild
   # the shared one so both binaries are the intended variants.
-  (cd "$ROOT/nim/widget_factory" && ./build.sh --static >/dev/null 2>&1 && cp widget_factory widget_factory_static && ./build.sh >/dev/null 2>&1)
-  (cd "$ROOT/ocaml/widget_factory" && ./build.sh --test >/dev/null 2>&1)
-  (cd "$ROOT/ocaml/widget_factory" && ./build.sh --static --test >/dev/null 2>&1)
-  (cd "$ROOT/fsharp/widget_factory" && dotnet publish WidgetFactory.fsproj -c Release -r linux-x64 --self-contained true >/dev/null 2>&1)
+  (cd "$ROOT/nim/widget_factory" && \
+    RAVEN_DIR="$RAVEN_CHECKOUT" RAVEN_LIB_DIR="$STATIC_LIB_DIR" ./build.sh --static && \
+    cp widget_factory widget_factory_static && \
+    RAVEN_DIR="$RAVEN_CHECKOUT" RAVEN_LIB_DIR="$SHARED_LIB_DIR" ./build.sh)
+  (cd "$ROOT/ocaml/widget_factory" && \
+    RAVEN_DIR="$RAVEN_CHECKOUT" RAVEN_LIBRARY="$RAVEN_SHARED" ./build.sh --test)
+  if [[ -n "$STATIC_PREFIX" ]]; then
+    (cd "$ROOT/ocaml/widget_factory" && \
+      RAVEN_DIR="$RAVEN_CHECKOUT" RAVEN_STATIC_PREFIX="$STATIC_PREFIX" ./build.sh --static --test)
+  else
+    (cd "$ROOT/ocaml/widget_factory" && \
+      RAVEN_DIR="$RAVEN_CHECKOUT" ./build.sh --static --test)
+  fi
+  (cd "$ROOT/fsharp/widget_factory" && \
+    dotnet publish WidgetFactory.fsproj -c Release -r linux-x64 --self-contained true)
   cp "$RAVEN_SHARED" "$ROOT/fsharp/widget_factory/bin/Release/net10.0/linux-x64/publish/libraven.so"
   cp "$RAVEN_SHARED" "$ROOT/fsharp/widget_factory/bin/Release/net10.0/linux-x64/libraven.so"
-  (cd "$ROOT/fsharp/widget_factory" && dotnet publish WidgetFactory.fsproj -c Release -r linux-x64 --self-contained true \
-    -p:RavenStatic=true -p:RavenStaticLibrary="$RAVEN_STATIC" \
-    -o "$ROOT/fsharp/widget_factory/bin/Static/linux-x64" >/dev/null 2>&1)
+  (cd "$ROOT/fsharp/widget_factory" && \
+    dotnet publish WidgetFactory.fsproj -c Release -r linux-x64 --self-contained true \
+      -p:RavenStatic=true -p:RavenStaticLibrary="$RAVEN_STATIC" \
+      -o "$ROOT/fsharp/widget_factory/bin/Static/linux-x64")
 fi
 
 # Direct C baseline (run from its folder so relative assets resolve)
@@ -151,5 +228,10 @@ run_one "fsharp-aot-shared" env RAVEN_LIBRARY="$RAVEN_SHARED" BENCH_VARIANT=aot 
 # F# AOT static
 run_one "fsharp-aot-static" env BENCH_VARIANT=static \
   "$ROOT/fsharp/widget_factory/bin/Static/linux-x64/WidgetFactory" --bench
+
+if (( FAILED )); then
+  echo "run_all.sh: one or more benchmark iterations failed" >&2
+  exit 1
+fi
 
 echo "results: $OUT"

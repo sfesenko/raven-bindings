@@ -1,6 +1,6 @@
-date_utc: 2026-12-01T17:47:54Z
+date_utc: 2026-12-13T15:32:14Z
 iterations: 9
-uname: Linux sub3 7.4.0-pf2 #1 SMP PREEMPT_DYNAMIC Wed, 25 Nov 2026 07:21:58 +0000 x86_64 GNU/Linux
+uname: Linux sub3 7.4.0-pf4 #1 SMP PREEMPT_DYNAMIC Tue, 08 Dec 2026 10:06:12 +0000 x86_64 GNU/Linux
 cpu_model: Intel(R) Core(TM) i5-9300H CPU @ 2.40GHz
 cpu_count: 8
 cpu_governor: powersave
@@ -11,9 +11,9 @@ ocaml: 5.4.0
 dotnet: 10.0.114
 python: Python 3.14.10
 cc: cc (GCC) 16.2.1 20260810
-libraven: /home/sfesenko/build/lua/imgui/Raven/build-shared/libraven.so
+libraven: /home/sfesenko/Projects/_desktop/raven/.ci/raven-shared/lib/libraven.so
 libraven_bytes: 4104192
 libraven_sha256: 0721747ad181ceb891ea7a6f57413ff728204a57aaacec4cf0c63080fa2ce5ae
-libraven_static: /home/sfesenko/build/lua/imgui/Raven/build/libraven.a
+libraven_static: /home/sfesenko/Projects/_desktop/raven/.ci/raven-static/lib/libraven.a
 libraven_static_bytes: 6228208
 libraven_static_sha256: 80885ef1ace188ace9e5d0fd6b0bf3e32e7d75ee71ea35d421fa76a986a1863a
