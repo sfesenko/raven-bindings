@@ -32,6 +32,10 @@ proc maxValue(values: seq[float]): float =
     if value > result:
       result = value
 
+proc msFloat(d: Duration): float =
+  ## Sub-millisecond timing: Nim's inMilliseconds truncates to whole ms.
+  float(inNanoseconds(d)) / 1_000_000.0
+
 proc activateContainingTab(widget: Rid) =
   ## Make the tab holding `widget` active, so the widget is painted.
   var child = widget
@@ -430,8 +434,8 @@ proc main() =
     # Sample real painted frames: without this, a frame with no change is
     # skipped and Rwindow_get_frame_stats keeps the previous frame's numbers.
     Rwindow_set_continuous_redraw(window, 1)
-    let readyMs = inMilliseconds(getMonoTime() - t0)
-    let xmlLoadMs = inMilliseconds(tWindow - tInit)
+    let readyMs = msFloat(getMonoTime() - t0)
+    let xmlLoadMs = msFloat(tWindow - tInit)
     let gcStart = getOccupiedMem()
     var memStart, memEnd: RMemoryStats
     Rmemory_get_stats(addr memStart)
@@ -440,7 +444,7 @@ proc main() =
     let tTextSet = getMonoTime()
     for i in 0 ..< 100000:
       Rlabel_set_text(page1Status, cstring("bench " & $i))
-    let textSetMs = inMilliseconds(getMonoTime() - tTextSet)
+    let textSetMs = msFloat(getMonoTime() - tTextSet)
 
     # text get only (consume the returned string)
     let tTextGet = getMonoTime()
@@ -448,7 +452,7 @@ proc main() =
     for i in 0 ..< 100000:
       let text = $Rlabel_get_text(page1Status)
       textLen += text.len
-    let textGetMs = inMilliseconds(getMonoTime() - tTextGet)
+    let textGetMs = msFloat(getMonoTime() - tTextGet)
 
     # text roundtrip
     let tText = getMonoTime()
@@ -456,7 +460,7 @@ proc main() =
       Rlabel_set_text(page1Status, cstring("bench " & $i))
       let text = $Rlabel_get_text(page1Status)
       textLen += text.len
-    let textMs = inMilliseconds(getMonoTime() - tText)
+    let textMs = msFloat(getMonoTime() - tText)
 
     # Large text: 16 different 4 KiB payloads, so the library cannot skip the
     # copy as it does when the same text is set again.
@@ -467,20 +471,20 @@ proc main() =
     let tLargeSet = getMonoTime()
     for i in 0 ..< 10000:
       Rlabel_set_text(page1Status, cstring(largeTexts[i mod largeTexts.len]))
-    let textLargeSetMs = inMilliseconds(getMonoTime() - tLargeSet)
+    let textLargeSetMs = msFloat(getMonoTime() - tLargeSet)
 
     let tLargeGet = getMonoTime()
     for i in 0 ..< 10000:
       let value = $Rlabel_get_text(page1Status)
       largeLen += value.len
-    let textLargeGetMs = inMilliseconds(getMonoTime() - tLargeGet)
+    let textLargeGetMs = msFloat(getMonoTime() - tLargeGet)
 
     # slider roundtrip
     let tSlider = getMonoTime()
     for i in 0 ..< 100000:
       Rslider_set_value(page3SliderA, cfloat(i mod 100) / 100.0'f32)
       discard Rslider_get_value(page3SliderA)
-    let sliderMs = inMilliseconds(getMonoTime() - tSlider)
+    let sliderMs = msFloat(getMonoTime() - tSlider)
 
     # widget lookup by name
     let tFind = getMonoTime()
@@ -488,7 +492,7 @@ proc main() =
     for i in 0 ..< 100000:
       if Rwidget_find(window, "page1.status") != R_INVALID_ID:
         inc findOk
-    let findMs = inMilliseconds(getMonoTime() - tFind)
+    let findMs = msFloat(getMonoTime() - tFind)
 
     # table read (consume the returned string)
     let rows = Rtable_get_row_count(page1People)
@@ -498,13 +502,13 @@ proc main() =
       if rows > 0:
         let cell = $Rtable_get_cell(page1People, cint(i mod rows.int), 0)
         tableLen += cell.len
-    let tableReadMs = inMilliseconds(getMonoTime() - tTableRead)
+    let tableReadMs = msFloat(getMonoTime() - tTableRead)
 
     # table populate
     let tTablePop = getMonoTime()
     for i in 0 ..< 5000:
       discard Rtable_add_row(page1People, cstring($i & "|bench|row|" & $i))
-    let tablePopMs = inMilliseconds(getMonoTime() - tTablePop)
+    let tablePopMs = msFloat(getMonoTime() - tTablePop)
 
     # label update to completed frame (200 iterations)
     var labelFrameTimes: seq[float] = @[]
@@ -529,7 +533,7 @@ proc main() =
       layoutTimes.add(float(frameStats.layout_ms))
       paintTimes.add(float(frameStats.paint_ms))
       renderTimes.add(float(frameStats.render_ms))
-    let frameMs = inMilliseconds(getMonoTime() - tFrame)
+    let frameMs = msFloat(getMonoTime() - tFrame)
     let frameDrawCalls = frameStats.draw_call_count
     let frameWidgets = frameStats.widget_count
 
@@ -541,14 +545,14 @@ proc main() =
       if widget != R_INVALID_ID:
         Rwidget_destroy(widget)
         inc widgetLifecycleCount
-    let widgetLifecycleMs = inMilliseconds(getMonoTime() - tLifecycle)
+    let widgetLifecycleMs = msFloat(getMonoTime() - tLifecycle)
 
     # editor append and append-to-frame scenarios
-    var editorAppendMs = 0'i64
+    var editorAppendMs = 0.0
     var editorAppendLen = 0
     var editorFrameTimes: seq[float] = @[]
     var editorFrameLen = 0
-    var editorAppend50kMs = 0'i64
+    var editorAppend50kMs = 0.0
     var editorAppend50kLen = 0
     var editorFrame50kTimes: seq[float] = @[]
     var editorFrame50kLen = 0
@@ -562,7 +566,7 @@ proc main() =
       let tAppend = getMonoTime()
       for i in 0 ..< 10000:
         Rtext_editor_insert_text(page2Text, cstring(benchToken))
-      editorAppendMs = inMilliseconds(getMonoTime() - tAppend)
+      editorAppendMs = msFloat(getMonoTime() - tAppend)
       editorAppendLen = int(Rtext_editor_get_length(page2Text))
 
       Rtext_editor_set_text(page2Text, cstring(""))
@@ -580,7 +584,7 @@ proc main() =
       let tAppend50k = getMonoTime()
       for i in 0 ..< 10000:
         Rtext_editor_insert_text(page2Text, cstring(benchToken))
-      editorAppend50kMs = inMilliseconds(getMonoTime() - tAppend50k)
+      editorAppend50kMs = msFloat(getMonoTime() - tAppend50k)
       editorAppend50kLen = int(Rtext_editor_get_length(page2Text))
 
       Rtext_editor_set_text(page2Text, cstring(preload))
@@ -596,13 +600,13 @@ proc main() =
     let tCbAction = getMonoTime()
     for i in 0 ..< 5000:
       Raction_fire("bench.action", R_INVALID_ID)
-    let cbActionMs = inMilliseconds(getMonoTime() - tCbAction)
+    let cbActionMs = msFloat(getMonoTime() - tCbAction)
 
     # callback storm with the real progress handler
     let tCb = getMonoTime()
     for i in 0 ..< 5000:
       Raction_fire("progress.advance", R_INVALID_ID)
-    let cbMs = inMilliseconds(getMonoTime() - tCb)
+    let cbMs = msFloat(getMonoTime() - tCb)
 
     Rmemory_get_stats(addr memEnd)
     let gcAllocBytes = int64(getOccupiedMem() - gcStart)
