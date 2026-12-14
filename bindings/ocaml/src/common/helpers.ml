@@ -40,14 +40,14 @@ let bits_typ : int typ =
 
 (* A structure the C function fills. Ctypes.make does not zero, and a call the
    API guard rejects (before Rinit, from a worker thread) returns before
-   writing: zero it, so that the caller never reads garbage. *)
+   writing: zero it, so that the caller never reads garbage. One C memset of
+   the whole region, not one Ctypes write per byte. *)
+external zero_region : nativeint -> int -> unit = "caml_raven_zero_region"
+
 let make_zeroed : type a s. (a, s) structured typ -> (a, s) structured =
  fun typ ->
   let value = make typ in
-  let bytes = coerce (ptr void) (ptr char) (to_voidp (addr value)) in
-  for index = 0 to sizeof typ - 1 do
-    bytes +@ index <-@ '\000'
-  done;
+  zero_region (raw_address_of_ptr (to_voidp (addr value))) (sizeof typ);
   value
 
 let protect what function_ =

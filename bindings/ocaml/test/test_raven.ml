@@ -992,6 +992,24 @@ let () =
             check "Widget.get_name of 4 KiB allocates one copy"
               (!name_total = 4_096_000 && name_allocated < 20_000_000.0);
             Window.destroy window));
+  (* A caller never reads the garbage Ctypes.make leaves behind. Zeroing used
+     to write one byte per iteration; the C stub writes the same memory at
+     once. 1000 structures of 96 bytes must not allocate like 96 000 writes
+     (about 5 MB there, about 60 KB with the stub). *)
+  let zeroed = Raw.Helpers.make_zeroed Raw.Types.r_host_platform_desc in
+  check "make_zeroed zeroes a structure"
+    (Ctypes.getf zeroed Raw.Types.r_host_platform_desc_has_camera = 0
+     && Ctypes.is_null
+          (Ctypes.getf zeroed Raw.Types.r_host_platform_desc_user_data));
+  let before_zero = Gc.allocated_bytes () in
+  for _ = 1 to 1000 do
+    ignore (Raw.Helpers.make_zeroed Raw.Types.r_host_platform_desc)
+  done;
+  let zero_allocated = Gc.allocated_bytes () -. before_zero in
+  Printf.printf "info make_zeroed 1000 structures allocated %.0f bytes\n%!"
+    zero_allocated;
+  check "make_zeroed allocates once per structure"
+    (zero_allocated < 1_000_000.0);
   let function_type = Ctypes.(int @-> returning int) in
   let pointer =
     Raw.Helpers.funptr ~runtime_lock:false function_type (fun value -> value + 1)
