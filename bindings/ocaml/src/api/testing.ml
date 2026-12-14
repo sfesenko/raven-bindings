@@ -27,3 +27,5 @@ let test_event_reload path ok =
       callback path (if ok then 1 else 0) Ctypes.null
 
 let test_event_count () = Event_registry.count ()
+
+let test_event_prune () = Event_registry.prune ()

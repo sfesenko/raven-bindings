@@ -120,7 +120,7 @@ val dock_area_is_tearable : Types.widget -> bool
 val dock_area_set_float_mode : Types.widget -> Types.Dock_float_mode.t -> unit
 
 (** Floats a panel. Native mode: screen x/y; in-window mode: window-local logical x/y. Returns its containing window. *)
-val dock_area_float_panel : area:Types.widget -> panel:Types.widget -> x:int -> y:int -> Types.window
+val dock_area_float_panel : area:Types.widget -> panel:Types.widget -> x:int -> y:int -> (Types.window, Error.t) result
 
 (** A floating panel goes back where it was in the area. *)
 val dock_area_dock_panel : area:Types.widget -> panel:Types.widget -> unit

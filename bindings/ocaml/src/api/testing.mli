@@ -14,3 +14,6 @@ val test_event_reload : string -> bool -> unit
 
 (** The number of retained callback entries; for pruning tests. *)
 val test_event_count : unit -> int
+
+(** Runs the event registry prune now on the UI thread; for tests. *)
+val test_event_prune : unit -> unit

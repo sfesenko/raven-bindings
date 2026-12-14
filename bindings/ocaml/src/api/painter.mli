@@ -34,7 +34,8 @@ val text :
 val push_clip : t -> Rect.t -> unit
 val pop_clip : t -> unit
 
-(** The callbacks of a [Widget_type.Custom] widget. *)
+(** The callbacks of a [Widget_type.Custom] widget. A live widget of another
+    type raises [Invalid_argument]. *)
 module Custom : sig
   val on_paint :
     Types.widget ->

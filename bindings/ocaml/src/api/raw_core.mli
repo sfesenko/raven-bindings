@@ -397,10 +397,15 @@ val action_set_default_handler : (rid -> string -> unit) option -> unit
     thread. *)
 val action_bind_with_parameters : string -> string -> (r_action_context structure ptr -> unit) -> unit
 
-(** Creates a timer whose handler is kept alive by the binding until the
-    timer is removed: [timer_stop], or the next [timer_start] once a
-    one-shot timer has fired. Raises [Invalid_argument] when [seconds] is
-    negative or when Raven cannot create the timer. UI thread. *)
+(** Creates a timer whose handler is kept alive by the binding while
+    the timer may fire. A one-shot handler is released on the next
+    [timer_start], on [timer_stop] of that timer while it is not
+    running, or at shutdown. A running callback is never freed under
+    itself: if it stops or reschedules its timer, releasing its entry
+    is deferred to the next [timer_start] or shutdown, not done
+    immediately by a self [timer_stop]. Raises [Invalid_argument] when
+    [seconds] is negative or [NaN], or when Raven cannot create the
+    timer. UI thread. *)
 val timer_start : float -> repeating:bool -> (unit -> unit) -> rid
 
 (** Stops and removes a timer created with [timer_start]. UI thread. *)

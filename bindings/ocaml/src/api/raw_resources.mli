@@ -29,6 +29,8 @@ val rfont_get_monospace : unit -> rid
 
 (** Font used for the characters missing from `font` (symbols, icons,
     other scripts). Fallbacks can be chained.
+
+    Pass [R_INVALID_ID] to clear the fallback font.
 *)
 val rfont_set_fallback : font:rid -> fallback:rid -> unit
 

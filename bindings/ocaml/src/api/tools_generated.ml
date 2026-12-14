@@ -282,8 +282,8 @@ let node_graph_find_node graph name =
 let node_graph_add_input graph node label type_ =
   Raw_tools.rnode_graph_add_input (Internal.widget_to_rid graph) (node) (label) (type_)
 
-let node_graph_add_output graph node ~label ~type_ =
-  Raw_tools.rnode_graph_add_output (Internal.widget_to_rid graph) (node) ~label:(label) ~type_:(type_)
+let node_graph_add_output graph node label type_ =
+  Raw_tools.rnode_graph_add_output (Internal.widget_to_rid graph) (node) (label) (type_)
 
 let node_graph_remove_pin graph pin =
   Raw_tools.rnode_graph_remove_pin (Internal.widget_to_rid graph) (pin)

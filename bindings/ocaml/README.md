@@ -67,17 +67,25 @@ Semantics:
   (`Types.Widget_type.Tab_view`, `Types.Visibility.Collapsed`).
 - **Flags are typed bitmasks.** `Types.Window_flags.(hidden + no_resize)`.
 - **Booleans are `bool`**; **texts are `string`**, and a text Raven documents
-  as possibly NULL is `string option`.
+  as possibly NULL is `string option` (for example
+  `Controls.tree_view_set_drag_type` and `Tools.node_graph_add_output`).
 - **Failure is `result`.** `Window.create`, `Widget.create`, loaders, resource
-  creators (`Resources.font_create`, `Resources.texture_create`) and timers
-  return `('T, Error.t) result`; `Error.get_last`, `Error.last_or` and
-  `Error.set_callback` expose Raven's error records.
+  creators (`Resources.font_create`, `Resources.texture_create`),
+  `Shell.dock_area_float_panel` and timers return `('T, Error.t) result`;
+  `Error.get_last`, `Error.last_or`, `Error.invalid_value` and
+  `Error.set_callback` expose Raven's error records and local validation
+  errors. Local validation (`Action.bind` with a blank name,
+  `Core.timer_start` with a negative or `NaN` interval) returns
+  `Error_invalid_value` without calling Raven or clearing its last error;
+  `Error.last_or` uses `Error_invalid_operation` for its synthetic fallback,
+  never `R_NO_ERROR`.
 - **Absence is `option`.** `Widget.find`, `Widget.get_parent`,
   `Widget.get_child`, `Window.get_content`, `Layout.tab_view_get_tab`,
   `Controls.tree_view_get_selected_item` and the other lookups whose C
   contract returns `R_INVALID_ID` return `option`. Parameters whose C contract
   uses `R_INVALID_ID` for a default or a removal, such as
-  `Resources.font_set_variant` and `Resources.font_measure_text`, take an
+  `Resources.font_set_variant`, `Resources.font_set_fallback`,
+  `Resources.font_measure_text` and `Widget.set_context_menu`, take an
   `option` too. `Window.set_content` installs a widget as the window content,
   `Window.get_content` returns it, and `Window.clear_content` destroys it so
   the window shows nothing (C destroys the root widget).
@@ -86,16 +94,22 @@ Semantics:
   `Subscription.t`; `Subscription.dispose` releases it. `Core.timer_start`
   returns a `timer` and `Core.timer_stop` removes it. `Error.set_callback`
   replaces or clears the handler. The binding keeps every closure alive until
-  the subscription is disposed or Raven shuts down. `Events` subscriptions and
-  `Custom` callbacks must be created on the UI thread after `Core.init`;
-  otherwise they raise `Invalid_argument`. They, like `Subscription`,
-  may be disposed from any thread. `Action.bind` must run on the UI thread;
-  disposing an action subscription from another thread posts the unbind to
-  the UI thread.
+  the subscription is disposed or Raven shuts down; shutdown releases handler
+  slots even from subscriptions the application still holds. `Events`
+  subscriptions and `Custom` callbacks must be created on the UI thread after
+  `Core.init`, with a live widget of the matching kind; otherwise they raise
+  `Invalid_argument` (a destroyed widget gives an inert subscription). They,
+  like `Subscription`, may be disposed from any thread. `Action.bind` and
+  `Action.set_default_handler` must run on the UI thread; disposing either
+  action subscription from another thread posts the unbind to the UI thread.
+  Timers must be started and stopped on the UI thread; a one-shot timer's
+  handler is safe to reschedule or stop itself.
 - **Shutdown runs on the UI thread.** `Core.shutdown` must run on the UI
   thread when Raven is initialized; off-thread calls raise `Invalid_argument`
   before any C state is torn down. Calls before `Core.init` only clear the
-  binding state.
+  binding state. Handles from that session are invalid after shutdown; after
+  another `Core.init`, Raven restarts its id pools, so an old handle can even
+  compare equal to a new one. Do not carry handles across sessions.
 - **Programmer errors are not hidden.** Passing an invalid handle is a bug;
   the binding does not validate every handle at the boundary. Constructors and
   loaders return `result`, and `Window.is_valid`, `Widget.is_valid`,
@@ -119,10 +133,12 @@ match Widget_ref.get status with
 ```
 
 `Widget_ref.get_exn` raises `Failure` with the name; `Widget_ref.invalidate`
-drops the cached handle. `Widget_ref.get` returns `None` when the widget is
-missing and when its window has been destroyed; a destroyed window reports no
-Raven error. `Widget_ref.get` calls Raven: use it on the UI thread, like the
-rest of the widget tree.
+drops the cached handle. `Widget_ref.get` returns a cached widget while it is
+still valid without re-walking the window; otherwise it searches the window by
+name. It returns `None` when the widget is missing or the destroyed window's
+cached widget is gone; a destroyed window reports no Raven error.
+`Widget_ref.get` calls Raven: use it on the UI thread, like the rest of the
+widget tree.
 
 ## Typed events
 
@@ -156,8 +172,9 @@ frames, while `Core.draw_frame`, `Core.wait_frame`, `Core.poll_events` or
 `Core.wait_events` runs. A loop that drives frames through the raw API
 (`Raw.Core.rdraw_frame`, `Raw.Core.rwait_frame`, `Raw.Core.rpoll_events`,
 `Raw.Core.rwait_events`, `Testing.test_pump`) skips that pruning; the
-entries then stay until `Core.shutdown`. They are inert: a
-Rid carries a generation, so a reused slot never matches the old key.
+entries then stay until `Core.shutdown`. They are inert: within a session a
+Rid carries a generation, so a reused slot never matches the old key, but
+handles must not cross a shutdown/init boundary.
 After a live reload, widgets that had to be built again have new handles: a
 subscription to an old handle becomes inert once its entry is pruned. Re-find
 the widget through a `Widget_ref` and subscribe to the new handle.
@@ -218,8 +235,9 @@ the binding. Those conveniences do not change the C shape of pointers, handles
 or structures.
 
 `Raven.Raw.Types` holds the Ctypes types, constants and structure
-descriptions. `Raven.Raw.Helpers` holds `text`, `text_typ`, `bool_typ`,
-`bits_typ`, `protect`, the `with_c_string` family, `make_zeroed` and `funptr`.
+descriptions. `Raven.Raw.Helpers` holds `text`, `text_typ`, `text_of_opt`,
+`bool_typ`, `bits_typ`, `protect`, the `with_c_string` family, `make_zeroed`
+and `funptr`.
 `Raven.Raw.Handle` converts between the typed handles of `Raven` and the raw
 `rid`s, so an object made by `Raven` can be passed to a raw call and
 a raw result can be used by the typed API:

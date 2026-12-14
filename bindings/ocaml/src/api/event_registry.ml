@@ -3,10 +3,24 @@ type key =
   | Window of Raven_common.Types.rid * string
   | Global of string
 
+type slot = {
+  handler : Obj.t option Atomic.t;
+  active : int Atomic.t;
+}
+
+let get slot = Atomic.get slot.handler
+
+let with_active slot function_ =
+  ignore (Atomic.fetch_and_add slot.active 1);
+  Fun.protect
+    ~finally:(fun () -> ignore (Atomic.fetch_and_add slot.active (-1)))
+    function_
+
 type entry = {
+  id : int;
   mutable token : int;
   installed : bool Atomic.t;
-  slot : Obj.t option Atomic.t;
+  slot : slot;
   callback : Obj.t;
   install : Obj.t -> unit;
 }
@@ -14,19 +28,27 @@ type entry = {
 let mutex = Mutex.create ()
 
 let table : (key, entry) Hashtbl.t = Hashtbl.create 64
+let retired : (int, entry) Hashtbl.t = Hashtbl.create 16
 
 let next_token = ref 0
+let next_entry_id = ref 0
 
 let with_lock function_ =
   Mutex.lock mutex;
   Fun.protect ~finally:(fun () -> Mutex.unlock mutex) function_
+
+let sweep_retired_locked () =
+  Hashtbl.filter_map_inplace
+    (fun _id entry ->
+       if Atomic.get entry.slot.active > 0 then Some entry else None)
+    retired
 
 let valid_key = function
   | Widget (rid, _) -> Raw_widget.rwidget_is_valid rid
   | Window (rid, _) -> Raw_window.rwindow_is_valid rid
   | Global _ -> true
 
-let rebind key ~make_callback ~install handler =
+let rebind ?widget_type key ~make_callback ~install handler =
   if not (Raw_core.ris_ui_thread ()) then
     invalid_arg "Events: subscribe on the UI thread after Core.init";
   if not (valid_key key) then
@@ -34,14 +56,28 @@ let rebind key ~make_callback ~install handler =
        entry would keep a later rebind from installing. *)
     Subscription.create (fun () -> ())
   else begin
+    (match widget_type, key with
+     | Some expected, Widget (rid, _) ->
+         let actual =
+           Types.Widget_type.of_int (Raw_widget.rwidget_get_type rid)
+         in
+         if actual <> expected then
+           invalid_arg
+             "Events: the widget type does not match this subscription"
+     | _ -> ());
     let entry, token, needs_install =
       with_lock (fun () ->
+          sweep_retired_locked ();
           let entry =
             match Hashtbl.find_opt table key with
             | Some entry -> entry
             | None ->
-                let slot = Atomic.make None in
+                let slot =
+                  { handler = Atomic.make None; active = Atomic.make 0 }
+                in
+                incr next_entry_id;
                 let entry = {
+                  id = !next_entry_id;
                   token = 0;
                   installed = Atomic.make false;
                   slot;
@@ -56,7 +92,7 @@ let rebind key ~make_callback ~install handler =
           entry.token <- token;
           (* The slot is set before the native pointer: a callback that fires
              immediately already sees the handler. *)
-          Atomic.set entry.slot (Some handler);
+          Atomic.set entry.slot.handler (Some handler);
           let needs_install = not (Atomic.get entry.installed) in
           (entry, token, needs_install))
     in
@@ -74,7 +110,8 @@ let rebind key ~make_callback ~install handler =
     end;
     Subscription.create (fun () ->
         with_lock (fun () ->
-            if entry.token = token then Atomic.set entry.slot None))
+            if entry.token = token then
+              Atomic.set entry.slot.handler None))
   end
 
 let prune () =
@@ -83,23 +120,36 @@ let prune () =
      back into this module while it is held. *)
   let keys =
     with_lock (fun () ->
+        sweep_retired_locked ();
         Hashtbl.fold (fun key _ keys -> key :: keys) table [])
   in
   let stale = List.filter (fun key -> not (valid_key key)) keys in
   if stale <> [] then
     with_lock (fun () ->
+        sweep_retired_locked ();
         List.iter (fun key ->
             match Hashtbl.find_opt table key with
             | Some entry ->
                 (* The object is gone: release the handler slot so a
                    subscription that still holds the entry does not keep
                    the handler closure alive. *)
-                Atomic.set entry.slot None;
-                Hashtbl.remove table key
+                Atomic.set entry.slot.handler None;
+                Hashtbl.remove table key;
+                if Atomic.get entry.slot.active > 0 then
+                  Hashtbl.replace retired entry.id entry
             | None -> ()) stale)
 
 let clear () =
-  with_lock (fun () -> Hashtbl.reset table)
+  with_lock (fun () ->
+      sweep_retired_locked ();
+      Hashtbl.iter
+        (fun _ entry -> Atomic.set entry.slot.handler None)
+        retired;
+      Hashtbl.iter (fun _ entry ->
+          Atomic.set entry.slot.handler None;
+          if Atomic.get entry.slot.active > 0 then
+            Hashtbl.replace retired entry.id entry) table;
+      Hashtbl.reset table)
 
 let count () = with_lock (fun () -> Hashtbl.length table)
 

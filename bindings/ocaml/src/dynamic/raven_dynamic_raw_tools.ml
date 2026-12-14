@@ -103,7 +103,7 @@ module Raw = struct
   let rnode_graph_set_node_user_data = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_node_user_data" (rid @-> int @-> ptr void @-> returning (void))
   let rnode_graph_get_node_user_data = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_user_data" (rid @-> int @-> returning (ptr void))
   let rnode_graph_add_input = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_add_input" (rid @-> int @-> string @-> string_opt @-> returning (int))
-  let rnode_graph_add_output = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_add_output" (rid @-> int @-> string @-> string @-> returning (int))
+  let rnode_graph_add_output = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_add_output" (rid @-> int @-> string @-> string_opt @-> returning (int))
   let rnode_graph_remove_pin = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_remove_pin" (rid @-> int @-> returning (void))
   let rnode_graph_get_pin_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_pin_node" (rid @-> int @-> returning (int))
   let rnode_graph_is_pin_output = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_is_pin_output" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
@@ -375,9 +375,6 @@ let rnode_graph_set_node_style graph node ~property ~value =
 let rnode_graph_get_node_name graph node =
   let result = Raw.rnode_graph_get_node_name graph node in
   Raven_common.Helpers.text_of_opt result
-
-let rnode_graph_add_output graph node ~label ~type_ =
-  Raw.rnode_graph_add_output graph node label type_
 
 let rnode_graph_get_pin_label graph pin =
   let result = Raw.rnode_graph_get_pin_label graph pin in

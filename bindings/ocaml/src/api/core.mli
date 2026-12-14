@@ -19,14 +19,17 @@ type init_desc = {
 val default_init_desc : init_desc
 
 (** Starts Raven. Returns [Error] when Raven refuses to start; the error is
-    the one Raven recorded, or a synthetic one. *)
+    the one Raven recorded, or a synthetic one. Handles from an earlier
+    session are stale; do not use them after another [init]. *)
 val init : ?desc:init_desc -> unit -> (unit, Error.t) result
 
 (** Destroys every window, widget and resource and releases the backend.
 
-    Must run on the UI thread when Raven is initialized; raises
-    [Invalid_argument] otherwise. Calls before [Core.init] only clear the
-    binding state. *)
+    Must run on the UI thread when Raven is initialized. Raises
+    [Invalid_argument] when called off the UI thread after init; calls
+    before [Core.init] only clear the binding state. Handles obtained in the
+    session are invalid afterwards; Raven restarts its id pools on the next
+    [init], so an old handle may even compare equal to a new one. *)
 val shutdown : unit -> unit
 
 type memory_stats = {
@@ -43,11 +46,18 @@ val memory_stats : unit -> memory_stats
 
 (** [timer_start seconds ~repeating handler] creates a timer whose handler
     the binding keeps alive while the timer may fire. A one-shot handler is
-    pruned when the next timer starts or when [timer_stop] is called. The
-    interval must be a non-negative number that is not [NaN]; an invalid
-    interval is reported as [Error] without reaching C. *)
+    released on the next [timer_start], on [timer_stop] of that timer while
+    it is not running, or at shutdown. A running callback is never freed
+    under itself: if it stops or reschedules its timer, releasing its entry
+    is deferred to the next [timer_start] or shutdown, not done immediately
+    by a self [timer_stop]. The interval must be a non-negative number that
+    is not [NaN]; an invalid interval returns [Error_invalid_value] without
+    reaching C or clearing Raven's last error. Other failures report Raven's
+    error. Must run on the UI thread after [Core.init]. *)
 val timer_start :
   float -> repeating:bool -> (unit -> unit) -> (Types.timer, Error.t) result
 
-(** Stops and removes a timer. *)
+(** Stops and removes a timer. Must run on the UI thread after [Core.init];
+    a call from another thread is refused by Raven and leaves the timer
+    running. *)
 val timer_stop : Types.timer -> unit

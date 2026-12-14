@@ -28,7 +28,7 @@ let font_get_monospace () =
   Internal.font_of_rid raw_value
 
 let font_set_fallback ~font ~fallback =
-  Raw_resources.rfont_set_fallback ~font:(Internal.font_to_rid font) ~fallback:(Internal.font_to_rid fallback)
+  Raw_resources.rfont_set_fallback ~font:(Internal.font_to_rid font) ~fallback:((match fallback with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_to_rid value))
 
 let font_set_variant font style variant =
   Raw_resources.rfont_set_variant (Internal.font_to_rid font) (Types.Font_style.to_int style) ((match variant with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_to_rid value))

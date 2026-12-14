@@ -98,6 +98,14 @@ let with_floats values function_ =
    it is retained for the lifetime of the process. Use Foreign.funptr with
    Ctypes.setf instead when the closure has a shorter life. *)
 let retained_functions : Obj.t list ref = ref []
+let retained_mutex = Mutex.create ()
+
+let retain handle =
+  Mutex.lock retained_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock retained_mutex)
+    (fun () ->
+      retained_functions := Obj.repr handle :: !retained_functions)
 
 let funptr :
     type a b. ?runtime_lock:bool -> ?thread_registration:bool ->
@@ -107,5 +115,5 @@ let funptr :
     Foreign.dynamic_funptr ~runtime_lock ~thread_registration function_type
   in
   let handle = Callback.of_fun function_ in
-  retained_functions := Obj.repr handle :: !retained_functions;
+  retain handle;
   coerce Callback.t (static_funptr function_type) handle

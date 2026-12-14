@@ -63,6 +63,7 @@ How to read the ratios:
 - Frame, label, and append+frame metrics are dominated by Raven itself, so ratios near 1.00x mean the binding adds little per-frame overhead.
 - The null/headless backend is used throughout: these are API-to-frame timings, not input-to-photon or GPU timings.
 - Compare variants within one run and use `results_spread.md` to judge run-to-run noise; do not compare absolute times across machines.
+- Absolute timings, especially startup and p95, also drift between runs on the same machine; compare consecutive reports only when the `c-direct` control row is stable.
 
 ## Init and strings
 

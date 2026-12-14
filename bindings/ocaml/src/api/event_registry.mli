@@ -9,17 +9,30 @@ type key =
 
 type entry
 
+type slot
+
+(** The handler currently installed in [slot], if any. *)
+val get : slot -> Obj.t option
+
+(** Runs [function_] as an active callback of [slot]. While active, the
+    registry never drops the native callback wrapper, even if the subscription
+    is disposed or the registry is cleared or pruned from inside the handler. *)
+val with_active : slot -> (unit -> 'a) -> 'a
+
 (** Installs [handler] for [key]. The event name in the key must identify one
     callback shape: binding the same key again replaces its handler and reuses
     the native callback the first binding installed. A key whose widget or
-    window is already gone returns an inert subscription.
+    window is already gone returns an inert subscription. When [widget_type] is
+    given, a live widget of another type raises [Invalid_argument] instead of
+    installing a callback Raven would refuse.
 
     Typed event and custom-widget subscriptions must be created on the UI
     thread after {!Core.init}; otherwise this raises [Invalid_argument].
     {!Subscription.dispose} remains callable from any thread. *)
 val rebind :
+  ?widget_type:Types.Widget_type.t ->
   key ->
-  make_callback:(Obj.t option Atomic.t -> Obj.t) ->
+  make_callback:(slot -> Obj.t) ->
   install:(Obj.t -> unit) ->
   Obj.t ->
   Subscription.t

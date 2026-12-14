@@ -24,8 +24,10 @@ val font_get_monospace : unit -> Types.font
 
 (** Font used for the characters missing from `font` (symbols, icons,
     other scripts). Fallbacks can be chained.
+
+    Pass [None] to clear the fallback font.
 *)
-val font_set_fallback : font:Types.font -> fallback:Types.font -> unit
+val font_set_fallback : font:Types.font -> fallback:Types.font option -> unit
 
 (** Gives a font the font to use for one of its styles: the bold
     file of the same family, its italic file. Formatted text (Markdown

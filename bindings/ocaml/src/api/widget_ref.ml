@@ -7,13 +7,13 @@ type t = {
 let create window name = { window; name; cached = Atomic.make None }
 
 let get reference =
-  if not (Window.is_valid reference.window) then begin
-    Atomic.set reference.cached None;
-    None
-  end else
-    match Atomic.get reference.cached with
-    | Some widget when Widget.is_valid widget -> Some widget
-    | _ ->
+  match Atomic.get reference.cached with
+  | Some widget when Widget.is_valid widget -> Some widget
+  | _ ->
+      if not (Window.is_valid reference.window) then begin
+        Atomic.set reference.cached None;
+        None
+      end else
         let found =
           Widget.find (Types.Window_target reference.window) reference.name
         in

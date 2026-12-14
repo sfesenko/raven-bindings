@@ -414,8 +414,10 @@ val tree_view_scroll_to_item : tree_view:Types.widget -> item:Types.widget -> un
 (** Items can be dragged: the selection is given to Rdrag_begin with
     this type and, as data, the handles of the items in decimal separated
     by spaces. NULL: no drag (default).
+
+    [None] disables dragging.
 *)
-val tree_view_set_drag_type : Types.widget -> string -> unit
+val tree_view_set_drag_type : Types.widget -> string option -> unit
 
 (** Item at a point relative to the tree (drop callbacks give local_x, local_y), or R_INVALID_ID. *)
 val tree_view_get_item_at : Types.widget -> local_x:float -> local_y:float -> Types.widget option

@@ -468,8 +468,10 @@ val rtree_view_set_context_callback : rid -> r_tree_context_callback option -> u
 (** Items can be dragged: the selection is given to Rdrag_begin with
     this type and, as data, the handles of the items in decimal separated
     by spaces. NULL: no drag (default).
+
+    [None] disables dragging.
 *)
-val rtree_view_set_drag_type : rid -> string -> unit
+val rtree_view_set_drag_type : rid -> string option -> unit
 
 (** Item at a point relative to the tree (drop callbacks give local_x, local_y), or R_INVALID_ID. *)
 val rtree_view_get_item_at : rid -> local_x:float -> local_y:float -> rid

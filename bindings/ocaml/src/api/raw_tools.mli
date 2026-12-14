@@ -305,7 +305,8 @@ val rnode_graph_get_node_user_data : rid -> int -> unit ptr
 (** type Free text, or NULL for a pin that links to any type. Returns: The pin, or 0. *)
 val rnode_graph_add_input : rid -> int -> string -> string option -> int
 
-val rnode_graph_add_output : rid -> int -> label:string -> type_:string -> int
+(** An output pin whose type is [None] links to any type. *)
+val rnode_graph_add_output : rid -> int -> string -> string option -> int
 
 val rnode_graph_remove_pin : rid -> int -> unit
 

@@ -140,6 +140,7 @@ NULLABLE_CSTR_ARGS = {
     ("Rmermaid_view_set_source", "source"),
     ("Rmessage_box", "title"),
     ("Rnode_graph_add_input", "type"),
+    ("Rnode_graph_add_output", "type"),
     ("Rnode_graph_set_node_badge", "text"),
     ("Rnode_graph_set_pin_tag", "text"),
     ("Rpdf_view_load_file", "password"),
@@ -183,6 +184,7 @@ NULLABLE_CSTR_ARGS = {
     ("Rtimezone_get_abbreviation", "zone"),
     ("Rtimezone_get_label", "zone"),
     ("Rtoast_set_action_text", "text"),
+    ("Rtree_view_set_drag_type", "type"),
     ("Rtray_set_title", "text"),
     ("Rwidget_set_accessible_name", "name"),
     ("Rwidget_set_class", "classes"),
@@ -433,6 +435,35 @@ EXTRA_DOCS = {
         "Not retained: keep the closure reachable, and wrap it in",
         "[Raven.Raw.Helpers.protect] so that an exception does not unwind into C.",
     ],
+    "Rwidget_set_context_menu": [
+        "Pass [R_INVALID_ID] to remove the context menu.",
+    ],
+    "Rfont_set_fallback": [
+        "Pass [R_INVALID_ID] to clear the fallback font.",
+    ],
+    "Rnode_graph_add_output": [
+        "An output pin whose type is [None] links to any type.",
+    ],
+    "Rtree_view_set_drag_type": [
+        "[None] disables dragging.",
+    ],
+}
+
+# Notes for the idiomatic layer: its signatures use options where the raw layer
+# takes a sentinel id.
+IDIOMATIC_DOCS = {
+    "Rwidget_set_context_menu": [
+        "Pass [None] to remove the context menu.",
+    ],
+    "Rfont_set_fallback": [
+        "Pass [None] to clear the fallback font.",
+    ],
+    "Rnode_graph_add_output": [
+        "An output pin whose type is [None] links to any type.",
+    ],
+    "Rtree_view_set_drag_type": [
+        "[None] disables dragging.",
+    ],
 }
 
 NULL_WORD = re.compile(r"(?<![A-Za-z])NULL(?![A-Za-z])")
@@ -514,6 +545,14 @@ def check_nullable_tables(api):
             if says_null(blocks.get(p.name, [])) or says_null(description, p.name):
                 raise ValueError("%s(%s): its documentation says NULL; add it to NULLABLE_CSTR_ARGS"
                                  % (f.name, p.name))
+        strings = [p for p in f.params if p.ctype == "const char*"]
+        callbacks = [p for p in f.params
+                     if classify(p.ctype, api)[0] == "callback"]
+        if (f.ret == "void" and len(strings) == 1 and not callbacks
+                and (f.name, strings[0].name) not in NULLABLE_CSTR_ARGS
+                and says_null(description)):
+            raise ValueError("%s(%s): its documentation says NULL; add it to NULLABLE_CSTR_ARGS"
+                             % (f.name, strings[0].name))
     for c in api.callbacks:
         description, blocks = doc_parts(c.doc)
         for p in c.params:
@@ -769,6 +808,9 @@ def check_api_tables(api):
     for name in sorted(EXTRA_DOCS):
         if name not in returns:
             raise ValueError("%s: in EXTRA_DOCS, but there is no such function" % name)
+    for name in sorted(IDIOMATIC_DOCS):
+        if name not in returns:
+            raise ValueError("%s: in IDIOMATIC_DOCS, but there is no such function" % name)
     enums = {e.name: e for e in api.enums}
     for (function, parameter), enum in sorted(BITS_DOMAINS.items()):
         if function not in returns:
@@ -1096,10 +1138,15 @@ HELPER_INTERFACES = {
         "    thread. *)",
         "val action_bind_with_parameters : string -> string -> (r_action_context structure ptr -> unit) -> unit",
         "",
-        "(** Creates a timer whose handler is kept alive by the binding until the",
-        "    timer is removed: [timer_stop], or the next [timer_start] once a",
-        "    one-shot timer has fired. Raises [Invalid_argument] when [seconds] is",
-        "    negative or when Raven cannot create the timer. UI thread. *)",
+        "(** Creates a timer whose handler is kept alive by the binding while",
+        "    the timer may fire. A one-shot handler is released on the next",
+        "    [timer_start], on [timer_stop] of that timer while it is not",
+        "    running, or at shutdown. A running callback is never freed under",
+        "    itself: if it stops or reschedules its timer, releasing its entry",
+        "    is deferred to the next [timer_start] or shutdown, not done",
+        "    immediately by a self [timer_stop]. Raises [Invalid_argument] when",
+        "    [seconds] is negative or [NaN], or when Raven cannot create the",
+        "    timer. UI thread. *)",
         "val timer_start : float -> repeating:bool -> (unit -> unit) -> rid",
         "",
         "(** Stops and removes a timer created with [timer_start]. UI thread. *)",
@@ -1588,9 +1635,11 @@ RESULT_RETURNS = {
     "Rtree_view_add_item", "Rmenu_add_menu", "Rmenu_add_item",
     "Rmenu_add_separator", "Rmenu_add_header", "Rmenu_bar_add_divider",
     "Rwidget_add_child", "Rwidget_insert_child",
+    "Rdock_area_float_panel",
 }
 OPTION_PARAMS = {
     ("Rfont_set_variant", "variant"),
+    ("Rfont_set_fallback", "fallback"),
     ("Rfont_measure_text", "font"),
     ("Rlabel_set_font", "font"),
     ("Rtext_editor_set_font", "font"),
@@ -1616,6 +1665,7 @@ OPTION_PARAMS = {
     ("Rtray_set_menu", "menu"),
     ("Rnotification_set_fallback_toast", "toast"),
     ("Rmessage_box", "window"),
+    ("Rwidget_set_context_menu", "menu"),
     ("Rtest_dump_tree", "target"),
     ("Rtest_save_tree", "target"),
 }
@@ -2016,7 +2066,7 @@ def emit_idiomatic_mli(api, file, module, functions):
         wrapper = idiomatic_function(api, file, f)
         if wrapper is None:
             continue
-        ocaml_doc(out, f.doc)
+        ocaml_doc(out, f.doc, extra=IDIOMATIC_DOCS.get(f.name))
         params = [("%s:%s" % (p[2], p[1])) if p[2] else p[1]
                   for p in wrapper["params"]] or ["unit"]
         w("val %s : %s" % (wrapper["name"], " -> ".join(params + [wrapper["result"]])))

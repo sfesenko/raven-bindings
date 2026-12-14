@@ -193,7 +193,7 @@ let pick root ~x ~y =
   else None
 
 let set_context_menu ~widget ~menu =
-  Raw_widget.rwidget_set_context_menu ~widget:(Internal.widget_to_rid widget) ~menu:(Internal.widget_to_rid menu)
+  Raw_widget.rwidget_set_context_menu ~widget:(Internal.widget_to_rid widget) ~menu:((match menu with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.widget_to_rid value))
 
 let invalidate widget =
   Raw_widget.rwidget_invalidate (Internal.widget_to_rid widget)

@@ -183,8 +183,11 @@ val hit_test : Types.widget -> x:float -> y:float -> Types.widget option
 *)
 val pick : Types.widget -> x:float -> y:float -> Types.widget option
 
-(** Menu opened by a right click on the widget. The widget does not own it. *)
-val set_context_menu : widget:Types.widget -> menu:Types.widget -> unit
+(** Menu opened by a right click on the widget. The widget does not own it.
+
+    Pass [None] to remove the context menu.
+*)
+val set_context_menu : widget:Types.widget -> menu:Types.widget option -> unit
 
 (** Asks for the widget to be laid out and painted again. *)
 val invalidate : Types.widget -> unit

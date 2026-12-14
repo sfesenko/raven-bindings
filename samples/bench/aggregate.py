@@ -288,6 +288,9 @@ def add_baseline_table(lines, parsed):
             "timings, not input-to-photon or GPU timings.",
             "- Compare variants within one run and use `results_spread.md` to judge "
             "run-to-run noise; do not compare absolute times across machines.",
+            "- Absolute timings, especially startup and p95, also drift between runs on "
+            "the same machine; compare consecutive reports only when the `c-direct` "
+            "control row is stable.",
         ]
     )
 

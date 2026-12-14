@@ -1,4 +1,8 @@
-(** Typed subscriptions for the common widget and lifecycle callbacks. *)
+(** Typed subscriptions for the common widget and lifecycle callbacks.
+
+    Subscribing off the UI thread or before [Core.init], or subscribing to a
+    live widget of the wrong kind, raises [Invalid_argument]. Subscribing to an
+    already-destroyed widget returns an inert subscription. *)
 
 module Button : sig
   val on_clicked : Types.widget -> (unit -> unit) -> Subscription.t

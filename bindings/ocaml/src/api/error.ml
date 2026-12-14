@@ -16,11 +16,17 @@ let get_last () =
       }
   | _ -> None
 
+let invalid_value detail = {
+  code = Types.Error.Error_invalid_value;
+  severity = Types.Severity.Error;
+  detail;
+}
+
 let last_or what =
   match get_last () with
   | Some error -> error
   | None -> {
-      code = Types.Error.Unknown 0;
+      code = Types.Error.Error_invalid_operation;
       severity = Types.Severity.Error;
       detail = what ^ " failed";
     }

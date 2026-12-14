@@ -86,8 +86,10 @@ let dock_area_set_float_mode area mode =
   Raw_shell.rdock_area_set_float_mode (Internal.widget_to_rid area) (Types.Dock_float_mode.to_int mode)
 
 let dock_area_float_panel ~area ~panel ~x ~y =
-  let raw_value = Raw_shell.rdock_area_float_panel ~area:(Internal.widget_to_rid area) ~panel:(Internal.widget_to_rid panel) ~x:(x) ~y:(y) in
-  Internal.window_of_rid raw_value
+  let rid = Raw_shell.rdock_area_float_panel ~area:(Internal.widget_to_rid area) ~panel:(Internal.widget_to_rid panel) ~x:(x) ~y:(y) in
+  if Internal.is_valid_rid rid then
+    Ok (Internal.window_of_rid rid)
+  else Error (Error.last_or "Rdock_area_float_panel")
 
 let dock_area_dock_panel ~area ~panel =
   Raw_shell.rdock_area_dock_panel ~area:(Internal.widget_to_rid area) ~panel:(Internal.widget_to_rid panel)

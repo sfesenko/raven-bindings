@@ -61,8 +61,10 @@ let shutdown () =
   clear_state ()
 
 let prune_callbacks () =
-  incr frames;
-  if !frames mod 60 = 0 then Event_registry.prune ()
+  if Raw_core.ris_ui_thread () then begin
+    incr frames;
+    if !frames mod 60 = 0 then Event_registry.prune ()
+  end
 
 let draw_frame () =
   prune_callbacks ();
@@ -102,9 +104,13 @@ let memory_stats () =
     total_allocations = Unsigned.UInt64.to_int64 (getf stats r_memory_stats_total_allocations);
   }
 let timer_start seconds ~repeating handler =
-  try Ok (Internal.timer_of_rid (Raw_core.timer_start seconds ~repeating handler))
-  with Invalid_argument message ->
-    Error (Error.last_or ("Core.timer_start: " ^ message))
+  if Float.is_nan seconds || seconds < 0.0 then
+    Error (Error.invalid_value "Core.timer_start: invalid interval")
+  else
+    try
+      Ok (Internal.timer_of_rid (Raw_core.timer_start seconds ~repeating handler))
+    with Invalid_argument message ->
+      Error (Error.last_or ("Core.timer_start: " ^ message))
 
 let timer_stop timer =
   Raw_core.timer_stop (Internal.timer_to_rid timer)

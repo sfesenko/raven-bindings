@@ -127,7 +127,7 @@ end
 module Chunk7 (F : Ctypes.FOREIGN) = struct
   open F
   let rnode_graph_add_input = foreign "Rnode_graph_add_input" (rid @-> int @-> string @-> string_opt @-> returning (int))
-  let rnode_graph_add_output = foreign "Rnode_graph_add_output" (rid @-> int @-> string @-> string @-> returning (int))
+  let rnode_graph_add_output = foreign "Rnode_graph_add_output" (rid @-> int @-> string @-> string_opt @-> returning (int))
   let rnode_graph_remove_pin = foreign "Rnode_graph_remove_pin" (rid @-> int @-> returning (void))
   let rnode_graph_get_pin_node = foreign "Rnode_graph_get_pin_node" (rid @-> int @-> returning (int))
   let rnode_graph_is_pin_output = foreign "Rnode_graph_is_pin_output" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))

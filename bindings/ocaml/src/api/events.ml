@@ -13,20 +13,22 @@ let global_key event =
   Event_registry.Global event
 
 let dispatch slot what run =
-  match Atomic.get slot with
-  | None -> ()
-  | Some handler ->
-      Raven_common.Helpers.protect what (fun () -> run (Obj.obj handler))
+  Event_registry.with_active slot (fun () ->
+      match Event_registry.get slot with
+      | None -> ()
+      | Some handler ->
+          Raven_common.Helpers.protect what (fun () -> run (Obj.obj handler)))
 
 let dispatch_ret slot what ~absent ~failed run =
-  match Atomic.get slot with
-  | None -> absent
-  | Some handler ->
-      Raven_common.Helpers.protect_ret what
-        (fun () -> run (Obj.obj handler)) failed
+  Event_registry.with_active slot (fun () ->
+      match Event_registry.get slot with
+      | None -> absent
+      | Some handler ->
+          Raven_common.Helpers.protect_ret what
+            (fun () -> run (Obj.obj handler)) failed)
 
-let subscribe_widget widget event ~make_callback ~install handler =
-  Event_registry.rebind (widget_key widget event)
+let subscribe_widget ?widget_type widget event ~make_callback ~install handler =
+  Event_registry.rebind ?widget_type (widget_key widget event)
     ~make_callback
     ~install:(fun callback ->
       install (Internal.widget_to_rid widget) (Some (Obj.obj callback)) Ctypes.null)
@@ -47,7 +49,7 @@ let subscribe_global event ~make_callback ~install handler =
 
 module Button = struct
   let on_clicked button handler =
-    subscribe_widget button "button.clicked"
+    subscribe_widget ~widget_type:Types.Widget_type.Button button "button.clicked"
       ~make_callback:(fun slot ->
         Obj.repr (fun _button _user ->
             dispatch slot "button clicked" (fun handler ->
@@ -58,7 +60,7 @@ end
 
 module Checkbox = struct
   let on_changed checkbox handler =
-    subscribe_widget checkbox "checkbox.changed"
+    subscribe_widget ~widget_type:Types.Widget_type.Checkbox checkbox "checkbox.changed"
       ~make_callback:(fun slot ->
         Obj.repr (fun _checkbox checked _user ->
             dispatch slot "checkbox changed" (fun handler ->
@@ -69,7 +71,7 @@ end
 
 module Slider = struct
   let on_changed slider handler =
-    subscribe_widget slider "slider.changed"
+    subscribe_widget ~widget_type:Types.Widget_type.Slider slider "slider.changed"
       ~make_callback:(fun slot ->
         Obj.repr (fun _slider value _user ->
             dispatch slot "slider changed" (fun handler ->
@@ -80,7 +82,7 @@ end
 
 module Text_input = struct
   let subscribe widget event what setter handler =
-    subscribe_widget widget event
+    subscribe_widget ~widget_type:Types.Widget_type.Text_input widget event
       ~make_callback:(fun slot ->
         Obj.repr (fun _widget text _user ->
             dispatch slot what (fun handler ->
@@ -99,7 +101,7 @@ end
 
 module Tab_view = struct
   let on_changed tabs handler =
-    subscribe_widget tabs "tab_view.changed"
+    subscribe_widget ~widget_type:Types.Widget_type.Tab_view tabs "tab_view.changed"
       ~make_callback:(fun slot ->
         Obj.repr (fun _tabs index _user ->
             dispatch slot "tab view changed" (fun handler ->
@@ -110,7 +112,7 @@ end
 
 module List_view = struct
   let on_selection_changed list_view handler =
-    subscribe_widget list_view "list_view.selection_changed"
+    subscribe_widget ~widget_type:Types.Widget_type.List_view list_view "list_view.selection_changed"
       ~make_callback:(fun slot ->
         Obj.repr (fun _list_view index _user ->
             dispatch slot "list view selection" (fun handler ->

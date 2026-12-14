@@ -204,7 +204,10 @@ val rwidget_hit_test : rid -> x:float -> y:float -> rid
 *)
 val rwidget_pick : rid -> x:float -> y:float -> rid
 
-(** Menu opened by a right click on the widget. The widget does not own it. *)
+(** Menu opened by a right click on the widget. The widget does not own it.
+
+    Pass [R_INVALID_ID] to remove the context menu.
+*)
 val rwidget_set_context_menu : widget:rid -> menu:rid -> unit
 
 (** Asks for the widget to be laid out and painted again. *)

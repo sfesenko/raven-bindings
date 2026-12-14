@@ -26,7 +26,9 @@ python3 aggregate.py
 `run_all.sh` records `results.csv` and `environment.txt`; `aggregate.py` writes
 `results.md` (medians, including the C-baseline comparison) and
 `results_spread.md` (min/median/P95/max/CV). All runs are recorded; no iteration
-is discarded.
+is discarded. Absolute timings, especially startup and p95, drift between runs
+even on the same machine: compare consecutive reports only when the `c-direct`
+control row is stable, and compare variants within a single run otherwise.
 
 ## Automation
 

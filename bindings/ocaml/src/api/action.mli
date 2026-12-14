@@ -11,13 +11,14 @@
     handle ([Widget.is_valid] is false) when a script fires the action. The
     binding keeps the handler alive until [Subscription.dispose]. Binding a
     name replaces the previous handler; disposing the old subscription does
-    not remove the newer one. *)
+    not remove the newer one. A blank name returns [Error_invalid_value]
+    without calling Raven or clearing its last error. *)
 val bind :
   string -> (Types.widget -> string -> unit) -> (Subscription.t, Error.t) result
 
 (** [set_default_handler handler] installs the handler for the actions no
-    binding takes. Dispose the subscription to clear it; a stale dispose
-    leaves a newer handler installed. *)
+    binding takes. Dispose the subscription to clear it, from any thread; a
+    stale dispose leaves a newer handler installed. *)
 val set_default_handler :
   (Types.widget -> string -> unit) -> Subscription.t
 

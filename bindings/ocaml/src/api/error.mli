@@ -12,9 +12,14 @@ type t = {
     none. Reading it clears it. *)
 val get_last : unit -> t option
 
-(** [last_or what] is [get_last ()], or a synthetic error that says that
-    [what] failed when Raven recorded nothing. *)
+(** [last_or what] is [get_last ()], or a synthetic
+    [Error_invalid_operation] error whose detail says that [what] failed when
+    Raven recorded nothing. *)
 val last_or : string -> t
+
+(** An error produced by the binding itself, without asking Raven and without
+    clearing Raven's last error: [Error_invalid_value] with [detail]. *)
+val invalid_value : string -> t
 
 (** A one-line description of the error. *)
 val to_string : t -> string

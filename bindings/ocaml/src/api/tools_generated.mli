@@ -264,7 +264,8 @@ val node_graph_find_node : Types.widget -> string -> int
 (** type Free text, or NULL for a pin that links to any type. Returns: The pin, or 0. *)
 val node_graph_add_input : Types.widget -> int -> string -> string option -> int
 
-val node_graph_add_output : Types.widget -> int -> label:string -> type_:string -> int
+(** An output pin whose type is [None] links to any type. *)
+val node_graph_add_output : Types.widget -> int -> string -> string option -> int
 
 val node_graph_remove_pin : Types.widget -> int -> unit
 

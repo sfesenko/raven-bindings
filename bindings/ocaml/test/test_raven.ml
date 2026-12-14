@@ -34,6 +34,19 @@ let _effect_by_name : string -> Types.shader option = Shader.effect_find
 let _border_effect : Types.widget -> Types.shader option =
   Shader.border_get_effect
 let _find : Types.target -> string -> Types.widget option = Widget.find
+let _drag_type : Types.widget -> string option -> unit =
+  Controls.tree_view_set_drag_type
+let _node_output :
+    Types.widget -> int -> string -> string option -> int =
+  Tools.node_graph_add_output
+let _float_panel :
+    area:Types.widget -> panel:Types.widget -> x:int -> y:int ->
+    (Types.window, Error.t) result =
+  Shell.dock_area_float_panel
+let _context_menu : widget:Types.widget -> menu:Types.widget option -> unit =
+  Widget.set_context_menu
+let _font_fallback : font:Types.font -> fallback:Types.font option -> unit =
+  Resources.font_set_fallback
 
 (* The generated callback type of the raw layer: a text that may be NULL
    arrives as None. *)
@@ -54,6 +67,15 @@ let frames ?(limit = 500) predicate =
     end
   in
   loop limit
+
+let contains_substring text needle =
+  let length = String.length text and needle_length = String.length needle in
+  let rec loop index =
+    if index + needle_length > length then false
+    else if String.sub text index needle_length = needle then true
+    else loop (index + 1)
+  in
+  needle_length = 0 || loop 0
 
 let () =
   let desc = {
@@ -526,6 +548,35 @@ let () =
               Subscription.dispose fresh;
               Window.destroy window;
               fired && survived && stopped && rebound));
+  check "event subscriptions reject the wrong widget type"
+    (match Window.create_from_xml
+             "<Window Title='event-type' Width='120' Height='80'><Label Name='label' Text='x'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "label" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some label ->
+              let before = Testing.test_event_count () in
+              let raised subscribe =
+                try
+                  ignore (subscribe ());
+                  false
+                with Invalid_argument _ -> true
+              in
+              let button =
+                raised (fun () ->
+                    Events.Button.on_clicked label (fun () -> ()))
+              in
+              let custom =
+                raised (fun () ->
+                    Custom.on_paint label
+                      (fun _ ~width:_ ~height:_ -> ()))
+              in
+              let clean = Testing.test_event_count () = before in
+              Window.destroy window;
+              button && custom && clean));
   check "a button handler can dispose and subscribe again"
     (match Window.create_from_xml
              "<Window Title='event-reentrant' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
@@ -899,6 +950,62 @@ let () =
               Gc.full_major ();
               Gc.compact ();
               bound && not (Weak.check weak 0)));
+  check "prune keeps an active event callback alive across a GC"
+    (let before = Testing.test_event_count () in
+     match Window.create_from_xml
+             "<Window Title='event-active-prune' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let ran = ref false in
+              (* The subscription is not kept: the event table is the only
+                 owner of the C callback wrapper. The click goes through the C
+                 dispatch and the Ctypes trampoline, which drops the table entry
+                 into retired while the wrapper is still executing. *)
+              ignore
+                (Events.Button.on_clicked button (fun () ->
+                     ran := true;
+                     Window.destroy window;
+                     Testing.test_event_prune ();
+                     Gc.full_major ();
+                     Gc.compact ()));
+              ignore (Testing.test_click button);
+              Gc.full_major ();
+              Gc.compact ();
+              !ran && Testing.test_event_count () <= before));
+  check "off-thread draw_frame does not prune callbacks"
+    (let before = Testing.test_event_count () in
+     match Window.create_from_xml
+             "<Window Title='event-prune-off-ui' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let subscription =
+                Events.Button.on_clicked button (fun () -> ())
+              in
+              let bound = Testing.test_event_count () = before + 1 in
+              Window.destroy window;
+              let worker =
+                Domain.spawn (fun () ->
+                    for _ = 1 to 60 do
+                      ignore (Core.draw_frame ())
+                    done)
+              in
+              Domain.join worker;
+              let retained = Testing.test_event_count () = before + 1 in
+              ignore (Error.get_last ());
+              Testing.test_event_prune ();
+              let pruned = Testing.test_event_count () <= before in
+              Subscription.dispose subscription;
+              bound && retained && pruned));
   check "font_create reports a refused buffer"
     (match Resources.font_create "not a font" with
      | Error _ -> true
@@ -910,6 +1017,49 @@ let () =
   check "font_measure_text accepts None"
     (let width, height = Resources.font_measure_text None 12.0 "x" in
      width >= 0.0 && height >= 0.0);
+  check "font_set_fallback accepts None"
+    (let font = Resources.font_get_default () in
+     ignore (Error.get_last ());
+     Resources.font_set_fallback ~font ~fallback:None;
+     Error.get_last () = None);
+  check "set_context_menu accepts None"
+    (match Widget.create Types.Widget_type.Label with
+     | Error _ -> false
+     | Ok widget ->
+         ignore (Error.get_last ());
+         Widget.set_context_menu ~widget ~menu:None;
+         let no_error = Error.get_last () = None in
+         Widget.destroy widget;
+         no_error);
+  check "tree_view_set_drag_type accepts None"
+    (match Widget.create Types.Widget_type.Tree_view with
+     | Error _ -> false
+     | Ok tree ->
+         ignore (Error.get_last ());
+         Controls.tree_view_set_drag_type tree None;
+         let no_error = Error.get_last () = None in
+         Widget.destroy tree;
+         no_error);
+  check "node_graph_add_output accepts a pin type None"
+    (match Tools.node_graph_create () with
+     | Error _ -> false
+     | Ok graph ->
+         let node = Tools.node_graph_add_node graph "n" ~x:0.0 ~y:0.0 in
+         let pin = Tools.node_graph_add_output graph node "out" None in
+         Widget.destroy graph;
+         node > 0 && pin > 0);
+  check "dock_area_float_panel rejects an invalid panel"
+    (match Shell.dock_area_create () with
+     | Error _ -> false
+     | Ok area ->
+         let panel = Raw.Handle.widget_of_rid Raw.Types.r_invalid_id in
+         let result =
+           Shell.dock_area_float_panel ~area ~panel ~x:0 ~y:0
+         in
+         Widget.destroy area;
+         (match result with
+          | Error error -> error.code = Types.Error.Error_invalid_id
+          | Ok _ -> false));
   check "a PDF document is one resource handle"
     (match Controls.pdf_document_create () with
      | Error _ -> false
@@ -995,7 +1145,7 @@ let () =
   (* A caller never reads the garbage Ctypes.make leaves behind. Zeroing used
      to write one byte per iteration; the C stub writes the same memory at
      once. 1000 structures of 96 bytes must not allocate like 96 000 writes
-     (about 5 MB there, about 60 KB with the stub). *)
+     (about 11.9 MB there, about 192 KB with the stub). *)
   let zeroed = Raw.Helpers.make_zeroed Raw.Types.r_host_platform_desc in
   check "make_zeroed zeroes a structure"
     (Ctypes.getf zeroed Raw.Types.r_host_platform_desc_has_camera = 0
@@ -1006,13 +1156,13 @@ let () =
     ignore (Raw.Helpers.make_zeroed Raw.Types.r_host_platform_desc)
   done;
   let zero_allocated = Gc.allocated_bytes () -. before_zero in
-  Printf.printf "info make_zeroed 1000 structures allocated %.0f bytes\n%!"
-    zero_allocated;
   check "make_zeroed allocates once per structure"
     (zero_allocated < 1_000_000.0);
   let function_type = Ctypes.(int @-> returning int) in
+  let offset = ref 1 in
   let pointer =
-    Raw.Helpers.funptr ~runtime_lock:false function_type (fun value -> value + 1)
+    Raw.Helpers.funptr ~runtime_lock:false function_type
+      (fun value -> value + !offset)
   in
   Gc.full_major ();
   let callable =
@@ -1020,6 +1170,35 @@ let () =
       (Foreign.funptr function_type) pointer
   in
   check "Raw.Helpers.funptr survives a major GC" (callable 41 = 42);
+  let concurrent =
+    Array.init 4 (fun domain ->
+        Domain.spawn (fun () ->
+            Array.init 128 (fun index ->
+                let delta = (domain * 1000) + index in
+                let pointer =
+                  Raw.Helpers.funptr ~runtime_lock:false function_type
+                    (fun value -> value + delta)
+                in
+                (pointer, delta))))
+    |> Array.map Domain.join
+  in
+  Gc.full_major ();
+  Gc.compact ();
+  let concurrent_ok =
+    Array.for_all
+      (fun entries ->
+        Array.for_all
+          (fun (pointer, delta) ->
+            let callable =
+              Ctypes.coerce (Ctypes.static_funptr function_type)
+                (Foreign.funptr function_type) pointer
+            in
+            callable 0 = delta)
+          entries)
+      concurrent
+  in
+  check "Raw.Helpers.funptr retains closures created from several domains"
+    concurrent_ok;
   check "rtimezone_get_offset takes NULL for the system zone"
     (Locale.timezone_get_offset None 0.0
      = Locale.timezone_get_offset (Some "") 0.0);
@@ -1057,6 +1236,29 @@ let () =
        false
      with Invalid_argument _ -> true);
 
+  check "Action.bind rejects blank names locally without consuming a stale error"
+    (ignore (Error.get_last ());
+     Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "stale action error";
+     match Action.bind "   " (fun _ _ -> ()) with
+     | Error error ->
+         let local = error.code = Types.Error.Error_invalid_value in
+         let preserved =
+           match Error.get_last () with
+           | Some stale -> stale.code = Types.Error.Error_invalid_id
+           | None -> false
+         in
+         local && preserved
+     | Ok _ ->
+         ignore (Error.get_last ());
+         false);
+
+  check "Error.last_or fallback is not R_NO_ERROR"
+    (ignore (Error.get_last ());
+     let error = Error.last_or "synthetic test" in
+     error.code = Types.Error.Error_invalid_operation
+     && error.code <> Types.Error.Unknown 0
+     && not (contains_substring (Error.to_string error) "R_NO_ERROR"));
+
   let rebound = ref 0 in
   (match Action.bind "test.rebind" (fun _ _ -> incr rebound) with
    | Error _ -> check "an old Action subscription keeps the new binding" false
@@ -1090,6 +1292,36 @@ let () =
        Action.fire "test.reentrant.inner" ();
        check "an Action handler can bind another action"
          (fired && !reentrant_calls = 1));
+  let self_calls = ref 0 in
+  let self_current = ref None in
+  let rec self_handler _sender _action =
+    incr self_calls;
+    (match !self_current with
+     | Some subscription -> Subscription.dispose subscription
+     | None -> ());
+    Gc.full_major ();
+    Gc.compact ();
+    self_current :=
+      Some
+        (match Action.bind "test.self-rebind" self_handler with
+         | Ok subscription -> subscription
+         | Error _ -> failwith "Action.bind failed while rebinding itself")
+  in
+  check "an Action handler can dispose and rebind itself across a major GC"
+    (match Action.bind "test.self-rebind" self_handler with
+     | Error _ -> false
+     | Ok first ->
+         self_current := Some first;
+         Action.fire "test.self-rebind" ();
+         let rebound = !self_calls = 1 in
+         Action.fire "test.self-rebind" ();
+         let rebound_again = !self_calls = 2 in
+         (match !self_current with
+          | Some subscription -> Subscription.dispose subscription
+          | None -> ());
+         Action.fire "test.self-rebind" ();
+         let stopped = !self_calls = 2 in
+         rebound && rebound_again && stopped);
   let default_calls = ref 0 in
   let default = Action.set_default_handler (fun _sender _action -> incr default_calls) in
   Action.fire "test.default" ();
@@ -1141,6 +1373,74 @@ let () =
          ignore (Core.draw_frame ());
          Action.fire "test.domain.dispose" ();
          !calls = 0);
+  check "disposing a default action subscription from another domain unbinds"
+    (let calls = ref 0 in
+     let subscription =
+       Action.set_default_handler (fun _ _ -> incr calls)
+     in
+     Action.fire "test.domain.default.before" ();
+     let before = !calls in
+     let worker =
+       Domain.spawn (fun () -> Subscription.dispose subscription)
+     in
+     Domain.join worker;
+     ignore (Core.draw_frame ());
+     Action.fire "test.domain.default.after" ();
+     !calls = before);
+  check "a later off-thread disposal keeps earlier unbinds working"
+    (let first_calls = ref 0 in
+     let second_calls = ref 0 in
+     let dispose_from_domain subscription =
+       Domain.spawn (fun () -> Subscription.dispose subscription)
+       |> Domain.join
+     in
+     match
+       Action.bind "test.domain.sweep.one" (fun _ _ -> incr first_calls),
+       Action.bind "test.domain.sweep.two" (fun _ _ -> incr second_calls)
+     with
+     | Ok first, Ok second ->
+         dispose_from_domain first;
+         ignore (Core.draw_frame ());
+         dispose_from_domain second;
+         ignore (Core.draw_frame ());
+         Action.fire "test.domain.sweep.one" ();
+         Action.fire "test.domain.sweep.two" ();
+         !first_calls = 0 && !second_calls = 0
+     | _ -> false);
+  let pending_posted = ref 0 in
+  let post_pending_disposal () =
+    incr pending_posted;
+    let name = Printf.sprintf "test.pending.%d" !pending_posted in
+    let weak = Weak.create 1 in
+    Weak.set weak 0 (Some name);
+    (match Action.bind name (fun _ _ -> ()) with
+     | Error _ -> ()
+     | Ok subscription ->
+         Domain.spawn (fun () -> Subscription.dispose subscription)
+         |> Domain.join);
+    weak
+  in
+  check "posted action tasks retain earlier names until a later task starts"
+    (let weak1 = post_pending_disposal () in
+     ignore (Core.draw_frame ());
+     Gc.full_major ();
+     Gc.compact ();
+     let alive1 = Weak.check weak1 0 in
+     let weak2 = post_pending_disposal () in
+     Gc.full_major ();
+     Gc.compact ();
+     let alive1_after_post = Weak.check weak1 0 in
+     ignore (Core.draw_frame ());
+     Gc.full_major ();
+     Gc.compact ();
+     let gone1 = not (Weak.check weak1 0) in
+     let alive2 = Weak.check weak2 0 in
+     let _weak3 = post_pending_disposal () in
+     ignore (Core.draw_frame ());
+     Gc.full_major ();
+     Gc.compact ();
+     let gone2 = not (Weak.check weak2 0) in
+     alive1 && alive1_after_post && gone1 && alive2 && gone2);
 
   (* A timer handler is retained by the binding: a full GC does not collect it. *)
   let ticks = ref 0 in
@@ -1152,12 +1452,25 @@ let () =
        Core.timer_stop timer
    | Error _ -> check "timer fires after a major GC" false);
 
-  check "timer_start rejects NaN"
-    (match Core.timer_start Float.nan ~repeating:false (fun () -> ()) with
-     | Error _ -> true
-     | Ok timer ->
-         Core.timer_stop timer;
-         false);
+  check "timer_start rejects invalid intervals with local errors"
+    (ignore (Error.get_last ());
+     Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "stale timer error";
+     let check_invalid seconds =
+       match Core.timer_start seconds ~repeating:false (fun () -> ()) with
+       | Ok timer ->
+           Core.timer_stop timer;
+           false
+       | Error error ->
+           error.code = Types.Error.Error_invalid_value
+           && (match Error.get_last () with
+               | Some stale -> stale.code = Types.Error.Error_invalid_id
+               | None -> false)
+     in
+     let nan_ok = check_invalid Float.nan in
+     Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "stale timer error";
+     let negative_ok = check_invalid (-1.0) in
+     ignore (Error.get_last ());
+     nan_ok && negative_ok);
 
   check "repeating timer keeps firing until stopped"
     (let repeat_ticks = ref 0 in
@@ -1174,28 +1487,78 @@ let () =
          ignore (frames ~limit:20 (fun () -> false));
          fired && !repeat_ticks = stopped_at);
 
-  (* Raven destroys a one-shot timer before its handler runs. The fired entry
-     must be pruned, or the binding retains the handler closure (and everything
-     it captures) for the life of the process. *)
-  check "a fired one-shot timer is pruned"
-    (let token = ref 0 in
-     let keep = ref (Some token) in
-     let pruned = ref false in
-     Gc.finalise (fun _ -> pruned := true) token;
+  check "a timer callback can stop itself across a major GC"
+    (let ticks = ref 0 in
+     let self_timer = ref None in
      match
-       Core.timer_start 0.0 ~repeating:false (fun () ->
-           incr token;
-           ignore !token)
+       Core.timer_start 0.0 ~repeating:true (fun () ->
+           incr ticks;
+           (match !self_timer with
+            | Some timer -> Core.timer_stop timer
+            | None -> ());
+           Gc.full_major ();
+           Gc.compact ())
      with
      | Error _ -> false
-     | Ok _timer ->
-         let fired = frames ~limit:500 (fun () -> !token > 0) in
-         (* Drop the test's reference: from here only the binding's table keeps
-            the handler, and through it the token, alive. *)
-         keep := None;
+     | Ok timer ->
+         self_timer := Some timer;
+         ignore (frames ~limit:500 (fun () -> !ticks > 0));
          Gc.full_major ();
          Gc.compact ();
-         let retained = not !pruned in
+         ignore (frames ~limit:20 (fun () -> false));
+         !ticks = 1);
+
+  check "a timer callback can reschedule another timer across a major GC"
+    (let restarted = ref 0 in
+     let finished = ref false in
+     match
+       Core.timer_start 0.0 ~repeating:false (fun () ->
+           incr restarted;
+           (match Core.timer_start 0.0 ~repeating:false (fun () ->
+                incr restarted;
+                finished := true;
+                Gc.full_major ();
+                Gc.compact ())
+            with
+            | Error _ -> ()
+            | Ok _timer -> ());
+           Gc.full_major ();
+           Gc.compact ())
+     with
+     | Error _ -> false
+     | Ok timer ->
+         let fired = frames ~limit:500 (fun () -> !finished) in
+         Core.timer_stop timer;
+         fired && !restarted = 2);
+
+  (* Raven destroys a one-shot timer before its handler runs. The fired entry
+     must be pruned, or the binding retains the handler closure (and everything
+     it captures) for the life of the process. The handler is created in a
+     helper so no strong reference to its token survives in this frame; a weak
+     pointer observes collection without depending on finaliser timing. *)
+  let start_weak_timer () =
+    let token = ref 0 in
+    let weak = Weak.create 1 in
+    Weak.set weak 0 (Some token);
+    match Core.timer_start 0.0 ~repeating:false (fun () -> incr token) with
+    | Error _ -> None
+    | Ok _timer -> Some weak
+  in
+  check "a fired one-shot timer is pruned"
+    (match start_weak_timer () with
+     | None -> false
+     | Some weak ->
+         let fired =
+           frames ~limit:500 (fun () ->
+               match Weak.get weak 0 with
+               | Some token -> !token > 0
+               | None -> false)
+         in
+         Gc.full_major ();
+         Gc.compact ();
+         let retained =
+           match Weak.get weak 0 with Some _ -> true | None -> false
+         in
          (* Starting any timer runs [prune_timers], which drops the fired
             one-shot entry. *)
          (match Core.timer_start 0.0 ~repeating:false (fun () -> ()) with
@@ -1203,7 +1566,7 @@ let () =
           | Ok timer -> Core.timer_stop timer);
          Gc.full_major ();
          Gc.compact ();
-         fired && retained && !pruned);
+         fired && retained && Weak.get weak 0 = None);
 
   (* So is the error callback. *)
   let errors = ref 0 in
@@ -1250,6 +1613,15 @@ let () =
   check "worker callback runs" (frames (fun () -> Atomic.get done_));
   task := None;
 
+  let held_event_subscription, held_event_weak =
+    let marker = ref () in
+    let weak = Weak.create 1 in
+    Weak.set weak 0 (Some marker);
+    let subscription =
+      Events.Core.on_frame (fun _ -> ignore (Sys.opaque_identity marker))
+    in
+    (subscription, weak)
+  in
   check "Core.shutdown from another domain raises"
     (try
        Domain.spawn (fun () -> Core.shutdown ()) |> Domain.join;
@@ -1257,6 +1629,26 @@ let () =
      with Invalid_argument _ -> true);
 
   Core.shutdown ();
+  Gc.full_major ();
+  Gc.compact ();
+  let held_event_released = not (Weak.check held_event_weak 0) in
+  ignore (Sys.opaque_identity held_event_subscription);
+  check "shutdown releases handlers held by subscriptions" held_event_released;
+  check "Core.init starts a fresh session after shutdown"
+    (match Core.init ~desc () with
+     | Error _ -> false
+     | Ok () ->
+         Window.state_set_path (Some state_file);
+         let ok =
+           match Window.create "after-reinit" ~width:80 ~height:60 with
+           | Error _ -> false
+           | Ok window ->
+               let size = Window.size window in
+               Window.destroy window;
+               size = (80, 60)
+         in
+         Core.shutdown ();
+         ok);
   if Sys.file_exists state_file then Sys.remove state_file;
   if !failures > 0 then begin
     Printf.printf "raven tests: %d failed\n%!" !failures;
