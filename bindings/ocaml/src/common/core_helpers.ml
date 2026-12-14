@@ -36,10 +36,12 @@ end) = struct
     Hashtbl.create 8
 
   let action_bind name handler =
+    if String.trim name = "" then
+      invalid_arg "action_bind: empty action name";
     let callback sender action _ =
       Helpers.protect ("action " ^ name) (fun () -> handler sender action)
     in
-    if not (on_ui_thread ()) || String.trim name = "" then
+    if not (on_ui_thread ()) then
       (* Raven refuses it and reports why; keep no table entry. *)
       C.raction_bind name (Some callback) null
     else begin
@@ -52,10 +54,12 @@ end) = struct
     end
 
   let action_bind_with_parameters name signature handler =
+    if String.trim name = "" then
+      invalid_arg "action_bind_with_parameters: empty action name";
     let callback context _user =
       Helpers.protect ("action " ^ name) (fun () -> handler context)
     in
-    if not (on_ui_thread ()) || String.trim name = "" then begin
+    if not (on_ui_thread ()) then begin
       ignore (C.raction_bind_with_parameters name signature (Some callback) null);
       invalid_arg ("action_bind_with_parameters: " ^ name)
     end else begin
@@ -123,40 +127,48 @@ end) = struct
      here, never from inside the callback, where freeing the closure under its
      own feet while it runs would be unsafe. *)
   let prune_timers () =
-    Hashtbl.filter_map_inplace
-      (fun id timer ->
-         if timer.repeating || C.rtimer_is_valid id then Some timer else None)
-      timers
+    let candidates =
+      with_lock (fun () ->
+          Hashtbl.fold
+            (fun id timer candidates -> (id, timer.repeating) :: candidates)
+            timers [])
+    in
+    let stale =
+      List.filter_map
+        (fun (id, repeating) ->
+           if repeating || C.rtimer_is_valid id then None else Some id)
+        candidates
+    in
+    if stale <> [] then
+      with_lock (fun () -> List.iter (Hashtbl.remove timers) stale)
 
   let timer_start seconds ~repeating handler =
-    if seconds < 0.0 then invalid_arg "timer_start: negative interval";
-    let callback _id _user =
-      Helpers.protect "timer" handler
-    in
+    if Float.is_nan seconds || seconds < 0.0 then
+      invalid_arg "timer_start: invalid interval";
+    let callback _id _user = Helpers.protect "timer" handler in
     if not (on_ui_thread ()) then begin
-      (* Report the wrong thread (or an uninitialized Raven) outside the
-         lock, then fail like any other refused timer. *)
       ignore (C.rtimer_create seconds repeating None null);
       invalid_arg "timer_start: Raven is not initialized or not on the UI thread"
-    end else
+    end else begin
+      prune_timers ();
+      let id = C.rtimer_create seconds repeating (Some callback) null in
+      if Unsigned.UInt32.compare id r_invalid_id = 0 then
+        invalid_arg "timer_start: Raven could not create the timer";
       with_lock (fun () ->
-          prune_timers ();
-          (* rtimer_create only stores the callback; the timer fires later,
-             outside this lock. *)
-          let id = C.rtimer_create seconds repeating (Some callback) null in
-          if Unsigned.UInt32.compare id r_invalid_id = 0 then
-            invalid_arg "timer_start: Raven could not create the timer";
           Hashtbl.replace timers id
-            { timer_handler = handler; timer_callback = callback; repeating };
-          id)
+            { timer_handler = handler;
+              timer_callback = callback;
+              repeating });
+      id
+    end
 
   let timer_stop id =
     if not (on_ui_thread ()) then
       C.rtimer_destroy id
-    else
-      with_lock (fun () ->
-          if C.rtimer_is_valid id then C.rtimer_destroy id;
-          Hashtbl.remove timers id)
+    else begin
+      if C.rtimer_is_valid id then C.rtimer_destroy id;
+      with_lock (fun () -> Hashtbl.remove timers id)
+    end
 
   (* Errors may be reported from any thread. The native callback is installed
      once; replacing or clearing the handler only swaps this slot. *)

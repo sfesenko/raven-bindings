@@ -379,7 +379,8 @@ val rwindow_get_frame_stats : rid -> r_frame_stats structure
 
 
 (** Binds a named action to an OCaml handler, kept alive until
-    [action_unbind] of that name. UI thread. *)
+    [action_unbind] of that name. Raises [Invalid_argument] when the
+    name is empty or whitespace-only. UI thread. *)
 val action_bind : string -> (rid -> string -> unit) -> unit
 
 (** Removes an action previously bound with [action_bind]. UI thread. *)
@@ -391,8 +392,9 @@ val action_set_default_handler : (rid -> string -> unit) option -> unit
 
 (** Binds an action with a parameter signature ([action_bind], for the
     actions of scripts that take arguments). The handler is kept alive
-    until [action_unbind]. Raises [Invalid_argument] when Raven refuses
-    the signature. UI thread. *)
+    until [action_unbind]. Raises [Invalid_argument] when the name is
+    empty or whitespace-only, or when Raven refuses the signature. UI
+    thread. *)
 val action_bind_with_parameters : string -> string -> (r_action_context structure ptr -> unit) -> unit
 
 (** Creates a timer whose handler is kept alive by the binding until the

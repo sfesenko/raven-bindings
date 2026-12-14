@@ -85,7 +85,8 @@ Semantics:
   returns a `timer` and `Core.timer_stop` removes it. `Error.set_callback`
   replaces or clears the handler. The binding keeps every closure alive until
   the subscription is disposed or Raven shuts down. `Events` subscriptions and
-  `Custom` callbacks are created on the UI thread; they, like `Subscription`,
+  `Custom` callbacks must be created on the UI thread after `Core.init`;
+  otherwise they raise `Invalid_argument`. They, like `Subscription`,
   may be disposed from any thread. `Action.bind` must run on the UI thread;
   disposing an action subscription from another thread posts the unbind to
   the UI thread.
@@ -133,7 +134,11 @@ The module also has `Checkbox.on_changed`, `Slider.on_changed`,
 `List_view.on_selection_changed`, `Window.on_resize`, `Xml.on_reload`,
 `Core.on_frame` and `Core.on_device_reset`.
 
-The handlers run on the UI thread for these events. A callback may still be in
+The handlers run on the UI thread for these events. A subscription must be
+created on the UI thread after `Core.init`; creating one from another thread or
+before init raises `Invalid_argument`, instead of returning an inert
+subscription that looks live. `Subscription.dispose` remains callable from any
+thread. A callback may still be in
 flight when its subscription is disposed; it is safe, but it can run once
 after `Subscription.dispose` returns. Touch, pen, gesture, drop, input and
 viewport-draw callbacks remain raw.

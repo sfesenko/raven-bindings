@@ -22,7 +22,11 @@ val default_init_desc : init_desc
     the one Raven recorded, or a synthetic one. *)
 val init : ?desc:init_desc -> unit -> (unit, Error.t) result
 
-(** Destroys every window, widget and resource and releases the backend. *)
+(** Destroys every window, widget and resource and releases the backend.
+
+    Must run on the UI thread when Raven is initialized; raises
+    [Invalid_argument] otherwise. Calls before [Core.init] only clear the
+    binding state. *)
 val shutdown : unit -> unit
 
 type memory_stats = {
@@ -39,7 +43,9 @@ val memory_stats : unit -> memory_stats
 
 (** [timer_start seconds ~repeating handler] creates a timer whose handler
     the binding keeps alive while the timer may fire. A one-shot handler is
-    pruned when the next timer starts or when [timer_stop] is called. *)
+    pruned when the next timer starts or when [timer_stop] is called. The
+    interval must be a non-negative number that is not [NaN]; an invalid
+    interval is reported as [Error] without reaching C. *)
 val timer_start :
   float -> repeating:bool -> (unit -> unit) -> (Types.timer, Error.t) result
 

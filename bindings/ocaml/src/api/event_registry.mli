@@ -12,7 +12,11 @@ type entry
 (** Installs [handler] for [key]. The event name in the key must identify one
     callback shape: binding the same key again replaces its handler and reuses
     the native callback the first binding installed. A key whose widget or
-    window is already gone returns an inert subscription. *)
+    window is already gone returns an inert subscription.
+
+    Typed event and custom-widget subscriptions must be created on the UI
+    thread after {!Core.init}; otherwise this raises [Invalid_argument].
+    {!Subscription.dispose} remains callable from any thread. *)
 val rebind :
   key ->
   make_callback:(Obj.t option Atomic.t -> Obj.t) ->

@@ -6,7 +6,8 @@ type t
 val create : Types.window -> string -> t
 
 (** The cached widget while it is valid, otherwise a fresh [Widget.find].
-    Returns [None] when the window does not contain the name. *)
+    Returns [None] when the window does not contain the name, and when the
+    window no longer exists; a destroyed window reports no Raven error. *)
 val get : t -> Types.widget option
 
 (** [get], raising [Failure] when the widget is missing. *)

@@ -283,6 +283,23 @@ let () =
               in
               Window.destroy window;
               identity && first && second && third && missing && raises));
+  check "Widget_ref.get on a destroyed window is None without an error"
+    (match Window.create_from_xml
+             "<Window Title='ref-gone' Width='120' Height='80'><Label Name='target' Text='one'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "target" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some _ ->
+              let reference = Widget_ref.create window "target" in
+              ignore (Widget_ref.get reference);
+              Window.destroy window;
+              ignore (Error.get_last ());
+              let result = Widget_ref.get reference in
+              let no_error = Error.get_last () = None in
+              result = None && no_error));
   check "custom measure sizes the widget"
     (match Window.create "custom" ~width:200 ~height:120,
            Widget.create Types.Widget_type.Custom with
@@ -550,6 +567,29 @@ let () =
               let stopped = Atomic.get clicks = after in
               Window.destroy window;
               stopped));
+  check "event subscription from another domain raises"
+    (match Window.create_from_xml
+             "<Window Title='event-thread-guard' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let rejected =
+                try
+                  let subscription =
+                    Domain.spawn (fun () ->
+                        Events.Button.on_clicked button (fun () -> ()))
+                    |> Domain.join
+                  in
+                  Subscription.dispose subscription;
+                  false
+                with Invalid_argument _ -> true
+              in
+              Window.destroy window;
+              rejected));
   check "checkbox event receives the new state"
     (match Widget.create Types.Widget_type.Checkbox, Window.create "event-check" ~width:120 ~height:80 with
      | Ok checkbox, Ok window ->
@@ -972,6 +1012,13 @@ let () =
        check "Action.bind keeps the handler alive" (!fired = 2)
    | Error _ -> check "Action.bind keeps the handler alive" false);
 
+  check "raw action_bind rejects a whitespace-only name"
+    (try
+       Raw.Core.action_bind "   " (fun _ _ -> ());
+       Raw.Core.raction_unbind "   ";
+       false
+     with Invalid_argument _ -> true);
+
   let rebound = ref 0 in
   (match Action.bind "test.rebind" (fun _ _ -> incr rebound) with
    | Error _ -> check "an old Action subscription keeps the new binding" false
@@ -1067,6 +1114,59 @@ let () =
        Core.timer_stop timer
    | Error _ -> check "timer fires after a major GC" false);
 
+  check "timer_start rejects NaN"
+    (match Core.timer_start Float.nan ~repeating:false (fun () -> ()) with
+     | Error _ -> true
+     | Ok timer ->
+         Core.timer_stop timer;
+         false);
+
+  check "repeating timer keeps firing until stopped"
+    (let repeat_ticks = ref 0 in
+     match
+       Core.timer_start 0.0 ~repeating:true (fun () -> incr repeat_ticks)
+     with
+     | Error _ -> false
+     | Ok timer ->
+         let fired = frames ~limit:500 (fun () -> !repeat_ticks >= 2) in
+         Core.timer_stop timer;
+         let stopped_at = !repeat_ticks in
+         (* Frames keep running the UI loop: a repeat that survived the stop
+            would bump the count again. *)
+         ignore (frames ~limit:20 (fun () -> false));
+         fired && !repeat_ticks = stopped_at);
+
+  (* Raven destroys a one-shot timer before its handler runs. The fired entry
+     must be pruned, or the binding retains the handler closure (and everything
+     it captures) for the life of the process. *)
+  check "a fired one-shot timer is pruned"
+    (let token = ref 0 in
+     let keep = ref (Some token) in
+     let pruned = ref false in
+     Gc.finalise (fun _ -> pruned := true) token;
+     match
+       Core.timer_start 0.0 ~repeating:false (fun () ->
+           incr token;
+           ignore !token)
+     with
+     | Error _ -> false
+     | Ok _timer ->
+         let fired = frames ~limit:500 (fun () -> !token > 0) in
+         (* Drop the test's reference: from here only the binding's table keeps
+            the handler, and through it the token, alive. *)
+         keep := None;
+         Gc.full_major ();
+         Gc.compact ();
+         let retained = not !pruned in
+         (* Starting any timer runs [prune_timers], which drops the fired
+            one-shot entry. *)
+         (match Core.timer_start 0.0 ~repeating:false (fun () -> ()) with
+          | Error _ -> ()
+          | Ok timer -> Core.timer_stop timer);
+         Gc.full_major ();
+         Gc.compact ();
+         fired && retained && !pruned);
+
   (* So is the error callback. *)
   let errors = ref 0 in
   Error.set_callback (Some (fun _error -> incr errors));
@@ -1111,6 +1211,12 @@ let () =
   Raw.Core.rtask_run_async !task Ctypes.null;
   check "worker callback runs" (frames (fun () -> Atomic.get done_));
   task := None;
+
+  check "Core.shutdown from another domain raises"
+    (try
+       Domain.spawn (fun () -> Core.shutdown ()) |> Domain.join;
+       false
+     with Invalid_argument _ -> true);
 
   Core.shutdown ();
   if Sys.file_exists state_file then Sys.remove state_file;

@@ -5,7 +5,7 @@ type key =
 
 type entry = {
   mutable token : int;
-  mutable installed : bool;
+  installed : bool Atomic.t;
   slot : Obj.t option Atomic.t;
   callback : Obj.t;
   install : Obj.t -> unit;
@@ -27,6 +27,8 @@ let valid_key = function
   | Global _ -> true
 
 let rebind key ~make_callback ~install handler =
+  if not (Raw_core.ris_ui_thread ()) then
+    invalid_arg "Events: subscribe on the UI thread after Core.init";
   if not (valid_key key) then
     (* The object is gone: installing would be refused, and adding the
        entry would keep a later rebind from installing. *)
@@ -41,7 +43,7 @@ let rebind key ~make_callback ~install handler =
                 let slot = Atomic.make None in
                 let entry = {
                   token = 0;
-                  installed = false;
+                  installed = Atomic.make false;
                   slot;
                   callback = make_callback slot;
                   install;
@@ -55,7 +57,7 @@ let rebind key ~make_callback ~install handler =
           (* The slot is set before the native pointer: a callback that fires
              immediately already sees the handler. *)
           Atomic.set entry.slot (Some handler);
-          let needs_install = not entry.installed in
+          let needs_install = not (Atomic.get entry.installed) in
           (entry, token, needs_install))
     in
     (* Install outside the lock: a refused handle reports through the error
@@ -65,10 +67,10 @@ let rebind key ~make_callback ~install handler =
        slot, instead of allocating a new Ctypes trampoline each time. *)
     if needs_install then begin
       entry.install entry.callback;
-      (* [install] is a foreign call: it can be refused (wrong thread, unknown
-         handle) without raising. Mark installed only when the call ran on the
-         UI thread, so a refused off-thread install can be retried later. *)
-      if Raw_core.ris_ui_thread () then entry.installed <- true
+      (* [install] is a foreign call: it can be refused (unknown handle)
+         without raising. Mark installed only when the call ran on the UI
+         thread; the entry guard above already ensures that on this path. *)
+      if Raw_core.ris_ui_thread () then Atomic.set entry.installed true
     end;
     Subscription.create (fun () ->
         with_lock (fun () ->

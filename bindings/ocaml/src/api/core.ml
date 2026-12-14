@@ -46,12 +46,19 @@ let init ?(desc = default_init_desc) () =
     Ok ()
   end else Error (Error.last_or "Core.init")
 
-let shutdown () =
-  Raw_core.rshutdown ();
+let clear_state () =
   Event_registry.clear ();
   Raw_core.clear_callbacks ();
   Action.clear ();
   frames := 0
+
+let shutdown () =
+  if Raw_core.ris_initialized () then begin
+    if not (Raw_core.ris_ui_thread ()) then
+      invalid_arg "Core.shutdown: must be called from the UI thread";
+    Raw_core.rshutdown ()
+  end;
+  clear_state ()
 
 let prune_callbacks () =
   incr frames;
