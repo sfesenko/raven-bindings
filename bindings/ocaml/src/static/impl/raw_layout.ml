@@ -62,3 +62,7 @@ let rtab_view_set_tab_closable ~tab_view ~content closable =
 
 let rtab_view_show_tab ~tab_view ~content =
   Raw.rtab_view_show_tab tab_view content
+
+let rexpander_get_title expander =
+  let result = Raw.rexpander_get_title expander in
+  Raven_common.Helpers.text_of_opt result

@@ -19,7 +19,7 @@ module Raw = struct
   let rwidget_get_child = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_child" (rid @-> int @-> returning (rid))
   let rwidget_get_window = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_window" (rid @-> returning (rid))
   let rwidget_set_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_name" (rid @-> string @-> returning (void))
-  let rwidget_get_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_name" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwidget_get_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_name" (rid @-> returning (string_opt))
   let rwidget_find = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_find" (rid @-> string @-> returning (rid))
   let rslot_set_padding = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rslot_set_padding" (rid @-> float @-> float @-> float @-> float @-> returning (void))
   let rslot_set_halign = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rslot_set_halign" (rid @-> int @-> returning (void))
@@ -44,7 +44,7 @@ module Raw = struct
   let rwidget_play_transition = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_play_transition" (rid @-> int @-> float @-> returning (void))
   let rwidget_set_clipping = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_clipping" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rwidget_set_tooltip = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_tooltip" (rid @-> string_opt @-> returning (void))
-  let rwidget_get_tooltip = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_tooltip" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwidget_get_tooltip = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_tooltip" (rid @-> returning (string_opt))
   let rwidget_set_cursor = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_cursor" (rid @-> int @-> returning (void))
   let rwidget_set_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_size" (rid @-> float @-> float @-> returning (void))
   let rwidget_set_min_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_min_size" (rid @-> float @-> float @-> returning (void))
@@ -60,7 +60,7 @@ module Raw = struct
   let rwidget_set_destroy_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_destroy_callback" (rid @-> r_widget_destroy_callback @-> ptr void @-> returning (void))
   let rwidget_set_event_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_event_callback" (rid @-> r_widget_event_callback @-> ptr void @-> returning (void))
   let rwidget_set_action = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_action" (rid @-> string @-> returning (void))
-  let rwidget_get_action = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_action" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwidget_get_action = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_action" (rid @-> returning (string_opt))
   let rwidget_set_drop_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_drop_callback" (rid @-> r_drop_callback @-> ptr void @-> returning (void))
   let rwidget_set_window_drag = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_window_drag" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rwidget_hit_test = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_hit_test" (rid @-> float @-> float @-> returning (rid))
@@ -76,12 +76,12 @@ module Raw = struct
   let rwidget_clear_metric = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_clear_metric" (rid @-> int @-> returning (void))
   let rwidget_get_metric = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_metric" (rid @-> int @-> returning (float))
   let rwidget_set_class = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_class" (rid @-> string_opt @-> returning (void))
-  let rwidget_get_class = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_class" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwidget_get_class = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_class" (rid @-> returning (string_opt))
   let rwidget_add_class = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_add_class" (rid @-> string @-> returning (void))
   let rwidget_remove_class = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_remove_class" (rid @-> string @-> returning (void))
   let rwidget_has_class = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_has_class" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rwidget_set_theme = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_theme" (rid @-> string_opt @-> returning (Raven_common.Helpers.bool_typ))
-  let rwidget_get_theme = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_theme" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwidget_get_theme = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_theme" (rid @-> returning (string_opt))
   let rwidget_set_font = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_font" (rid @-> rid @-> returning (void))
   let rwidget_get_font = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_font" (rid @-> returning (rid))
 end
@@ -96,6 +96,10 @@ let rwidget_insert_child ~parent ~child index =
 
 let rwidget_remove_child ~parent ~child =
   Raw.rwidget_remove_child parent child
+
+let rwidget_get_name widget =
+  let result = Raw.rwidget_get_name widget in
+  Raven_common.Helpers.text_of_opt result
 
 let rslot_set_padding child ~left ~top ~right ~bottom =
   Raw.rslot_set_padding child left top right bottom
@@ -117,6 +121,10 @@ let rslot_set_size child ~width ~height =
 
 let rslot_set_alignment child ~x ~y =
   Raw.rslot_set_alignment child x y
+
+let rwidget_get_tooltip widget =
+  let result = Raw.rwidget_get_tooltip widget in
+  Raven_common.Helpers.text_of_opt result
 
 let rwidget_set_size widget ~width ~height =
   Raw.rwidget_set_size widget width height
@@ -141,6 +149,10 @@ let rwidget_get_desired_size widget =
   Raw.rwidget_get_desired_size widget width_out height_out;
   (!@width_out, !@height_out)
 
+let rwidget_get_action widget =
+  let result = Raw.rwidget_get_action widget in
+  Raven_common.Helpers.text_of_opt result
+
 let rwidget_hit_test root ~x ~y =
   Raw.rwidget_hit_test root x y
 
@@ -160,6 +172,14 @@ let rwidget_get_color widget role =
   let a_out = allocate float (0.0) in
   Raw.rwidget_get_color widget role r_out g_out b_out a_out;
   (!@r_out, !@g_out, !@b_out, !@a_out)
+
+let rwidget_get_class widget =
+  let result = Raw.rwidget_get_class widget in
+  Raven_common.Helpers.text_of_opt result
+
+let rwidget_get_theme widget =
+  let result = Raw.rwidget_get_theme widget in
+  Raven_common.Helpers.text_of_opt result
 
 let rwidget_set_font ~widget ~font =
   Raw.rwidget_set_font widget font

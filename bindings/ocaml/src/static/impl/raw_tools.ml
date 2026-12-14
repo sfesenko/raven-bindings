@@ -30,6 +30,10 @@ let rcolor_picker_get_hsv picker =
   Raw.rcolor_picker_get_hsv picker hue_out saturation_out value_out;
   (!@hue_out, !@saturation_out, !@value_out)
 
+let rcolor_picker_get_hex picker =
+  let result = Raw.rcolor_picker_get_hex picker in
+  Raven_common.Helpers.text_of_opt result
+
 let rcolor_picker_set_previous_color picker ~r ~g ~b ~a =
   Raw.rcolor_picker_set_previous_color picker r g b a
 
@@ -59,6 +63,10 @@ let rtimeline_get_view timeline =
   Raw.rtimeline_get_view timeline start_out end__out;
   (!@start_out, !@end__out)
 
+let rtimeline_get_track_name timeline track =
+  let result = Raw.rtimeline_get_track_name timeline track in
+  Raven_common.Helpers.text_of_opt result
+
 let rtimeline_set_track_color timeline track ~r ~g ~b =
   Raw.rtimeline_set_track_color timeline track r g b
 
@@ -71,6 +79,10 @@ let rtimeline_add_clip timeline track ~start ~length label =
 let rtimeline_set_item timeline ~item ~track ~start ~length =
   Raw.rtimeline_set_item timeline item track start length
 
+let rtimeline_get_item_label timeline item =
+  let result = Raw.rtimeline_get_item_label timeline item in
+  Raven_common.Helpers.text_of_opt result
+
 let rtimeline_set_item_color timeline item ~r ~g ~b =
   Raw.rtimeline_set_item_color timeline item r g b
 
@@ -79,6 +91,10 @@ let rtimeline_set_item_style timeline item ~property ~value =
 
 let rnode_graph_add_node graph title ~x ~y =
   Raw.rnode_graph_add_node graph title x y
+
+let rnode_graph_get_node_title graph node =
+  let result = Raw.rnode_graph_get_node_title graph node in
+  Raven_common.Helpers.text_of_opt result
 
 let rnode_graph_set_node_position graph node ~x ~y =
   Raw.rnode_graph_set_node_position graph node x y
@@ -101,8 +117,20 @@ let rnode_graph_set_node_color graph node ~r ~g ~b =
 let rnode_graph_set_node_style graph node ~property ~value =
   Raw.rnode_graph_set_node_style graph node property value
 
+let rnode_graph_get_node_name graph node =
+  let result = Raw.rnode_graph_get_node_name graph node in
+  Raven_common.Helpers.text_of_opt result
+
 let rnode_graph_add_output graph node ~label ~type_ =
   Raw.rnode_graph_add_output graph node label type_
+
+let rnode_graph_get_pin_label graph pin =
+  let result = Raw.rnode_graph_get_pin_label graph pin in
+  Raven_common.Helpers.text_of_opt result
+
+let rnode_graph_get_pin_type graph pin =
+  let result = Raw.rnode_graph_get_pin_type graph pin in
+  Raven_common.Helpers.text_of_opt result
 
 let rnode_graph_get_pin_position graph pin =
   let x_out = allocate float (0.0) in
@@ -210,6 +238,10 @@ let rblock_editor_get_position editor block =
   Raw.rblock_editor_get_position editor block x_out y_out;
   (!@x_out, !@y_out)
 
+let rblock_editor_save editor =
+  let result = Raw.rblock_editor_save editor in
+  Raven_common.Helpers.text_of_opt result
+
 let rblock_editor_set_kind_label editor ~kind ~label =
   Raw.rblock_editor_set_kind_label editor kind label
 
@@ -255,10 +287,27 @@ let rdiff_view_get_row diff_view row =
   (result, !@left_line_out, !@right_line_out)
 
 let rdiff_view_get_row_text diff_view ~row ~side =
-  Raw.rdiff_view_get_row_text diff_view row side
+  let result = Raw.rdiff_view_get_row_text diff_view row side in
+  Raven_common.Helpers.text_of_opt result
 
 let rdiff_view_add_annotation diff_view ~side ~line text =
   Raw.rdiff_view_add_annotation diff_view side line text
+
+let rdiff_view_get_selected_text diff_view =
+  let result = Raw.rdiff_view_get_selected_text diff_view in
+  Raven_common.Helpers.text_of_opt result
+
+let rmermaid_view_get_source view =
+  let result = Raw.rmermaid_view_get_source view in
+  Raven_common.Helpers.text_of_opt result
+
+let rmermaid_view_get_error view =
+  let result = Raw.rmermaid_view_get_error view in
+  Raven_common.Helpers.text_of_opt result
+
+let rmermaid_view_get_summary view =
+  let result = Raw.rmermaid_view_get_summary view in
+  Raven_common.Helpers.text_of_opt result
 
 let rmermaid_view_get_node view index =
   let id_out = allocate (ptr char) (from_voidp char null) in

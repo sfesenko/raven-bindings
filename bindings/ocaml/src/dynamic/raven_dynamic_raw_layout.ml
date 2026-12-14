@@ -56,7 +56,7 @@ module Raw = struct
   let rtab_view_show_tab = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtab_view_show_tab" (rid @-> rid @-> returning (void))
   let rtab_view_set_close_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtab_view_set_close_callback" (rid @-> r_tab_close_callback @-> ptr void @-> returning (void))
   let rexpander_set_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rexpander_set_title" (rid @-> string @-> returning (void))
-  let rexpander_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rexpander_get_title" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rexpander_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rexpander_get_title" (rid @-> returning (string_opt))
   let rexpander_set_expanded = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rexpander_set_expanded" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rexpander_is_expanded = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rexpander_is_expanded" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rexpander_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rexpander_set_changed_callback" (rid @-> r_expander_changed_callback @-> ptr void @-> returning (void))
@@ -121,3 +121,7 @@ let rtab_view_set_tab_closable ~tab_view ~content closable =
 
 let rtab_view_show_tab ~tab_view ~content =
   Raw.rtab_view_show_tab tab_view content
+
+let rexpander_get_title expander =
+  let result = Raw.rexpander_get_title expander in
+  Raven_common.Helpers.text_of_opt result

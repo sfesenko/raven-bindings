@@ -19,7 +19,7 @@ module Raw = struct
   let raccessibility_get_system_settings = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Raccessibility_get_system_settings" (ptr r_accessibility_settings @-> returning (void))
   let raccessibility_follow_system = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Raccessibility_follow_system" (void @-> returning (void))
   let rwidget_set_accessible_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_accessible_name" (rid @-> string_opt @-> returning (void))
-  let rwidget_get_accessible_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_accessible_name" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwidget_get_accessible_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_accessible_name" (rid @-> returning (string_opt))
   let rwidget_set_accessible_description = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_accessible_description" (rid @-> string @-> returning (void))
   let rwidget_set_accessible_role = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_set_accessible_role" (rid @-> int @-> returning (void))
   let rwidget_get_accessible_role = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwidget_get_accessible_role" (rid @-> returning (int))
@@ -37,6 +37,10 @@ let raccessibility_get_system_settings () =
   let settings_out = Raven_common.Helpers.make_zeroed Raven_common.Types.r_accessibility_settings in
   Raw.raccessibility_get_system_settings (addr settings_out);
   settings_out
+
+let rwidget_get_accessible_name widget =
+  let result = Raw.rwidget_get_accessible_name widget in
+  Raven_common.Helpers.text_of_opt result
 
 let rwidget_set_accessible_labelled_by ~widget ~label =
   Raw.rwidget_set_accessible_labelled_by widget label

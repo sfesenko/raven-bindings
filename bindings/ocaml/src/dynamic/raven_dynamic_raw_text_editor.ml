@@ -8,7 +8,7 @@ open Raven_common.Types
 module Raw = struct
   let rtext_editor_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_create" (string_opt @-> returning (rid))
   let rtext_editor_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_set_text" (rid @-> string @-> returning (void))
-  let rtext_editor_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtext_editor_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_text" (rid @-> returning (string_opt))
   let rtext_editor_get_length = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_length" (rid @-> returning (int))
   let rtext_editor_get_line_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_line_count" (rid @-> returning (int))
   let rtext_editor_get_line = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_line" (rid @-> int @-> returning (string_opt))
@@ -18,7 +18,7 @@ module Raw = struct
   let rtext_editor_select = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_select" (rid @-> int @-> int @-> int @-> int @-> returning (void))
   let rtext_editor_select_all = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_select_all" (rid @-> returning (void))
   let rtext_editor_get_selection = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_selection" (rid @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> returning (Raven_common.Helpers.bool_typ))
-  let rtext_editor_get_selected_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_selected_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtext_editor_get_selected_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_selected_text" (rid @-> returning (string_opt))
   let rtext_editor_scroll_to_line = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_scroll_to_line" (rid @-> int @-> returning (void))
   let rtext_editor_add_cursor = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_add_cursor" (rid @-> int @-> int @-> returning (void))
   let rtext_editor_add_selection = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_add_selection" (rid @-> int @-> int @-> int @-> int @-> returning (void))
@@ -59,7 +59,7 @@ module Raw = struct
   let rlanguage_get_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlanguage_get_name" (int @-> returning (string_opt))
   let rlanguage_for_file = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlanguage_for_file" (string @-> returning (string_opt))
   let rtext_editor_set_language = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_set_language" (rid @-> string_opt @-> returning (void))
-  let rtext_editor_get_language = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_language" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtext_editor_get_language = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_language" (rid @-> returning (string_opt))
   let rtext_editor_set_markdown = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_set_markdown" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rtext_editor_get_markdown = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_markdown" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_set_spell_check = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_set_spell_check" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -79,7 +79,7 @@ module Raw = struct
   let rtext_editor_get_marker_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_marker_count" (rid @-> returning (int))
   let rtext_editor_set_hover_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_set_hover_callback" (rid @-> r_text_editor_hover_callback @-> ptr void @-> returning (void))
   let rtext_editor_set_search = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_set_search" (rid @-> string_opt @-> Raven_common.Helpers.bits_typ @-> returning (void))
-  let rtext_editor_get_search = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_search" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtext_editor_get_search = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_search" (rid @-> returning (string_opt))
   let rtext_editor_get_search_flags = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_search_flags" (rid @-> returning (Raven_common.Helpers.bits_typ))
   let rtext_editor_find_next = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_find_next" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_find_previous = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_find_previous" (rid @-> returning (Raven_common.Helpers.bool_typ))
@@ -101,6 +101,10 @@ end
 
 include Raw
 
+let rtext_editor_get_text editor =
+  let result = Raw.rtext_editor_get_text editor in
+  Raven_common.Helpers.text_of_opt result
+
 let rtext_editor_set_cursor editor ~line ~column =
   Raw.rtext_editor_set_cursor editor line column
 
@@ -120,6 +124,10 @@ let rtext_editor_get_selection editor =
   let to_column_out = allocate int (0) in
   let result = Raw.rtext_editor_get_selection editor from_line_out from_column_out to_line_out to_column_out in
   (result, !@from_line_out, !@from_column_out, !@to_line_out, !@to_column_out)
+
+let rtext_editor_get_selected_text editor =
+  let result = Raw.rtext_editor_get_selected_text editor in
+  Raven_common.Helpers.text_of_opt result
 
 let rtext_editor_add_cursor editor ~line ~column =
   Raw.rtext_editor_add_cursor editor line column
@@ -143,6 +151,10 @@ let rlanguage_get name =
   let result = Raw.rlanguage_get name (addr desc_out) in
   (result, desc_out)
 
+let rtext_editor_get_language editor =
+  let result = Raw.rtext_editor_get_language editor in
+  Raven_common.Helpers.text_of_opt result
+
 let rtext_editor_get_token editor ~line ~column =
   Raw.rtext_editor_get_token editor line column
 
@@ -151,6 +163,10 @@ let rtext_editor_add_completion_insert editor text ~detail ~insert =
 
 let rtext_editor_add_marker editor ~line ~from_column ~to_column ~kind message =
   Raw.rtext_editor_add_marker editor line from_column to_column kind message
+
+let rtext_editor_get_search editor =
+  let result = Raw.rtext_editor_get_search editor in
+  Raven_common.Helpers.text_of_opt result
 
 let rtext_editor_get_match editor index =
   let line_out = allocate int (0) in

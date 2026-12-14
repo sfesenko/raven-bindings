@@ -12,7 +12,7 @@ module Raw = struct
   let rwindow_set_content = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_set_content" (rid @-> rid @-> returning (void))
   let rwindow_get_content = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_content" (rid @-> returning (rid))
   let rwindow_set_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_set_title" (rid @-> string @-> returning (void))
-  let rwindow_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_title" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwindow_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_title" (rid @-> returning (string_opt))
   let rwindow_set_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_set_size" (rid @-> int @-> int @-> returning (void))
   let rwindow_get_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_size" (rid @-> ptr int @-> ptr int @-> returning (void))
   let rwindow_get_safe_area = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_safe_area" (rid @-> ptr r_insets @-> returning (void))
@@ -45,7 +45,7 @@ module Raw = struct
   let rwindow_set_backdrop = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_set_backdrop" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_get_backdrop = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_backdrop" (rid @-> returning (int))
   let rwindow_set_theme = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_set_theme" (rid @-> string_opt @-> returning (Raven_common.Helpers.bool_typ))
-  let rwindow_get_theme = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_theme" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwindow_get_theme = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_theme" (rid @-> returning (string_opt))
   let rwindow_has_own_theme = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_has_own_theme" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_set_opacity = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_set_opacity" (rid @-> float @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_get_opacity = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_opacity" (rid @-> returning (float))
@@ -112,7 +112,7 @@ module Raw = struct
   let rwindow_register_shortcut = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_register_shortcut" (rid @-> int @-> Raven_common.Helpers.bits_typ @-> string @-> returning (void))
   let rwindow_unregister_shortcut = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_unregister_shortcut" (rid @-> int @-> Raven_common.Helpers.bits_typ @-> returning (void))
   let rapp_set_id = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rapp_set_id" (string @-> returning (void))
-  let rapp_get_id = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rapp_get_id" (void @-> returning (Raven_common.Helpers.text_typ))
+  let rapp_get_id = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rapp_get_id" (void @-> returning (string_opt))
   let rwindow_set_remember = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_set_remember" (rid @-> string_opt @-> returning (void))
   let rwindow_get_remember = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_get_remember" (rid @-> returning (string_opt))
   let rwindow_save_state = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rwindow_save_state" (rid @-> returning (Raven_common.Helpers.bool_typ))
@@ -124,7 +124,7 @@ module Raw = struct
   let rstate_clear = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rstate_clear" (void @-> returning (void))
   let rstate_save = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rstate_save" (void @-> returning (Raven_common.Helpers.bool_typ))
   let rstate_set_path = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rstate_set_path" (string_opt @-> returning (void))
-  let rstate_get_path = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rstate_get_path" (void @-> returning (Raven_common.Helpers.text_typ))
+  let rstate_get_path = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rstate_get_path" (void @-> returning (string_opt))
   let rstate_set_save_delay = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rstate_set_save_delay" (double @-> returning (void))
 end
 
@@ -135,6 +135,10 @@ let rwindow_create title ~width ~height ~flags =
 
 let rwindow_set_content ~window ~widget =
   Raw.rwindow_set_content window widget
+
+let rwindow_get_title window =
+  let result = Raw.rwindow_get_title window in
+  Raven_common.Helpers.text_of_opt result
 
 let rwindow_set_size window ~width ~height =
   Raw.rwindow_set_size window width height
@@ -181,6 +185,10 @@ let rwindow_set_clear_color window ~r ~g ~b ~a =
 
 let rwindow_set_background ~window ~texture =
   Raw.rwindow_set_background window texture
+
+let rwindow_get_theme window =
+  let result = Raw.rwindow_get_theme window in
+  Raven_common.Helpers.text_of_opt result
 
 let rwindow_set_owner ~window ~owner =
   Raw.rwindow_set_owner window owner
@@ -268,3 +276,11 @@ let rwindow_register_shortcut window ~key ~modifiers action =
 
 let rwindow_unregister_shortcut window ~key ~modifiers =
   Raw.rwindow_unregister_shortcut window key modifiers
+
+let rapp_get_id () =
+  let result = Raw.rapp_get_id () in
+  Raven_common.Helpers.text_of_opt result
+
+let rstate_get_path () =
+  let result = Raw.rstate_get_path () in
+  Raven_common.Helpers.text_of_opt result

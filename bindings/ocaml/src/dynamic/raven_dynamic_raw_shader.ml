@@ -13,7 +13,7 @@ module Raw = struct
   let rshader_get_flags = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rshader_get_flags" (rid @-> returning (Raven_common.Helpers.bits_typ))
   let reffect_get = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Reffect_get" (int @-> returning (rid))
   let reffect_find = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Reffect_find" (string @-> returning (rid))
-  let reffect_get_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Reffect_get_name" (int @-> returning (Raven_common.Helpers.text_typ))
+  let reffect_get_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Reffect_get_name" (int @-> returning (string_opt))
   let reffect_get_defaults = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Reffect_get_defaults" (int @-> ptr r_shader_look @-> returning (void))
   let rshader_look_init = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rshader_look_init" (ptr r_shader_look @-> returning (void))
   let rshader_look_defaults = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rshader_look_defaults" (rid @-> ptr r_shader_look @-> returning (void))
@@ -26,6 +26,10 @@ include Raw
 
 let rshader_create spirv flags =
   Raw.rshader_create spirv (Unsigned.Size_t.of_int (String.length spirv)) flags
+
+let reffect_get_name effect_ =
+  let result = Raw.reffect_get_name effect_ in
+  Raven_common.Helpers.text_of_opt result
 
 let reffect_get_defaults effect_ =
   let look_out = Raven_common.Helpers.make_zeroed Raven_common.Types.r_shader_look in

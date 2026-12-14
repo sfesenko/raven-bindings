@@ -20,6 +20,18 @@ let rlabel_set_font ~label ~font =
 let rlabel_set_color label ~r ~g ~b ~a =
   Raw.rlabel_set_color label r g b a
 
+let rlabel_get_plain_text label =
+  let result = Raw.rlabel_get_plain_text label in
+  Raven_common.Helpers.text_of_opt result
+
+let rlabel_get_selected_text label =
+  let result = Raw.rlabel_get_selected_text label in
+  Raven_common.Helpers.text_of_opt result
+
+let rcheckbox_get_text checkbox =
+  let result = Raw.rcheckbox_get_text checkbox in
+  Raven_common.Helpers.text_of_opt result
+
 let rslider_set_range slider ~minimum ~maximum =
   Raw.rslider_set_range slider minimum maximum
 
@@ -38,6 +50,14 @@ let rimage_set_tint_color image ~r ~g ~b ~a =
 
 let rimage_set_region image ~min_u ~min_v ~max_u ~max_v =
   Raw.rimage_set_region image min_u min_v max_u max_v
+
+let rtext_input_get_text text_input =
+  let result = Raw.rtext_input_get_text text_input in
+  Raven_common.Helpers.text_of_opt result
+
+let rspell_get_language () =
+  let result = Raw.rspell_get_language () in
+  Raven_common.Helpers.text_of_opt result
 
 let rspell_get_misspelling index =
   let start_out = allocate int (0) in
@@ -61,8 +81,24 @@ let rspin_box_get_range spin_box =
   Raw.rspin_box_get_range spin_box minimum_out maximum_out step_out;
   (!@minimum_out, !@maximum_out, !@step_out)
 
+let rcombo_box_get_item_text combo_box index =
+  let result = Raw.rcombo_box_get_item_text combo_box index in
+  Raven_common.Helpers.text_of_opt result
+
+let rcombo_box_get_text combo_box =
+  let result = Raw.rcombo_box_get_text combo_box in
+  Raven_common.Helpers.text_of_opt result
+
+let rlist_view_get_item_text list_view index =
+  let result = Raw.rlist_view_get_item_text list_view index in
+  Raven_common.Helpers.text_of_opt result
+
 let rtree_view_add_item ~tree_view ~parent_item text =
   Raw.rtree_view_add_item tree_view parent_item text
+
+let rtree_item_get_text item =
+  let result = Raw.rtree_item_get_text item in
+  Raven_common.Helpers.text_of_opt result
 
 let rtree_view_set_selected_item ~tree_view ~item =
   Raw.rtree_view_set_selected_item tree_view item
@@ -85,6 +121,10 @@ let rtree_view_set_drop_highlight ~tree_view ~item whole_tree =
 let rmenu_set_title_color menu ~r ~g ~b ~a =
   Raw.rmenu_set_title_color menu r g b a
 
+let rmenu_item_get_text item =
+  let result = Raw.rmenu_item_get_text item in
+  Raven_common.Helpers.text_of_opt result
+
 let rmenu_item_set_shortcut item ~key ~modifiers =
   Raw.rmenu_item_set_shortcut item key modifiers
 
@@ -103,11 +143,16 @@ let rtile_view_get_section_at tile_view ~local_x ~local_y =
 let rtile_view_get_item_at tile_view ~local_x ~local_y =
   Raw.rtile_view_get_item_at tile_view local_x local_y
 
+let rtable_get_column_header table column =
+  let result = Raw.rtable_get_column_header table column in
+  Raven_common.Helpers.text_of_opt result
+
 let rtable_set_cell table ~row ~column text =
   Raw.rtable_set_cell table row column text
 
 let rtable_get_cell table ~row ~column =
-  Raw.rtable_get_cell table row column
+  let result = Raw.rtable_get_cell table row column in
+  Raven_common.Helpers.text_of_opt result
 
 let rtable_set_cell_text_color table ~row ~column ~r ~g ~b ~a =
   Raw.rtable_set_cell_text_color table row column r g b a
@@ -146,6 +191,14 @@ let rdate_picker_get_date date_picker =
 let rdate_picker_set_range date_picker ~min_year ~min_month ~min_day ~max_year ~max_month ~max_day =
   Raw.rdate_picker_set_range date_picker min_year min_month min_day max_year max_month max_day
 
+let rdate_picker_get_text date_picker =
+  let result = Raw.rdate_picker_get_text date_picker in
+  Raven_common.Helpers.text_of_opt result
+
+let rdate_picker_get_time_zone date_picker =
+  let result = Raw.rdate_picker_get_time_zone date_picker in
+  Raven_common.Helpers.text_of_opt result
+
 let rtime_picker_set_time time_picker ~hour ~minute ~second =
   Raw.rtime_picker_set_time time_picker hour minute second
 
@@ -156,6 +209,14 @@ let rtime_picker_get_time time_picker =
   Raw.rtime_picker_get_time time_picker hour_out minute_out second_out;
   (!@hour_out, !@minute_out, !@second_out)
 
+let rtime_picker_get_text time_picker =
+  let result = Raw.rtime_picker_get_text time_picker in
+  Raven_common.Helpers.text_of_opt result
+
+let rtime_picker_get_time_zone time_picker =
+  let result = Raw.rtime_picker_get_time_zone time_picker in
+  Raven_common.Helpers.text_of_opt result
+
 let rtime_picker_set_date time_picker ~year ~month ~day =
   Raw.rtime_picker_set_date time_picker year month day
 
@@ -165,6 +226,22 @@ let rtime_picker_get_date time_picker =
   let day_out = allocate int (0) in
   Raw.rtime_picker_get_date time_picker year_out month_out day_out;
   (!@year_out, !@month_out, !@day_out)
+
+let rtoast_get_text toast =
+  let result = Raw.rtoast_get_text toast in
+  Raven_common.Helpers.text_of_opt result
+
+let rbreadcrumb_get_item_text breadcrumb index =
+  let result = Raw.rbreadcrumb_get_item_text breadcrumb index in
+  Raven_common.Helpers.text_of_opt result
+
+let rplot_get_title plot =
+  let result = Raw.rplot_get_title plot in
+  Raven_common.Helpers.text_of_opt result
+
+let rplot_get_series_name plot series =
+  let result = Raw.rplot_get_series_name plot series in
+  Raven_common.Helpers.text_of_opt result
 
 let rplot_set_series_data plot series ~x ~y count =
   Raw.rplot_set_series_data plot series x y count
@@ -198,6 +275,10 @@ let rplot_set_series_step plot ~series ~step =
 
 let rplot_set_series_axes plot ~series ~x_axis ~y_axis =
   Raw.rplot_set_series_axes plot series x_axis y_axis
+
+let rplot_get_axis_label plot axis =
+  let result = Raw.rplot_get_axis_label plot axis in
+  Raven_common.Helpers.text_of_opt result
 
 let rplot_set_axis_scale plot ~axis ~scale =
   Raw.rplot_set_axis_scale plot axis scale
@@ -238,8 +319,16 @@ let rplot_point_to_data plot ~point_x ~point_y =
 let rplot_set_drag_line_color plot line ~r ~g ~b ~a =
   Raw.rplot_set_drag_line_color plot line r g b a
 
+let rchart_get_title chart =
+  let result = Raw.rchart_get_title chart in
+  Raven_common.Helpers.text_of_opt result
+
 let rchart_set_color chart ~r ~g ~b ~a =
   Raw.rchart_set_color chart r g b a
+
+let rchart_get_slice_label chart slice =
+  let result = Raw.rchart_get_slice_label chart slice in
+  Raven_common.Helpers.text_of_opt result
 
 let rchart_set_slice_color chart slice ~r ~g ~b ~a =
   Raw.rchart_set_slice_color chart slice r g b a
@@ -268,6 +357,14 @@ let rchart_set_cell chart ~row ~column value =
 let rchart_get_cell chart ~row ~column =
   Raw.rchart_get_cell chart row column
 
+let rchart_get_row_label chart row =
+  let result = Raw.rchart_get_row_label chart row in
+  Raven_common.Helpers.text_of_opt result
+
+let rchart_get_column_label chart column =
+  let result = Raw.rchart_get_column_label chart column in
+  Raven_common.Helpers.text_of_opt result
+
 let rchart_set_color_scale chart ~low_r ~low_g ~low_b ~low_a ~high_r ~high_g ~high_b ~high_a =
   Raw.rchart_set_color_scale chart low_r low_g low_b low_a high_r high_g high_b high_a
 
@@ -279,6 +376,14 @@ let rpdf_view_get_page_size view page =
   let height_out = allocate float (0.0) in
   Raw.rpdf_view_get_page_size view page width_out height_out;
   (!@width_out, !@height_out)
+
+let rpdf_view_get_title view =
+  let result = Raw.rpdf_view_get_title view in
+  Raven_common.Helpers.text_of_opt result
+
+let rpdf_view_get_page_text view page =
+  let result = Raw.rpdf_view_get_page_text view page in
+  Raven_common.Helpers.text_of_opt result
 
 let rmap_view_set_center map ~latitude ~longitude =
   Raw.rmap_view_set_center map latitude longitude
@@ -322,6 +427,10 @@ let rmap_view_set_tile_data map ~z ~x ~y data =
 let rmap_view_set_tile_failed map ~z ~x ~y =
   Raw.rmap_view_set_tile_failed map z x y
 
+let rmap_view_get_tile_path map =
+  let result = Raw.rmap_view_get_tile_path map in
+  Raven_common.Helpers.text_of_opt result
+
 let rmap_view_get_tile_state map ~z ~x ~y =
   Raw.rmap_view_get_tile_state map z x y
 
@@ -333,6 +442,22 @@ let rmap_view_set_marker_position map marker ~latitude ~longitude =
 
 let rmap_view_set_marker_color map marker ~r ~g ~b ~a =
   Raw.rmap_view_set_marker_color map marker r g b a
+
+let rmap_view_get_attribution map =
+  let result = Raw.rmap_view_get_attribution map in
+  Raven_common.Helpers.text_of_opt result
+
+let rsystem_web_view_get_url view =
+  let result = Raw.rsystem_web_view_get_url view in
+  Raven_common.Helpers.text_of_opt result
+
+let rsystem_web_view_get_title view =
+  let result = Raw.rsystem_web_view_get_title view in
+  Raven_common.Helpers.text_of_opt result
+
+let rsystem_web_view_get_error view =
+  let result = Raw.rsystem_web_view_get_error view in
+  Raven_common.Helpers.text_of_opt result
 
 let rpdf_document_add_page document ~width ~height =
   Raw.rpdf_document_add_page document width height

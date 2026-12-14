@@ -19,6 +19,12 @@ let text_typ : string typ =
     ~read:text
     ~write:(fun value -> coerce string (ptr char) value)
 
+(* A text that may be NULL: Raven's documented non-null returns read as ""
+   rather than crash if a header contract slips. *)
+let text_of_opt = function
+  | Some text -> text
+  | None -> ""
+
 (* Raven booleans are ints (R_TRUE / R_FALSE), never C99 bools. *)
 let bool_typ : bool typ =
   view int

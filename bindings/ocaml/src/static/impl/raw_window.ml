@@ -66,6 +66,10 @@ let rwindow_set_clear_color window ~r ~g ~b ~a =
 let rwindow_set_background ~window ~texture =
   Raw.rwindow_set_background window texture
 
+let rwindow_get_theme window =
+  let result = Raw.rwindow_get_theme window in
+  Raven_common.Helpers.text_of_opt result
+
 let rwindow_set_owner ~window ~owner =
   Raw.rwindow_set_owner window owner
 
@@ -152,3 +156,11 @@ let rwindow_register_shortcut window ~key ~modifiers action =
 
 let rwindow_unregister_shortcut window ~key ~modifiers =
   Raw.rwindow_unregister_shortcut window key modifiers
+
+let rapp_get_id () =
+  let result = Raw.rapp_get_id () in
+  Raven_common.Helpers.text_of_opt result
+
+let rstate_get_path () =
+  let result = Raw.rstate_get_path () in
+  Raven_common.Helpers.text_of_opt result

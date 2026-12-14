@@ -9,8 +9,8 @@ module Raw = struct
   let rpermission_get_status = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpermission_get_status" (int @-> returning (int))
   let rpermission_request = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpermission_request" (int @-> r_permission_callback @-> ptr void @-> returning (void))
   let rpermission_open_settings = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpermission_open_settings" (void @-> returning (Raven_common.Helpers.bool_typ))
-  let rpermission_to_string = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpermission_to_string" (int @-> returning (Raven_common.Helpers.text_typ))
-  let rpermission_status_to_string = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpermission_status_to_string" (int @-> returning (Raven_common.Helpers.text_typ))
+  let rpermission_to_string = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpermission_to_string" (int @-> returning (string_opt))
+  let rpermission_status_to_string = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpermission_status_to_string" (int @-> returning (string_opt))
   let rfile_open_async = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_open_async" (ptr r_file_dialog_desc @-> r_device_callback @-> ptr void @-> returning (void))
   let rfile_save_async = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_save_async" (ptr r_file_dialog_desc @-> string @-> size_t @-> r_device_callback @-> ptr void @-> returning (void))
   let rfile_export_async = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_export_async" (ptr r_file_dialog_desc @-> string @-> r_device_callback @-> ptr void @-> returning (void))
@@ -24,6 +24,14 @@ module Raw = struct
 end
 
 include Raw
+
+let rpermission_to_string permission =
+  let result = Raw.rpermission_to_string permission in
+  Raven_common.Helpers.text_of_opt result
+
+let rpermission_status_to_string status =
+  let result = Raw.rpermission_status_to_string status in
+  Raven_common.Helpers.text_of_opt result
 
 let rfile_save_async desc data callback user_data =
   Raw.rfile_save_async desc data (Unsigned.Size_t.of_int (String.length data)) callback user_data

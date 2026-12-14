@@ -8,7 +8,7 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   open F
   let rtest_set_deterministic = foreign "Rtest_set_deterministic" (Raven_common.Helpers.bool_typ @-> returning (void))
   let rtest_is_deterministic = foreign "Rtest_is_deterministic" (void @-> returning (Raven_common.Helpers.bool_typ))
-  let rtest_get_platform_tag = foreign "Rtest_get_platform_tag" (void @-> returning (Raven_common.Helpers.text_typ))
+  let rtest_get_platform_tag = foreign "Rtest_get_platform_tag" (void @-> returning (string_opt))
   let rtest_find = foreign "Rtest_find" (rid @-> string @-> returning (rid))
   let rtest_click = foreign "Rtest_click" (rid @-> returning (int))
   let rtest_double_click = foreign "Rtest_double_click" (rid @-> returning (int))
@@ -30,16 +30,16 @@ module Chunk2 (F : Ctypes.FOREIGN) = struct
   let rtest_pump = foreign "Rtest_pump" (int @-> returning (Raven_common.Helpers.bool_typ))
   let rtest_is_idle = foreign "Rtest_is_idle" (void @-> returning (Raven_common.Helpers.bool_typ))
   let rtest_settle = foreign "Rtest_settle" (double @-> returning (Raven_common.Helpers.bool_typ))
-  let rtest_get_text = foreign "Rtest_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtest_get_text = foreign "Rtest_get_text" (rid @-> returning (string_opt))
   let rtest_is_shown = foreign "Rtest_is_shown" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtest_is_checked = foreign "Rtest_is_checked" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtest_expect_golden = foreign "Rtest_expect_golden" (rid @-> string @-> ptr r_golden_options @-> ptr r_golden_result @-> returning (Raven_common.Helpers.bool_typ))
   let rtest_compare_pixels = foreign "Rtest_compare_pixels" (ptr uint8_t @-> ptr uint8_t @-> int @-> int @-> int @-> ptr int @-> ptr uint8_t @-> returning (int))
-  let rtest_dump_tree = foreign "Rtest_dump_tree" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtest_dump_tree = foreign "Rtest_dump_tree" (rid @-> returning (string_opt))
   let rtest_save_tree = foreign "Rtest_save_tree" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rtest_save_png = foreign "Rtest_save_png" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rtest_run_script = foreign "Rtest_run_script" (string @-> string_opt @-> returning (Raven_common.Helpers.bool_typ))
-  let rtest_get_script_error = foreign "Rtest_get_script_error" (void @-> returning (Raven_common.Helpers.text_typ))
+  let rtest_get_script_error = foreign "Rtest_get_script_error" (void @-> returning (string_opt))
 end
 
 module Functions (F : Ctypes.FOREIGN) = struct

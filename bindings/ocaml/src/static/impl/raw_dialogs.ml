@@ -26,5 +26,9 @@ let rfile_read path =
 let rfile_write ~path ~data =
   Raw.rfile_write path data (Unsigned.Size_t.of_int (String.length data))
 
+let rfile_browser_get_directory browser =
+  let result = Raw.rfile_browser_get_directory browser in
+  Raven_common.Helpers.text_of_opt result
+
 let rnotification_show ~title ~body urgency =
   Raw.rnotification_show title body urgency

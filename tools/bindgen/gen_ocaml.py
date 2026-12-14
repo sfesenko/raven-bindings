@@ -583,7 +583,7 @@ def local_name(name):
     return safe
 
 
-def public_call(api, f):
+def public_call(api, f, raw_text_option=False):
     """The public signature of f, and what its wrapper does.
 
     params   (name, OCaml type, label or None) in public order
@@ -596,8 +596,14 @@ def public_call(api, f):
     data = SIZE_PAIRS.get(f.name)
     params, pre, call, results = [], [], [], []
     taken = set()
+    text_option = (
+        raw_text_option
+        and classify(f.ret, api)[0] == "cstr"
+        and not is_nullable_text(f.name, None, "return"))
     if classify(f.ret, api)[0] != "void":
-        results.append(("result", "result", type_expr(api, f.ret, "return", f.name)))
+        read = ("Raven_common.Helpers.text_of_opt result"
+                if text_option else "result")
+        results.append(("result", read, type_expr(api, f.ret, "return", f.name)))
     previous = None
     data_local = None
     for p in f.params:
@@ -678,14 +684,15 @@ def public_call(api, f):
         "result": result,
         "results": results,
         "pre": pre,
+        "post": text_option,
         "call": call,
-        "wrapper": bool(pre) or data is not None or bool(labels),
+        "wrapper": bool(pre) or data is not None or bool(labels) or text_option,
     }
 
 
-def wrapper_lines(api, f, raw):
+def wrapper_lines(api, f, raw, raw_text_option=False):
     """The OCaml wrapper that turns the raw binding into the public value."""
-    call = public_call(api, f)
+    call = public_call(api, f, raw_text_option)
     definition = " ".join(("~" + p[2]) if p[2] else p[0] for p in call["params"])
     if not call["params"]:
         definition = "()"
@@ -695,7 +702,7 @@ def wrapper_lines(api, f, raw):
         lines.append("  " + line)
     arguments = " ".join(call["call"]) if f.params else "()"
     raw_call = "%s %s" % (raw, arguments)
-    if not call["pre"]:
+    if not call["pre"] and not call["post"]:
         lines.append("  " + raw_call)
         return lines
     if classify(f.ret, api)[0] != "void":
@@ -929,12 +936,20 @@ def typ_expr(api, ctype, context="arg", owner=None, parameter=None, qualify=True
         return "static_funptr (void @-> returning void)"
     if kind in ("cstr", "owned_str"):
         if kind != "cstr" or context not in ("arg", "return", "callback_arg"):
+            # Keep the current spelling: changing it to "char ptr" would
+            # regenerate every struct text field for no semantic change.
             return "ptr char"
         if is_nullable_text(owner, parameter, context):
             return "string_opt"
-        # A text Raven returns, or hands to a callback, may still be NULL when
-        # its documentation missed it: read it as "" rather than crash.
-        return helpers + "text_typ" if context in ("return", "callback_arg") else "string"
+        # A text Raven returns is read with the built-in string_opt view: it
+        # copies in C and turns an undocumented NULL into None. The raw wrapper
+        # maps None to "". Callback arguments keep the defensive view until the
+        # callback types are migrated.
+        if context == "return":
+            return "string_opt"
+        if context == "callback_arg":
+            return helpers + "text_typ"
+        return "string"
     if kind in ("cstr_out", "cstr_array"):
         return "ptr (ptr char)"
     if kind in ("ptr", "cptr"):
@@ -1149,9 +1164,11 @@ def emit_dynamic_raw(api, file, functions):
     w("")
     w("include Raw")
     for f in functions:
-        if public_call(api, f)["wrapper"]:
+        call = public_call(api, f, raw_text_option=True)
+        if call["wrapper"]:
             w("")
-            for line in wrapper_lines(api, f, "Raw.%s" % lower_first(f.name)):
+            for line in wrapper_lines(
+                    api, f, "Raw.%s" % lower_first(f.name), raw_text_option=True):
                 w(line)
     return "\n".join(out)
 
@@ -1200,6 +1217,11 @@ def emit_static_desc(api, file, functions):
         w("  include Part%d" % number)
     w("end")
     return "\n".join(out)
+
+
+def is_direct(file, name):
+    """Whether a function uses the direct static C stub path."""
+    return file in DIRECT_GROUPS and name in DIRECT_GROUPS[file]
 
 
 def direct_functions(api, file):
@@ -1387,9 +1409,13 @@ def emit_static_impl(api, file, module, functions):
     if module in HELPER_INTERFACES:
         w("include Raven_common.%s_helpers.Make (Raw)" % module)
     for f in functions:
-        if public_call(api, f)["wrapper"]:
+        text_option = not is_direct(file, f.name)
+        call = public_call(api, f, raw_text_option=text_option)
+        if call["wrapper"]:
             w("")
-            for line in wrapper_lines(api, f, "Raw.%s" % lower_first(f.name)):
+            for line in wrapper_lines(
+                    api, f, "Raw.%s" % lower_first(f.name),
+                    raw_text_option=text_option):
                 w(line)
     return "\n".join(out)
 

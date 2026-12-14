@@ -34,3 +34,7 @@ let rtheme_set_style_material ~widget ~style_class material =
 
 let rtheme_load_from_memory xml =
   Raw.rtheme_load_from_memory xml (Unsigned.Size_t.of_int (String.length xml))
+
+let rtheme_get_name () =
+  let result = Raw.rtheme_get_name () in
+  Raven_common.Helpers.text_of_opt result

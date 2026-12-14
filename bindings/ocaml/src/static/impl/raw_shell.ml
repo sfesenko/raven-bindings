@@ -42,6 +42,10 @@ let rdock_area_show_panel ~area ~panel =
 let rdock_area_is_panel_shown ~area ~panel =
   Raw.rdock_area_is_panel_shown area panel
 
+let rdock_area_save_layout area =
+  let result = Raw.rdock_area_save_layout area in
+  Raven_common.Helpers.text_of_opt result
+
 let rdock_area_float_panel ~area ~panel ~x ~y =
   Raw.rdock_area_float_panel area panel x y
 

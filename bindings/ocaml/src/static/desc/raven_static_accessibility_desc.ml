@@ -19,7 +19,7 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   let raccessibility_get_system_settings = foreign "Raccessibility_get_system_settings" (ptr r_accessibility_settings @-> returning (void))
   let raccessibility_follow_system = foreign "Raccessibility_follow_system" (void @-> returning (void))
   let rwidget_set_accessible_name = foreign "Rwidget_set_accessible_name" (rid @-> string_opt @-> returning (void))
-  let rwidget_get_accessible_name = foreign "Rwidget_get_accessible_name" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rwidget_get_accessible_name = foreign "Rwidget_get_accessible_name" (rid @-> returning (string_opt))
   let rwidget_set_accessible_description = foreign "Rwidget_set_accessible_description" (rid @-> string @-> returning (void))
   let rwidget_set_accessible_role = foreign "Rwidget_set_accessible_role" (rid @-> int @-> returning (void))
 end

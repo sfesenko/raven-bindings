@@ -8,7 +8,7 @@ open Raven_common.Types
 module Raw = struct
   let rlabel_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_create" (string @-> returning (rid))
   let rlabel_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_text" (rid @-> string @-> returning (void))
-  let rlabel_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rlabel_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_text" (rid @-> returning (string_opt))
   let rlabel_set_font = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_font" (rid @-> rid @-> returning (void))
   let rlabel_set_text_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_text_size" (rid @-> float @-> returning (void))
   let rlabel_set_text_align = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_text_align" (rid @-> int @-> returning (void))
@@ -19,10 +19,10 @@ module Raw = struct
   let rlabel_set_mermaid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_mermaid" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rlabel_get_mermaid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_mermaid" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rlabel_set_link_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_link_callback" (rid @-> r_label_link_callback @-> ptr void @-> returning (void))
-  let rlabel_get_plain_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_plain_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rlabel_get_plain_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_plain_text" (rid @-> returning (string_opt))
   let rlabel_set_selectable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_selectable" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rlabel_get_selectable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_selectable" (rid @-> returning (Raven_common.Helpers.bool_typ))
-  let rlabel_get_selected_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_selected_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rlabel_get_selected_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_selected_text" (rid @-> returning (string_opt))
   let rlabel_select_all = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_select_all" (rid @-> returning (void))
   let rlabel_clear_selection = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_clear_selection" (rid @-> returning (void))
   let rbutton_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rbutton_create" (string @-> returning (rid))
@@ -31,7 +31,7 @@ module Raw = struct
   let rbutton_set_clicked_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rbutton_set_clicked_callback" (rid @-> r_button_clicked_callback @-> ptr void @-> returning (void))
   let rcheckbox_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcheckbox_create" (string @-> returning (rid))
   let rcheckbox_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcheckbox_set_text" (rid @-> string @-> returning (void))
-  let rcheckbox_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcheckbox_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rcheckbox_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcheckbox_get_text" (rid @-> returning (string_opt))
   let rcheckbox_set_checked = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcheckbox_set_checked" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rcheckbox_is_checked = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcheckbox_is_checked" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rcheckbox_set_style = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcheckbox_set_style" (rid @-> int @-> returning (void))
@@ -65,7 +65,7 @@ module Raw = struct
   let rimage_get_loop_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rimage_get_loop_count" (rid @-> returning (int))
   let rimage_set_finished_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rimage_set_finished_callback" (rid @-> r_image_finished_callback @-> ptr void @-> returning (void))
   let rtext_input_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_set_text" (rid @-> string @-> returning (void))
-  let rtext_input_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtext_input_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_get_text" (rid @-> returning (string_opt))
   let rtext_input_set_placeholder = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_set_placeholder" (rid @-> string @-> returning (void))
   let rtext_input_set_password = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_set_password" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rtext_input_is_password = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_is_password" (rid @-> returning (Raven_common.Helpers.bool_typ))
@@ -86,7 +86,7 @@ module Raw = struct
   let rspell_get_language_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspell_get_language_count" (void @-> returning (int))
   let rspell_get_language_at = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspell_get_language_at" (int @-> returning (string_opt))
   let rspell_set_language = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspell_set_language" (string_opt @-> returning (Raven_common.Helpers.bool_typ))
-  let rspell_get_language = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspell_get_language" (void @-> returning (Raven_common.Helpers.text_typ))
+  let rspell_get_language = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspell_get_language" (void @-> returning (string_opt))
   let rspell_check = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspell_check" (string @-> string_opt @-> returning (int))
   let rspell_get_misspelling = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspell_get_misspelling" (int @-> ptr int @-> ptr int @-> returning (int))
   let rspell_suggest = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspell_suggest" (string @-> string @-> returning (int))
@@ -105,7 +105,7 @@ module Raw = struct
   let rcombo_box_add_item = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_add_item" (rid @-> string @-> returning (int))
   let rcombo_box_clear_items = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_clear_items" (rid @-> returning (void))
   let rcombo_box_get_item_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_get_item_count" (rid @-> returning (int))
-  let rcombo_box_get_item_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_get_item_text" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rcombo_box_get_item_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_get_item_text" (rid @-> int @-> returning (string_opt))
   let rcombo_box_set_selected = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_set_selected" (rid @-> int @-> returning (void))
   let rcombo_box_get_selected = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_get_selected" (rid @-> returning (int))
   let rcombo_box_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_set_changed_callback" (rid @-> r_combo_box_changed_callback @-> ptr void @-> returning (void))
@@ -113,7 +113,7 @@ module Raw = struct
   let rcombo_box_is_editable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_is_editable" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rcombo_box_set_searchable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_set_searchable" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rcombo_box_is_searchable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_is_searchable" (rid @-> returning (Raven_common.Helpers.bool_typ))
-  let rcombo_box_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rcombo_box_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_get_text" (rid @-> returning (string_opt))
   let rcombo_box_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_set_text" (rid @-> string @-> returning (void))
   let rcombo_box_set_text_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_set_text_changed_callback" (rid @-> r_combo_box_text_callback @-> ptr void @-> returning (void))
   let rcombo_box_set_open = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_set_open" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -121,7 +121,7 @@ module Raw = struct
   let rseparator_set_orientation = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rseparator_set_orientation" (rid @-> int @-> returning (void))
   let rlist_view_add_item = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlist_view_add_item" (rid @-> string @-> returning (int))
   let rlist_view_set_item_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlist_view_set_item_text" (rid @-> int @-> string @-> returning (void))
-  let rlist_view_get_item_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlist_view_get_item_text" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rlist_view_get_item_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlist_view_get_item_text" (rid @-> int @-> returning (string_opt))
   let rlist_view_remove_item = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlist_view_remove_item" (rid @-> int @-> returning (void))
   let rlist_view_clear_items = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlist_view_clear_items" (rid @-> returning (void))
   let rlist_view_get_item_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlist_view_get_item_count" (rid @-> returning (int))
@@ -137,7 +137,7 @@ module Raw = struct
   let rtree_view_clear_items = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_view_clear_items" (rid @-> returning (void))
   let rtree_item_is_valid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_item_is_valid" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtree_item_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_item_set_text" (rid @-> string @-> returning (void))
-  let rtree_item_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_item_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtree_item_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_item_get_text" (rid @-> returning (string_opt))
   let rtree_item_set_expanded = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_item_set_expanded" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rtree_item_is_expanded = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_item_is_expanded" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtree_item_set_user_handle = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_item_set_user_handle" (rid @-> ptr void @-> returning (void))
@@ -174,7 +174,7 @@ module Raw = struct
   let rmenu_bar_add_divider = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmenu_bar_add_divider" (rid @-> returning (rid))
   let rmenu_set_title_color = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmenu_set_title_color" (rid @-> float @-> float @-> float @-> float @-> returning (void))
   let rmenu_item_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmenu_item_set_text" (rid @-> string @-> returning (void))
-  let rmenu_item_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmenu_item_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rmenu_item_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmenu_item_get_text" (rid @-> returning (string_opt))
   let rmenu_item_set_shortcut = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmenu_item_set_shortcut" (rid @-> int @-> Raven_common.Helpers.bits_typ @-> returning (void))
   let rmenu_item_set_shortcut_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmenu_item_set_shortcut_text" (rid @-> string_opt @-> returning (void))
   let rmenu_item_set_checkable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmenu_item_set_checkable" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -217,7 +217,7 @@ module Raw = struct
   let rtable_get_column_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_get_column_count" (rid @-> returning (int))
   let rtable_clear_columns = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_clear_columns" (rid @-> returning (void))
   let rtable_set_column_header = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_set_column_header" (rid @-> int @-> string @-> returning (void))
-  let rtable_get_column_header = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_get_column_header" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rtable_get_column_header = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_get_column_header" (rid @-> int @-> returning (string_opt))
   let rtable_set_column_width = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_set_column_width" (rid @-> int @-> float @-> returning (void))
   let rtable_get_column_width = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_get_column_width" (rid @-> int @-> returning (float))
   let rtable_set_column_fill = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_set_column_fill" (rid @-> int @-> float @-> returning (void))
@@ -225,7 +225,7 @@ module Raw = struct
   let rtable_set_column_align = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_set_column_align" (rid @-> int @-> float @-> returning (void))
   let rtable_add_row = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_add_row" (rid @-> string_opt @-> returning (int))
   let rtable_set_cell = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_set_cell" (rid @-> int @-> int @-> string @-> returning (void))
-  let rtable_get_cell = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_get_cell" (rid @-> int @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rtable_get_cell = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_get_cell" (rid @-> int @-> int @-> returning (string_opt))
   let rtable_remove_row = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_remove_row" (rid @-> int @-> returning (void))
   let rtable_clear_rows = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_clear_rows" (rid @-> returning (void))
   let rtable_get_row_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_get_row_count" (rid @-> returning (int))
@@ -274,12 +274,12 @@ module Raw = struct
   let rdate_picker_set_range = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_range" (rid @-> int @-> int @-> int @-> int @-> int @-> int @-> returning (void))
   let rdate_picker_set_first_day_of_week = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_first_day_of_week" (rid @-> int @-> returning (void))
   let rdate_picker_set_format = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_format" (rid @-> string @-> returning (void))
-  let rdate_picker_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rdate_picker_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_text" (rid @-> returning (string_opt))
   let rdate_picker_set_open = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_open" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rdate_picker_is_open = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_is_open" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rdate_picker_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_changed_callback" (rid @-> r_date_changed_callback @-> ptr void @-> returning (void))
   let rdate_picker_set_time_zone = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_time_zone" (rid @-> string_opt @-> returning (void))
-  let rdate_picker_get_time_zone = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_time_zone" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rdate_picker_get_time_zone = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_time_zone" (rid @-> returning (string_opt))
   let rdate_picker_set_instant = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_instant" (rid @-> double @-> returning (void))
   let rdate_picker_get_instant = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_instant" (rid @-> returning (double))
   let rtime_picker_set_time = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_set_time" (rid @-> int @-> int @-> int @-> returning (void))
@@ -289,9 +289,9 @@ module Raw = struct
   let rtime_picker_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_set_changed_callback" (rid @-> r_time_changed_callback @-> ptr void @-> returning (void))
   let rtime_picker_set_clock = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_set_clock" (rid @-> int @-> returning (void))
   let rtime_picker_get_clock = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_get_clock" (rid @-> returning (int))
-  let rtime_picker_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtime_picker_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_get_text" (rid @-> returning (string_opt))
   let rtime_picker_set_time_zone = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_set_time_zone" (rid @-> string_opt @-> returning (void))
-  let rtime_picker_get_time_zone = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_get_time_zone" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtime_picker_get_time_zone = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_get_time_zone" (rid @-> returning (string_opt))
   let rtime_picker_set_time_zone_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_set_time_zone_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rtime_picker_set_date = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_set_date" (rid @-> int @-> int @-> int @-> returning (void))
   let rtime_picker_get_date = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_get_date" (rid @-> ptr int @-> ptr int @-> ptr int @-> returning (void))
@@ -303,7 +303,7 @@ module Raw = struct
   let rtoast_clear = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtoast_clear" (rid @-> returning (void))
   let rtoast_is_shown = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtoast_is_shown" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtoast_get_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtoast_get_count" (rid @-> returning (int))
-  let rtoast_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtoast_get_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rtoast_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtoast_get_text" (rid @-> returning (string_opt))
   let rtoast_set_queue = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtoast_set_queue" (rid @-> int @-> returning (void))
   let rtoast_get_queue = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtoast_get_queue" (rid @-> returning (int))
   let rtoast_set_max_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtoast_set_max_visible" (rid @-> int @-> returning (void))
@@ -314,7 +314,7 @@ module Raw = struct
   let rbreadcrumb_add_item = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rbreadcrumb_add_item" (rid @-> string @-> returning (int))
   let rbreadcrumb_truncate = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rbreadcrumb_truncate" (rid @-> int @-> returning (void))
   let rbreadcrumb_get_item_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rbreadcrumb_get_item_count" (rid @-> returning (int))
-  let rbreadcrumb_get_item_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rbreadcrumb_get_item_text" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rbreadcrumb_get_item_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rbreadcrumb_get_item_text" (rid @-> int @-> returning (string_opt))
   let rbreadcrumb_set_clicked_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rbreadcrumb_set_clicked_callback" (rid @-> r_breadcrumb_callback @-> ptr void @-> returning (void))
   let rrating_set_value = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrating_set_value" (rid @-> float @-> returning (void))
   let rrating_get_value = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrating_get_value" (rid @-> returning (float))
@@ -331,13 +331,13 @@ module Raw = struct
   let rpagination_set_siblings = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpagination_set_siblings" (rid @-> int @-> returning (void))
   let rpagination_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpagination_set_changed_callback" (rid @-> r_page_changed_callback @-> ptr void @-> returning (void))
   let rplot_set_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_title" (rid @-> string @-> returning (void))
-  let rplot_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_get_title" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rplot_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_get_title" (rid @-> returning (string_opt))
   let rplot_add_series = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_add_series" (rid @-> string_opt @-> returning (int))
   let rplot_remove_series = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_remove_series" (rid @-> int @-> returning (void))
   let rplot_clear = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_clear" (rid @-> returning (void))
   let rplot_get_series_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_get_series_count" (rid @-> returning (int))
   let rplot_set_series_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_series_name" (rid @-> int @-> string @-> returning (void))
-  let rplot_get_series_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_get_series_name" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rplot_get_series_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_get_series_name" (rid @-> int @-> returning (string_opt))
   let rplot_set_series_data = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_series_data" (rid @-> int @-> ptr double @-> ptr double @-> int @-> returning (void))
   let rplot_append_series_data = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_append_series_data" (rid @-> int @-> ptr double @-> ptr double @-> int @-> returning (void))
   let rplot_add_point = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_add_point" (rid @-> int @-> double @-> double @-> returning (void))
@@ -355,7 +355,7 @@ module Raw = struct
   let rplot_set_series_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_series_visible" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_is_series_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_is_series_visible" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rplot_set_axis_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_label" (rid @-> int @-> string @-> returning (void))
-  let rplot_get_axis_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_get_axis_label" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rplot_get_axis_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_get_axis_label" (rid @-> int @-> returning (string_opt))
   let rplot_set_axis_scale = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_scale" (rid @-> int @-> int @-> returning (void))
   let rplot_get_axis_scale = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_get_axis_scale" (rid @-> int @-> returning (int))
   let rplot_set_axis_linear_threshold = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_linear_threshold" (rid @-> int @-> double @-> returning (void))
@@ -389,7 +389,7 @@ module Raw = struct
   let rchart_set_kind = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_kind" (rid @-> int @-> returning (void))
   let rchart_get_kind = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_kind" (rid @-> returning (int))
   let rchart_set_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_title" (rid @-> string @-> returning (void))
-  let rchart_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_title" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rchart_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_title" (rid @-> returning (string_opt))
   let rchart_set_format = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_format" (rid @-> string_opt @-> returning (void))
   let rchart_set_color = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_color" (rid @-> float @-> float @-> float @-> float @-> returning (void))
   let rchart_set_legend = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_legend" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -401,7 +401,7 @@ module Raw = struct
   let rchart_set_slice_value = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_slice_value" (rid @-> int @-> double @-> returning (void))
   let rchart_get_slice_value = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_slice_value" (rid @-> int @-> returning (double))
   let rchart_set_slice_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_slice_label" (rid @-> int @-> string @-> returning (void))
-  let rchart_get_slice_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_slice_label" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rchart_get_slice_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_slice_label" (rid @-> int @-> returning (string_opt))
   let rchart_set_slice_color = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_slice_color" (rid @-> int @-> float @-> float @-> float @-> float @-> returning (void))
   let rchart_get_total = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_total" (rid @-> returning (double))
   let rchart_set_selected = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_selected" (rid @-> int @-> returning (void))
@@ -423,8 +423,8 @@ module Raw = struct
   let rchart_get_cell = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_cell" (rid @-> int @-> int @-> returning (float))
   let rchart_set_row_labels = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_row_labels" (rid @-> string @-> returning (void))
   let rchart_set_column_labels = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_column_labels" (rid @-> string @-> returning (void))
-  let rchart_get_row_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_row_label" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
-  let rchart_get_column_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_column_label" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rchart_get_row_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_row_label" (rid @-> int @-> returning (string_opt))
+  let rchart_get_column_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_get_column_label" (rid @-> int @-> returning (string_opt))
   let rchart_set_color_scale = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_color_scale" (rid @-> float @-> float @-> float @-> float @-> float @-> float @-> float @-> float @-> returning (void))
   let rchart_set_cell_clicked_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_cell_clicked_callback" (rid @-> r_chart_cell_callback @-> ptr void @-> returning (void))
   let rchart_set_values = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rchart_set_values" (rid @-> ptr float @-> int @-> returning (void))
@@ -446,8 +446,8 @@ module Raw = struct
   let rpdf_view_get_zoom = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_view_get_zoom" (rid @-> returning (float))
   let rpdf_view_set_fit = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_view_set_fit" (rid @-> int @-> returning (void))
   let rpdf_view_get_fit = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_view_get_fit" (rid @-> returning (int))
-  let rpdf_view_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_view_get_title" (rid @-> returning (Raven_common.Helpers.text_typ))
-  let rpdf_view_get_page_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_view_get_page_text" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rpdf_view_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_view_get_title" (rid @-> returning (string_opt))
+  let rpdf_view_get_page_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_view_get_page_text" (rid @-> int @-> returning (string_opt))
   let rpdf_view_set_page_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_view_set_page_changed_callback" (rid @-> r_pdf_page_changed_callback @-> ptr void @-> returning (void))
   let rcarousel_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcarousel_create" (void @-> returning (rid))
   let rcarousel_set_page = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcarousel_set_page" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -483,7 +483,7 @@ module Raw = struct
   let rmap_view_set_tile_data = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_set_tile_data" (rid @-> int @-> int @-> int @-> string @-> size_t @-> returning (void))
   let rmap_view_set_tile_failed = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_set_tile_failed" (rid @-> int @-> int @-> int @-> returning (void))
   let rmap_view_set_tile_path = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_set_tile_path" (rid @-> string_opt @-> returning (void))
-  let rmap_view_get_tile_path = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_get_tile_path" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rmap_view_get_tile_path = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_get_tile_path" (rid @-> returning (string_opt))
   let rmap_view_set_tile_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_set_tile_size" (rid @-> int @-> returning (void))
   let rmap_view_get_tile_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_get_tile_size" (rid @-> returning (int))
   let rmap_view_set_cache_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_set_cache_size" (rid @-> size_t @-> returning (void))
@@ -500,7 +500,7 @@ module Raw = struct
   let rmap_view_set_marker_clicked_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_set_marker_clicked_callback" (rid @-> r_map_marker_callback @-> ptr void @-> returning (void))
   let rmap_view_set_view_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_set_view_changed_callback" (rid @-> r_map_view_callback @-> ptr void @-> returning (void))
   let rmap_view_set_attribution = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_set_attribution" (rid @-> string_opt @-> returning (void))
-  let rmap_view_get_attribution = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_get_attribution" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rmap_view_get_attribution = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmap_view_get_attribution" (rid @-> returning (string_opt))
   let rsystem_web_view_is_supported = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_is_supported" (void @-> returning (Raven_common.Helpers.bool_typ))
   let rsystem_web_view_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_create" (void @-> returning (rid))
   let rsystem_web_view_load_url = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_load_url" (rid @-> string @-> returning (void))
@@ -512,10 +512,10 @@ module Raw = struct
   let rsystem_web_view_go_forward = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_go_forward" (rid @-> returning (void))
   let rsystem_web_view_can_go_back = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_can_go_back" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rsystem_web_view_can_go_forward = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_can_go_forward" (rid @-> returning (Raven_common.Helpers.bool_typ))
-  let rsystem_web_view_get_url = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_get_url" (rid @-> returning (Raven_common.Helpers.text_typ))
-  let rsystem_web_view_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_get_title" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rsystem_web_view_get_url = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_get_url" (rid @-> returning (string_opt))
+  let rsystem_web_view_get_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_get_title" (rid @-> returning (string_opt))
   let rsystem_web_view_is_loading = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_is_loading" (rid @-> returning (Raven_common.Helpers.bool_typ))
-  let rsystem_web_view_get_error = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_get_error" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rsystem_web_view_get_error = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_get_error" (rid @-> returning (string_opt))
   let rsystem_web_view_run_javascript = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_run_javascript" (rid @-> string @-> r_system_web_view_result_callback @-> ptr void @-> returning (void))
   let rsystem_web_view_set_message_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_set_message_callback" (rid @-> r_system_web_view_message_callback @-> ptr void @-> returning (void))
   let rsystem_web_view_set_event_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_set_event_callback" (rid @-> r_system_web_view_event_callback @-> ptr void @-> returning (void))
@@ -551,11 +551,27 @@ end
 
 include Raw
 
+let rlabel_get_text label =
+  let result = Raw.rlabel_get_text label in
+  Raven_common.Helpers.text_of_opt result
+
 let rlabel_set_font ~label ~font =
   Raw.rlabel_set_font label font
 
 let rlabel_set_color label ~r ~g ~b ~a =
   Raw.rlabel_set_color label r g b a
+
+let rlabel_get_plain_text label =
+  let result = Raw.rlabel_get_plain_text label in
+  Raven_common.Helpers.text_of_opt result
+
+let rlabel_get_selected_text label =
+  let result = Raw.rlabel_get_selected_text label in
+  Raven_common.Helpers.text_of_opt result
+
+let rcheckbox_get_text checkbox =
+  let result = Raw.rcheckbox_get_text checkbox in
+  Raven_common.Helpers.text_of_opt result
 
 let rslider_set_range slider ~minimum ~maximum =
   Raw.rslider_set_range slider minimum maximum
@@ -575,6 +591,14 @@ let rimage_set_tint_color image ~r ~g ~b ~a =
 
 let rimage_set_region image ~min_u ~min_v ~max_u ~max_v =
   Raw.rimage_set_region image min_u min_v max_u max_v
+
+let rtext_input_get_text text_input =
+  let result = Raw.rtext_input_get_text text_input in
+  Raven_common.Helpers.text_of_opt result
+
+let rspell_get_language () =
+  let result = Raw.rspell_get_language () in
+  Raven_common.Helpers.text_of_opt result
 
 let rspell_get_misspelling index =
   let start_out = allocate int (0) in
@@ -598,8 +622,24 @@ let rspin_box_get_range spin_box =
   Raw.rspin_box_get_range spin_box minimum_out maximum_out step_out;
   (!@minimum_out, !@maximum_out, !@step_out)
 
+let rcombo_box_get_item_text combo_box index =
+  let result = Raw.rcombo_box_get_item_text combo_box index in
+  Raven_common.Helpers.text_of_opt result
+
+let rcombo_box_get_text combo_box =
+  let result = Raw.rcombo_box_get_text combo_box in
+  Raven_common.Helpers.text_of_opt result
+
+let rlist_view_get_item_text list_view index =
+  let result = Raw.rlist_view_get_item_text list_view index in
+  Raven_common.Helpers.text_of_opt result
+
 let rtree_view_add_item ~tree_view ~parent_item text =
   Raw.rtree_view_add_item tree_view parent_item text
+
+let rtree_item_get_text item =
+  let result = Raw.rtree_item_get_text item in
+  Raven_common.Helpers.text_of_opt result
 
 let rtree_view_set_selected_item ~tree_view ~item =
   Raw.rtree_view_set_selected_item tree_view item
@@ -622,6 +662,10 @@ let rtree_view_set_drop_highlight ~tree_view ~item whole_tree =
 let rmenu_set_title_color menu ~r ~g ~b ~a =
   Raw.rmenu_set_title_color menu r g b a
 
+let rmenu_item_get_text item =
+  let result = Raw.rmenu_item_get_text item in
+  Raven_common.Helpers.text_of_opt result
+
 let rmenu_item_set_shortcut item ~key ~modifiers =
   Raw.rmenu_item_set_shortcut item key modifiers
 
@@ -640,11 +684,16 @@ let rtile_view_get_section_at tile_view ~local_x ~local_y =
 let rtile_view_get_item_at tile_view ~local_x ~local_y =
   Raw.rtile_view_get_item_at tile_view local_x local_y
 
+let rtable_get_column_header table column =
+  let result = Raw.rtable_get_column_header table column in
+  Raven_common.Helpers.text_of_opt result
+
 let rtable_set_cell table ~row ~column text =
   Raw.rtable_set_cell table row column text
 
 let rtable_get_cell table ~row ~column =
-  Raw.rtable_get_cell table row column
+  let result = Raw.rtable_get_cell table row column in
+  Raven_common.Helpers.text_of_opt result
 
 let rtable_set_cell_text_color table ~row ~column ~r ~g ~b ~a =
   Raw.rtable_set_cell_text_color table row column r g b a
@@ -683,6 +732,14 @@ let rdate_picker_get_date date_picker =
 let rdate_picker_set_range date_picker ~min_year ~min_month ~min_day ~max_year ~max_month ~max_day =
   Raw.rdate_picker_set_range date_picker min_year min_month min_day max_year max_month max_day
 
+let rdate_picker_get_text date_picker =
+  let result = Raw.rdate_picker_get_text date_picker in
+  Raven_common.Helpers.text_of_opt result
+
+let rdate_picker_get_time_zone date_picker =
+  let result = Raw.rdate_picker_get_time_zone date_picker in
+  Raven_common.Helpers.text_of_opt result
+
 let rtime_picker_set_time time_picker ~hour ~minute ~second =
   Raw.rtime_picker_set_time time_picker hour minute second
 
@@ -693,6 +750,14 @@ let rtime_picker_get_time time_picker =
   Raw.rtime_picker_get_time time_picker hour_out minute_out second_out;
   (!@hour_out, !@minute_out, !@second_out)
 
+let rtime_picker_get_text time_picker =
+  let result = Raw.rtime_picker_get_text time_picker in
+  Raven_common.Helpers.text_of_opt result
+
+let rtime_picker_get_time_zone time_picker =
+  let result = Raw.rtime_picker_get_time_zone time_picker in
+  Raven_common.Helpers.text_of_opt result
+
 let rtime_picker_set_date time_picker ~year ~month ~day =
   Raw.rtime_picker_set_date time_picker year month day
 
@@ -702,6 +767,22 @@ let rtime_picker_get_date time_picker =
   let day_out = allocate int (0) in
   Raw.rtime_picker_get_date time_picker year_out month_out day_out;
   (!@year_out, !@month_out, !@day_out)
+
+let rtoast_get_text toast =
+  let result = Raw.rtoast_get_text toast in
+  Raven_common.Helpers.text_of_opt result
+
+let rbreadcrumb_get_item_text breadcrumb index =
+  let result = Raw.rbreadcrumb_get_item_text breadcrumb index in
+  Raven_common.Helpers.text_of_opt result
+
+let rplot_get_title plot =
+  let result = Raw.rplot_get_title plot in
+  Raven_common.Helpers.text_of_opt result
+
+let rplot_get_series_name plot series =
+  let result = Raw.rplot_get_series_name plot series in
+  Raven_common.Helpers.text_of_opt result
 
 let rplot_set_series_data plot series ~x ~y count =
   Raw.rplot_set_series_data plot series x y count
@@ -735,6 +816,10 @@ let rplot_set_series_step plot ~series ~step =
 
 let rplot_set_series_axes plot ~series ~x_axis ~y_axis =
   Raw.rplot_set_series_axes plot series x_axis y_axis
+
+let rplot_get_axis_label plot axis =
+  let result = Raw.rplot_get_axis_label plot axis in
+  Raven_common.Helpers.text_of_opt result
 
 let rplot_set_axis_scale plot ~axis ~scale =
   Raw.rplot_set_axis_scale plot axis scale
@@ -775,8 +860,16 @@ let rplot_point_to_data plot ~point_x ~point_y =
 let rplot_set_drag_line_color plot line ~r ~g ~b ~a =
   Raw.rplot_set_drag_line_color plot line r g b a
 
+let rchart_get_title chart =
+  let result = Raw.rchart_get_title chart in
+  Raven_common.Helpers.text_of_opt result
+
 let rchart_set_color chart ~r ~g ~b ~a =
   Raw.rchart_set_color chart r g b a
+
+let rchart_get_slice_label chart slice =
+  let result = Raw.rchart_get_slice_label chart slice in
+  Raven_common.Helpers.text_of_opt result
 
 let rchart_set_slice_color chart slice ~r ~g ~b ~a =
   Raw.rchart_set_slice_color chart slice r g b a
@@ -805,6 +898,14 @@ let rchart_set_cell chart ~row ~column value =
 let rchart_get_cell chart ~row ~column =
   Raw.rchart_get_cell chart row column
 
+let rchart_get_row_label chart row =
+  let result = Raw.rchart_get_row_label chart row in
+  Raven_common.Helpers.text_of_opt result
+
+let rchart_get_column_label chart column =
+  let result = Raw.rchart_get_column_label chart column in
+  Raven_common.Helpers.text_of_opt result
+
 let rchart_set_color_scale chart ~low_r ~low_g ~low_b ~low_a ~high_r ~high_g ~high_b ~high_a =
   Raw.rchart_set_color_scale chart low_r low_g low_b low_a high_r high_g high_b high_a
 
@@ -816,6 +917,14 @@ let rpdf_view_get_page_size view page =
   let height_out = allocate float (0.0) in
   Raw.rpdf_view_get_page_size view page width_out height_out;
   (!@width_out, !@height_out)
+
+let rpdf_view_get_title view =
+  let result = Raw.rpdf_view_get_title view in
+  Raven_common.Helpers.text_of_opt result
+
+let rpdf_view_get_page_text view page =
+  let result = Raw.rpdf_view_get_page_text view page in
+  Raven_common.Helpers.text_of_opt result
 
 let rmap_view_set_center map ~latitude ~longitude =
   Raw.rmap_view_set_center map latitude longitude
@@ -859,6 +968,10 @@ let rmap_view_set_tile_data map ~z ~x ~y data =
 let rmap_view_set_tile_failed map ~z ~x ~y =
   Raw.rmap_view_set_tile_failed map z x y
 
+let rmap_view_get_tile_path map =
+  let result = Raw.rmap_view_get_tile_path map in
+  Raven_common.Helpers.text_of_opt result
+
 let rmap_view_get_tile_state map ~z ~x ~y =
   Raw.rmap_view_get_tile_state map z x y
 
@@ -870,6 +983,22 @@ let rmap_view_set_marker_position map marker ~latitude ~longitude =
 
 let rmap_view_set_marker_color map marker ~r ~g ~b ~a =
   Raw.rmap_view_set_marker_color map marker r g b a
+
+let rmap_view_get_attribution map =
+  let result = Raw.rmap_view_get_attribution map in
+  Raven_common.Helpers.text_of_opt result
+
+let rsystem_web_view_get_url view =
+  let result = Raw.rsystem_web_view_get_url view in
+  Raven_common.Helpers.text_of_opt result
+
+let rsystem_web_view_get_title view =
+  let result = Raw.rsystem_web_view_get_title view in
+  Raven_common.Helpers.text_of_opt result
+
+let rsystem_web_view_get_error view =
+  let result = Raw.rsystem_web_view_get_error view in
+  Raven_common.Helpers.text_of_opt result
 
 let rpdf_document_add_page document ~width ~height =
   Raw.rpdf_document_add_page document width height

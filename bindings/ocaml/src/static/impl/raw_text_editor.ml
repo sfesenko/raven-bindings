@@ -9,6 +9,10 @@ end
 
 include Raw
 
+let rtext_editor_get_text editor =
+  let result = Raw.rtext_editor_get_text editor in
+  Raven_common.Helpers.text_of_opt result
+
 let rtext_editor_set_cursor editor ~line ~column =
   Raw.rtext_editor_set_cursor editor line column
 
@@ -28,6 +32,10 @@ let rtext_editor_get_selection editor =
   let to_column_out = allocate int (0) in
   let result = Raw.rtext_editor_get_selection editor from_line_out from_column_out to_line_out to_column_out in
   (result, !@from_line_out, !@from_column_out, !@to_line_out, !@to_column_out)
+
+let rtext_editor_get_selected_text editor =
+  let result = Raw.rtext_editor_get_selected_text editor in
+  Raven_common.Helpers.text_of_opt result
 
 let rtext_editor_add_cursor editor ~line ~column =
   Raw.rtext_editor_add_cursor editor line column
@@ -51,6 +59,10 @@ let rlanguage_get name =
   let result = Raw.rlanguage_get name (addr desc_out) in
   (result, desc_out)
 
+let rtext_editor_get_language editor =
+  let result = Raw.rtext_editor_get_language editor in
+  Raven_common.Helpers.text_of_opt result
+
 let rtext_editor_get_token editor ~line ~column =
   Raw.rtext_editor_get_token editor line column
 
@@ -59,6 +71,10 @@ let rtext_editor_add_completion_insert editor text ~detail ~insert =
 
 let rtext_editor_add_marker editor ~line ~from_column ~to_column ~kind message =
   Raw.rtext_editor_add_marker editor line from_column to_column kind message
+
+let rtext_editor_get_search editor =
+  let result = Raw.rtext_editor_get_search editor in
+  Raven_common.Helpers.text_of_opt result
 
 let rtext_editor_get_match editor index =
   let line_out = allocate int (0) in

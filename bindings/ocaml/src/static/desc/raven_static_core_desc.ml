@@ -10,7 +10,7 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   let rinit_ex = foreign "Rinit_ex" (ptr r_init_desc @-> returning (Raven_common.Helpers.bool_typ))
   let rshutdown = foreign "Rshutdown" (void @-> returning (void))
   let ris_initialized = foreign "Ris_initialized" (void @-> returning (Raven_common.Helpers.bool_typ))
-  let rget_version = foreign "Rget_version" (void @-> returning (Raven_common.Helpers.text_typ))
+  let rget_version = foreign "Rget_version" (void @-> returning (string_opt))
   let rset_allocator = foreign "Rset_allocator" (ptr r_allocator @-> returning (void))
   let rallocator_get_system = foreign "Rallocator_get_system" (void @-> returning (ptr r_allocator))
   let rmemory_alloc = foreign "Rmemory_alloc" (size_t @-> returning (ptr void))
@@ -68,10 +68,10 @@ module Chunk4 (F : Ctypes.FOREIGN) = struct
   open F
   let raction_bind_with_parameters = foreign "Raction_bind_with_parameters" (string @-> string @-> r_action_parameters_callback @-> ptr void @-> returning (Raven_common.Helpers.bool_typ))
   let raction_get_sender = foreign "Raction_get_sender" (ptr r_action_context @-> returning (rid))
-  let raction_get_name = foreign "Raction_get_name" (ptr r_action_context @-> returning (Raven_common.Helpers.text_typ))
+  let raction_get_name = foreign "Raction_get_name" (ptr r_action_context @-> returning (string_opt))
   let raction_get_argument_count = foreign "Raction_get_argument_count" (ptr r_action_context @-> returning (int))
   let raction_get_number = foreign "Raction_get_number" (ptr r_action_context @-> int @-> returning (double))
-  let raction_get_string = foreign "Raction_get_string" (ptr r_action_context @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let raction_get_string = foreign "Raction_get_string" (ptr r_action_context @-> int @-> returning (string_opt))
   let raction_get_bool = foreign "Raction_get_bool" (ptr r_action_context @-> int @-> returning (int))
   let raction_return_number = foreign "Raction_return_number" (ptr r_action_context @-> double @-> returning (void))
   let raction_return_string = foreign "Raction_return_string" (ptr r_action_context @-> string @-> returning (void))
@@ -86,7 +86,7 @@ end
 
 module Chunk5 (F : Ctypes.FOREIGN) = struct
   open F
-  let rclipboard_get_text = foreign "Rclipboard_get_text" (void @-> returning (Raven_common.Helpers.text_typ))
+  let rclipboard_get_text = foreign "Rclipboard_get_text" (void @-> returning (string_opt))
   let rclipboard_has_text = foreign "Rclipboard_has_text" (void @-> returning (Raven_common.Helpers.bool_typ))
   let rclipboard_set_data = foreign "Rclipboard_set_data" (ptr r_data_item @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rclipboard_has_data = foreign "Rclipboard_has_data" (string @-> returning (Raven_common.Helpers.bool_typ))
@@ -95,8 +95,8 @@ module Chunk5 (F : Ctypes.FOREIGN) = struct
   let rclipboard_has_image = foreign "Rclipboard_has_image" (void @-> returning (Raven_common.Helpers.bool_typ))
   let rclipboard_get_image = foreign "Rclipboard_get_image" (ptr int @-> ptr int @-> returning (ptr uint8_t))
   let rerror_get_last = foreign "Rerror_get_last" (ptr (ptr char) @-> ptr int @-> returning (int))
-  let rerror_to_string = foreign "Rerror_to_string" (int @-> returning (Raven_common.Helpers.text_typ))
-  let rseverity_to_string = foreign "Rseverity_to_string" (int @-> returning (Raven_common.Helpers.text_typ))
+  let rerror_to_string = foreign "Rerror_to_string" (int @-> returning (string_opt))
+  let rseverity_to_string = foreign "Rseverity_to_string" (int @-> returning (string_opt))
   let rerror_set_callback = foreign "Rerror_set_callback" (r_error_callback @-> returning (void))
   let rset_device_reset_callback = foreign "Rset_device_reset_callback" (r_device_reset_callback @-> ptr void @-> returning (void))
   let rwindow_get_frame_stats = foreign "Rwindow_get_frame_stats" (rid @-> ptr r_frame_stats @-> returning (void))

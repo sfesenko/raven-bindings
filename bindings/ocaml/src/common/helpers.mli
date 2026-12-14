@@ -11,6 +11,9 @@ val text : char ptr -> string
     crash it. *)
 val text_typ : string typ
 
+(** [text_of_opt None] is [""]; [text_of_opt (Some text)] is [text]. *)
+val text_of_opt : string option -> string
+
 (** The Ctypes type of a Raven boolean: an [int] that is 0 or not 0. *)
 val bool_typ : bool typ
 

@@ -12,7 +12,7 @@ module Raw = struct
   let rcolor_picker_set_hsv = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcolor_picker_set_hsv" (rid @-> float @-> float @-> float @-> returning (void))
   let rcolor_picker_get_hsv = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcolor_picker_get_hsv" (rid @-> ptr float @-> ptr float @-> ptr float @-> returning (void))
   let rcolor_picker_set_hex = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcolor_picker_set_hex" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
-  let rcolor_picker_get_hex = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcolor_picker_get_hex" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rcolor_picker_get_hex = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcolor_picker_get_hex" (rid @-> returning (string_opt))
   let rcolor_picker_set_alpha_enabled = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcolor_picker_set_alpha_enabled" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rcolor_picker_set_previous_color = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcolor_picker_set_previous_color" (rid @-> float @-> float @-> float @-> float @-> returning (void))
   let rcolor_picker_add_swatch = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcolor_picker_add_swatch" (rid @-> float @-> float @-> float @-> float @-> returning (void))
@@ -47,7 +47,7 @@ module Raw = struct
   let rtimeline_get_track_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_get_track_count" (rid @-> returning (int))
   let rtimeline_get_track = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_get_track" (rid @-> int @-> returning (int))
   let rtimeline_set_track_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_track_name" (rid @-> int @-> string @-> returning (void))
-  let rtimeline_get_track_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_get_track_name" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rtimeline_get_track_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_get_track_name" (rid @-> int @-> returning (string_opt))
   let rtimeline_set_track_color = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_track_color" (rid @-> int @-> float @-> float @-> float @-> returning (void))
   let rtimeline_set_track_height = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_track_height" (rid @-> int @-> float @-> returning (void))
   let rtimeline_set_track_locked = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_track_locked" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -65,7 +65,7 @@ module Raw = struct
   let rtimeline_get_item_length = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_get_item_length" (rid @-> int @-> returning (double))
   let rtimeline_set_item = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_item" (rid @-> int @-> int @-> double @-> double @-> returning (void))
   let rtimeline_set_item_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_item_label" (rid @-> int @-> string @-> returning (void))
-  let rtimeline_get_item_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_get_item_label" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rtimeline_get_item_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_get_item_label" (rid @-> int @-> returning (string_opt))
   let rtimeline_set_item_color = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_item_color" (rid @-> int @-> float @-> float @-> float @-> returning (void))
   let rtimeline_set_item_style = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_item_style" (rid @-> int @-> string @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rtimeline_set_preset = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtimeline_set_preset" (rid @-> int @-> returning (void))
@@ -89,7 +89,7 @@ module Raw = struct
   let rnode_graph_get_node_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_count" (rid @-> returning (int))
   let rnode_graph_get_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node" (rid @-> int @-> returning (int))
   let rnode_graph_set_node_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_node_title" (rid @-> int @-> string @-> returning (void))
-  let rnode_graph_get_node_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_title" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rnode_graph_get_node_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_title" (rid @-> int @-> returning (string_opt))
   let rnode_graph_set_node_position = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_node_position" (rid @-> int @-> float @-> float @-> returning (void))
   let rnode_graph_get_node_position = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_position" (rid @-> int @-> ptr float @-> ptr float @-> returning (void))
   let rnode_graph_get_node_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_size" (rid @-> int @-> ptr float @-> ptr float @-> returning (void))
@@ -98,7 +98,7 @@ module Raw = struct
   let rnode_graph_set_node_content = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_node_content" (rid @-> int @-> rid @-> returning (void))
   let rnode_graph_get_node_content = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_content" (rid @-> int @-> returning (rid))
   let rnode_graph_set_node_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_node_name" (rid @-> int @-> string @-> returning (void))
-  let rnode_graph_get_node_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_name" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rnode_graph_get_node_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_name" (rid @-> int @-> returning (string_opt))
   let rnode_graph_find_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_find_node" (rid @-> string @-> returning (int))
   let rnode_graph_set_node_user_data = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_node_user_data" (rid @-> int @-> ptr void @-> returning (void))
   let rnode_graph_get_node_user_data = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_node_user_data" (rid @-> int @-> returning (ptr void))
@@ -107,8 +107,8 @@ module Raw = struct
   let rnode_graph_remove_pin = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_remove_pin" (rid @-> int @-> returning (void))
   let rnode_graph_get_pin_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_pin_node" (rid @-> int @-> returning (int))
   let rnode_graph_is_pin_output = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_is_pin_output" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
-  let rnode_graph_get_pin_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_pin_label" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
-  let rnode_graph_get_pin_type = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_pin_type" (rid @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rnode_graph_get_pin_label = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_pin_label" (rid @-> int @-> returning (string_opt))
+  let rnode_graph_get_pin_type = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_pin_type" (rid @-> int @-> returning (string_opt))
   let rnode_graph_set_pin_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_pin_name" (rid @-> int @-> string @-> returning (void))
   let rnode_graph_find_pin = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_find_pin" (rid @-> int @-> string @-> returning (int))
   let rnode_graph_get_pin_position = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_pin_position" (rid @-> int @-> ptr float @-> ptr float @-> returning (void))
@@ -191,7 +191,7 @@ module Raw = struct
   let rblock_editor_get_parent = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rblock_editor_get_parent" (rid @-> int @-> ptr int @-> ptr int @-> returning (int))
   let rblock_editor_get_position = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rblock_editor_get_position" (rid @-> int @-> ptr float @-> ptr float @-> returning (void))
   let rblock_editor_set_block_glow = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rblock_editor_set_block_glow" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
-  let rblock_editor_save = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rblock_editor_save" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rblock_editor_save = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rblock_editor_save" (rid @-> returning (string_opt))
   let rblock_editor_load = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rblock_editor_load" (rid @-> string @-> returning (int))
   let rblock_editor_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rblock_editor_set_changed_callback" (rid @-> r_block_editor_callback @-> ptr void @-> returning (void))
   let rblock_editor_set_clicked_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rblock_editor_set_clicked_callback" (rid @-> r_block_editor_callback @-> ptr void @-> returning (void))
@@ -229,22 +229,22 @@ module Raw = struct
   let rdiff_view_prev_change = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_prev_change" (rid @-> returning (int))
   let rdiff_view_get_row_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_get_row_count" (rid @-> returning (int))
   let rdiff_view_get_row = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_get_row" (rid @-> int @-> ptr int @-> ptr int @-> returning (int))
-  let rdiff_view_get_row_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_get_row_text" (rid @-> int @-> int @-> returning (Raven_common.Helpers.text_typ))
+  let rdiff_view_get_row_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_get_row_text" (rid @-> int @-> int @-> returning (string_opt))
   let rdiff_view_expand = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_expand" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rdiff_view_get_first_visible_row = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_get_first_visible_row" (rid @-> returning (int))
   let rdiff_view_scroll_to_row = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_scroll_to_row" (rid @-> int @-> returning (void))
   let rdiff_view_add_annotation = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_add_annotation" (rid @-> int @-> int @-> string @-> returning (void))
   let rdiff_view_clear_annotations = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_clear_annotations" (rid @-> returning (void))
-  let rdiff_view_get_selected_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_get_selected_text" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rdiff_view_get_selected_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_get_selected_text" (rid @-> returning (string_opt))
   let rdiff_view_set_line_clicked_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdiff_view_set_line_clicked_callback" (rid @-> r_diff_view_line_callback @-> ptr void @-> returning (void))
   let rmermaid_view_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_create" (string @-> returning (rid))
   let rmermaid_view_set_source = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_set_source" (rid @-> string_opt @-> returning (void))
-  let rmermaid_view_get_source = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_source" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rmermaid_view_get_source = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_source" (rid @-> returning (string_opt))
   let rmermaid_view_load_file = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_load_file" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rmermaid_view_get_kind = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_kind" (rid @-> returning (int))
   let rmermaid_view_get_error_line = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_error_line" (rid @-> returning (int))
-  let rmermaid_view_get_error = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_error" (rid @-> returning (Raven_common.Helpers.text_typ))
-  let rmermaid_view_get_summary = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_summary" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rmermaid_view_get_error = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_error" (rid @-> returning (string_opt))
+  let rmermaid_view_get_summary = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_summary" (rid @-> returning (string_opt))
   let rmermaid_view_get_node_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_node_count" (rid @-> returning (int))
   let rmermaid_view_get_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_node" (rid @-> int @-> ptr (ptr char) @-> ptr (ptr char) @-> ptr float @-> ptr float @-> ptr float @-> ptr float @-> returning (Raven_common.Helpers.bool_typ))
   let rmermaid_view_get_edge_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmermaid_view_get_edge_count" (rid @-> returning (int))
@@ -285,6 +285,10 @@ let rcolor_picker_get_hsv picker =
   Raw.rcolor_picker_get_hsv picker hue_out saturation_out value_out;
   (!@hue_out, !@saturation_out, !@value_out)
 
+let rcolor_picker_get_hex picker =
+  let result = Raw.rcolor_picker_get_hex picker in
+  Raven_common.Helpers.text_of_opt result
+
 let rcolor_picker_set_previous_color picker ~r ~g ~b ~a =
   Raw.rcolor_picker_set_previous_color picker r g b a
 
@@ -314,6 +318,10 @@ let rtimeline_get_view timeline =
   Raw.rtimeline_get_view timeline start_out end__out;
   (!@start_out, !@end__out)
 
+let rtimeline_get_track_name timeline track =
+  let result = Raw.rtimeline_get_track_name timeline track in
+  Raven_common.Helpers.text_of_opt result
+
 let rtimeline_set_track_color timeline track ~r ~g ~b =
   Raw.rtimeline_set_track_color timeline track r g b
 
@@ -326,6 +334,10 @@ let rtimeline_add_clip timeline track ~start ~length label =
 let rtimeline_set_item timeline ~item ~track ~start ~length =
   Raw.rtimeline_set_item timeline item track start length
 
+let rtimeline_get_item_label timeline item =
+  let result = Raw.rtimeline_get_item_label timeline item in
+  Raven_common.Helpers.text_of_opt result
+
 let rtimeline_set_item_color timeline item ~r ~g ~b =
   Raw.rtimeline_set_item_color timeline item r g b
 
@@ -334,6 +346,10 @@ let rtimeline_set_item_style timeline item ~property ~value =
 
 let rnode_graph_add_node graph title ~x ~y =
   Raw.rnode_graph_add_node graph title x y
+
+let rnode_graph_get_node_title graph node =
+  let result = Raw.rnode_graph_get_node_title graph node in
+  Raven_common.Helpers.text_of_opt result
 
 let rnode_graph_set_node_position graph node ~x ~y =
   Raw.rnode_graph_set_node_position graph node x y
@@ -356,8 +372,20 @@ let rnode_graph_set_node_color graph node ~r ~g ~b =
 let rnode_graph_set_node_style graph node ~property ~value =
   Raw.rnode_graph_set_node_style graph node property value
 
+let rnode_graph_get_node_name graph node =
+  let result = Raw.rnode_graph_get_node_name graph node in
+  Raven_common.Helpers.text_of_opt result
+
 let rnode_graph_add_output graph node ~label ~type_ =
   Raw.rnode_graph_add_output graph node label type_
+
+let rnode_graph_get_pin_label graph pin =
+  let result = Raw.rnode_graph_get_pin_label graph pin in
+  Raven_common.Helpers.text_of_opt result
+
+let rnode_graph_get_pin_type graph pin =
+  let result = Raw.rnode_graph_get_pin_type graph pin in
+  Raven_common.Helpers.text_of_opt result
 
 let rnode_graph_get_pin_position graph pin =
   let x_out = allocate float (0.0) in
@@ -465,6 +493,10 @@ let rblock_editor_get_position editor block =
   Raw.rblock_editor_get_position editor block x_out y_out;
   (!@x_out, !@y_out)
 
+let rblock_editor_save editor =
+  let result = Raw.rblock_editor_save editor in
+  Raven_common.Helpers.text_of_opt result
+
 let rblock_editor_set_kind_label editor ~kind ~label =
   Raw.rblock_editor_set_kind_label editor kind label
 
@@ -510,10 +542,27 @@ let rdiff_view_get_row diff_view row =
   (result, !@left_line_out, !@right_line_out)
 
 let rdiff_view_get_row_text diff_view ~row ~side =
-  Raw.rdiff_view_get_row_text diff_view row side
+  let result = Raw.rdiff_view_get_row_text diff_view row side in
+  Raven_common.Helpers.text_of_opt result
 
 let rdiff_view_add_annotation diff_view ~side ~line text =
   Raw.rdiff_view_add_annotation diff_view side line text
+
+let rdiff_view_get_selected_text diff_view =
+  let result = Raw.rdiff_view_get_selected_text diff_view in
+  Raven_common.Helpers.text_of_opt result
+
+let rmermaid_view_get_source view =
+  let result = Raw.rmermaid_view_get_source view in
+  Raven_common.Helpers.text_of_opt result
+
+let rmermaid_view_get_error view =
+  let result = Raw.rmermaid_view_get_error view in
+  Raven_common.Helpers.text_of_opt result
+
+let rmermaid_view_get_summary view =
+  let result = Raw.rmermaid_view_get_summary view in
+  Raven_common.Helpers.text_of_opt result
 
 let rmermaid_view_get_node view index =
   let id_out = allocate (ptr char) (from_voidp char null) in

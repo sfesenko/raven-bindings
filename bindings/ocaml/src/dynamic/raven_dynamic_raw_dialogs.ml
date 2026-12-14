@@ -27,7 +27,7 @@ module Raw = struct
   let rfile_browser_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_browser_create" (void @-> returning (rid))
   let rfile_browser_set_mode = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_browser_set_mode" (rid @-> int @-> returning (void))
   let rfile_browser_set_directory = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_browser_set_directory" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
-  let rfile_browser_get_directory = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_browser_get_directory" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rfile_browser_get_directory = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_browser_get_directory" (rid @-> returning (string_opt))
   let rfile_browser_refresh = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_browser_refresh" (rid @-> returning (void))
   let rfile_browser_set_filters = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_browser_set_filters" (rid @-> ptr r_file_filter @-> int @-> returning (void))
   let rfile_browser_set_show_hidden = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rfile_browser_set_show_hidden" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -72,6 +72,10 @@ let rfile_read path =
 
 let rfile_write ~path ~data =
   Raw.rfile_write path data (Unsigned.Size_t.of_int (String.length data))
+
+let rfile_browser_get_directory browser =
+  let result = Raw.rfile_browser_get_directory browser in
+  Raven_common.Helpers.text_of_opt result
 
 let rnotification_show ~title ~body urgency =
   Raw.rnotification_show title body urgency

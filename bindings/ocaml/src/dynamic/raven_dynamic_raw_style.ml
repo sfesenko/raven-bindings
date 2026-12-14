@@ -31,7 +31,7 @@ module Raw = struct
   let rtheme_load = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_load" (string @-> returning (string_opt))
   let rtheme_load_from_memory = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_load_from_memory" (string @-> size_t @-> returning (string_opt))
   let rtheme_use = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_use" (string @-> returning (Raven_common.Helpers.bool_typ))
-  let rtheme_get_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_get_name" (void @-> returning (Raven_common.Helpers.text_typ))
+  let rtheme_get_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_get_name" (void @-> returning (string_opt))
   let rtheme_get_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_get_count" (void @-> returning (int))
   let rtheme_get_name_at = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_get_name_at" (int @-> returning (string_opt))
   let rtheme_save = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_save" (string @-> string_opt @-> returning (int))
@@ -64,3 +64,7 @@ let rtheme_set_style_material ~widget ~style_class material =
 
 let rtheme_load_from_memory xml =
   Raw.rtheme_load_from_memory xml (Unsigned.Size_t.of_int (String.length xml))
+
+let rtheme_get_name () =
+  let result = Raw.rtheme_get_name () in
+  Raven_common.Helpers.text_of_opt result

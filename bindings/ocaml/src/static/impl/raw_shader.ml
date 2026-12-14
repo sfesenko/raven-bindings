@@ -12,6 +12,10 @@ include Raw
 let rshader_create spirv flags =
   Raw.rshader_create spirv (Unsigned.Size_t.of_int (String.length spirv)) flags
 
+let reffect_get_name effect_ =
+  let result = Raw.reffect_get_name effect_ in
+  Raven_common.Helpers.text_of_opt result
+
 let reffect_get_defaults effect_ =
   let look_out = Raven_common.Helpers.make_zeroed Raven_common.Types.r_shader_look in
   Raw.reffect_get_defaults effect_ (addr look_out);

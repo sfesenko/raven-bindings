@@ -68,7 +68,7 @@ module Chunk4 (F : Ctypes.FOREIGN) = struct
   open F
   let rtab_view_set_close_callback = foreign "Rtab_view_set_close_callback" (rid @-> r_tab_close_callback @-> ptr void @-> returning (void))
   let rexpander_set_title = foreign "Rexpander_set_title" (rid @-> string @-> returning (void))
-  let rexpander_get_title = foreign "Rexpander_get_title" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rexpander_get_title = foreign "Rexpander_get_title" (rid @-> returning (string_opt))
   let rexpander_set_expanded = foreign "Rexpander_set_expanded" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rexpander_is_expanded = foreign "Rexpander_is_expanded" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rexpander_set_changed_callback = foreign "Rexpander_set_changed_callback" (rid @-> r_expander_changed_callback @-> ptr void @-> returning (void))

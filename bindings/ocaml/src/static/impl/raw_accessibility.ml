@@ -14,5 +14,9 @@ let raccessibility_get_system_settings () =
   Raw.raccessibility_get_system_settings (addr settings_out);
   settings_out
 
+let rwidget_get_accessible_name widget =
+  let result = Raw.rwidget_get_accessible_name widget in
+  Raven_common.Helpers.text_of_opt result
+
 let rwidget_set_accessible_labelled_by ~widget ~label =
   Raw.rwidget_set_accessible_labelled_by widget label

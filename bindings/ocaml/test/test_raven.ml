@@ -885,8 +885,53 @@ let () =
   (* The raw layer keeps the C shape and the Ctypes helpers. *)
   check "Raw.Helpers.text of NULL is the empty string"
     (Raw.Helpers.text (Ctypes.from_voidp Ctypes.char Ctypes.null) = "");
+  check "Raw.Helpers.text_of_opt maps None to empty"
+    (Raw.Helpers.text_of_opt None = "");
+  check "Raw.Helpers.text_of_opt keeps Some"
+    (Raw.Helpers.text_of_opt (Some "x") = "x");
   check "Raw.Helpers.with_c_string"
     (Raw.Helpers.with_c_string "abc" (fun pointer -> Raw.Helpers.text pointer) = "abc");
+  (* Text returns must copy once, not once per byte. Before the fast path a
+     4 KiB get allocated ~463 KB; after it, ~5 KB. The threshold is far above
+     the expected one copy yet far below the old per-byte allocation. *)
+  (match Window.create_from_xml
+           "<Window Title='text-alloc' Width='120' Height='80'><Label Name='large' Text='x'/></Window>" with
+   | Error _ ->
+       check "label_get_text of 4 KiB allocates one copy" false
+   | Ok window ->
+       (match Widget.find (Types.Window_target window) "large" with
+        | None ->
+            Window.destroy window;
+            check "label_get_text of 4 KiB allocates one copy" false;
+            check "Widget.get_name of 4 KiB allocates one copy" false
+        | Some label ->
+            let text = String.make 4096 'a' in
+            Controls.label_set_text label text;
+            Gc.full_major ();
+            Gc.compact ();
+            let before = Gc.allocated_bytes () in
+            let total = ref 0 in
+            for _ = 1 to 1000 do
+              total := !total + String.length (Controls.label_get_text label)
+            done;
+            let allocated = Gc.allocated_bytes () -. before in
+            check "label_get_text of 4 KiB allocates one copy"
+              (!total = 4_096_000 && allocated < 20_000_000.0);
+            (* Widget.get_name is not a direct static stub: it exercises the
+               static Cstubs string_opt path as well as the dynamic one. *)
+            let name = String.make 4096 'b' in
+            Widget.set_name label name;
+            Gc.full_major ();
+            Gc.compact ();
+            let before_name = Gc.allocated_bytes () in
+            let name_total = ref 0 in
+            for _ = 1 to 1000 do
+              name_total := !name_total + String.length (Widget.get_name label)
+            done;
+            let name_allocated = Gc.allocated_bytes () -. before_name in
+            check "Widget.get_name of 4 KiB allocates one copy"
+              (!name_total = 4_096_000 && name_allocated < 20_000_000.0);
+            Window.destroy window));
   let function_type = Ctypes.(int @-> returning int) in
   let pointer =
     Raw.Helpers.funptr ~runtime_lock:false function_type (fun value -> value + 1)

@@ -27,7 +27,7 @@ module Raw = struct
   let rdock_area_show_panel = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdock_area_show_panel" (rid @-> rid @-> returning (void))
   let rdock_area_is_panel_shown = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdock_area_is_panel_shown" (rid @-> rid @-> returning (Raven_common.Helpers.bool_typ))
   let rdock_area_set_movable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdock_area_set_movable" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
-  let rdock_area_save_layout = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdock_area_save_layout" (rid @-> returning (Raven_common.Helpers.text_typ))
+  let rdock_area_save_layout = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdock_area_save_layout" (rid @-> returning (string_opt))
   let rdock_area_load_layout = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdock_area_load_layout" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rdock_area_set_close_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdock_area_set_close_callback" (rid @-> r_dock_close_callback @-> ptr void @-> returning (void))
   let rdock_area_set_tearable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdock_area_set_tearable" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -102,6 +102,10 @@ let rdock_area_show_panel ~area ~panel =
 
 let rdock_area_is_panel_shown ~area ~panel =
   Raw.rdock_area_is_panel_shown area panel
+
+let rdock_area_save_layout area =
+  let result = Raw.rdock_area_save_layout area in
+  Raven_common.Helpers.text_of_opt result
 
 let rdock_area_float_panel ~area ~panel ~x ~y =
   Raw.rdock_area_float_panel area panel x y
