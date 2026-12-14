@@ -78,7 +78,9 @@ Semantics:
   contract returns `R_INVALID_ID` return `option`. Parameters whose C contract
   uses `R_INVALID_ID` for a default or a removal, such as
   `Resources.font_set_variant` and `Resources.font_measure_text`, take an
-  `option` too.
+  `option` too. `Window.set_content` installs a widget as the window content,
+  `Window.get_content` returns it, and `Window.clear_content` destroys it so
+  the window shows nothing (C destroys the root widget).
 - **Callbacks are explicit.** `Action.bind`, `Custom.on_paint`,
   `Custom.on_measure` and the `Events` subscriptions return a
   `Subscription.t`; `Subscription.dispose` releases it. `Core.timer_start`

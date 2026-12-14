@@ -240,6 +240,26 @@ let () =
             let no_child = Widget.get_child label 0 = None in
             Window.destroy window;
             before && content && no_parent && no_child));
+  check "Window.clear_content destroys the content"
+    (match Window.create "clear-content" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         (match Controls.label_create "content" with
+          | Error _ ->
+              Window.destroy window;
+              false
+          | Ok label ->
+              Window.set_content ~window ~widget:label;
+              let before =
+                match Window.get_content window with
+                | Some content -> Widget.equal content label
+                | None -> false
+              in
+              Window.clear_content window;
+              let cleared = Window.get_content window = None in
+              let destroyed = not (Widget.is_valid label) in
+              Window.destroy window;
+              before && cleared && destroyed));
   check "Widget_ref re-finds across a replaced widget"
     (match Window.create_from_xml
              "<Window Title='ref' Width='120' Height='80'><Label Name='target' Text='one'/></Window>" with

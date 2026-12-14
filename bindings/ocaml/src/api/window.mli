@@ -15,6 +15,9 @@ val create_from_xml_file : string -> (Types.window, Error.t) result
 (** The size of the window, in logical pixels. *)
 val size : Types.window -> int * int
 
+(** Destroys the content of the window; the window shows nothing. *)
+val clear_content : Types.window -> unit
+
 type frame_stats = {
   layout_ms : float;
   paint_ms : float;

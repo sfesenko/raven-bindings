@@ -23,6 +23,11 @@ let create_from_xml_file path =
 let size window =
   get_size window
 
+let clear_content window =
+  Raw_window.rwindow_set_content
+    ~window:(Internal.window_to_rid window)
+    ~widget:Raven_common.Types.r_invalid_id
+
 type frame_stats = {
   layout_ms : float;
   paint_ms : float;
