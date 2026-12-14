@@ -92,6 +92,10 @@ Semantics:
   may be disposed from any thread. `Action.bind` must run on the UI thread;
   disposing an action subscription from another thread posts the unbind to
   the UI thread.
+- **Shutdown runs on the UI thread.** `Core.shutdown` must run on the UI
+  thread when Raven is initialized; off-thread calls raise `Invalid_argument`
+  before any C state is torn down. Calls before `Core.init` only clear the
+  binding state.
 - **Programmer errors are not hidden.** Passing an invalid handle is a bug;
   the binding does not validate every handle at the boundary. Constructors and
   loaders return `result`, and `Window.is_valid`, `Widget.is_valid`,
@@ -115,8 +119,10 @@ match Widget_ref.get status with
 ```
 
 `Widget_ref.get_exn` raises `Failure` with the name; `Widget_ref.invalidate`
-drops the cached handle. `Widget_ref.get` calls Raven: use it on the UI thread,
-like the rest of the widget tree.
+drops the cached handle. `Widget_ref.get` returns `None` when the widget is
+missing and when its window has been destroyed; a destroyed window reports no
+Raven error. `Widget_ref.get` calls Raven: use it on the UI thread, like the
+rest of the widget tree.
 
 ## Typed events
 
@@ -232,6 +238,17 @@ error callback can call back into OCaml.
 
 The raw layer is the performance fallback. Typed wrappers are tail calls or one
 conversion; they do not copy texts or allocate handles.
+
+Text returns use the built-in Ctypes `string_opt` view and map `None` to `""`
+in the generated raw wrapper. NULL-safe results and the `string` API are
+unchanged; callback text arguments still use the defensive `text_typ` view
+until the callback path is migrated.
+
+The static implementation keeps direct C stubs for `Rlabel_get_text`,
+`Rlabel_set_text`, `Rwindow_get_title`, `Rwindow_set_title`, `Rget_version`
+and `Raction_unbind`; the label and window-title stubs remain the static fast
+path. Other static text getters go through Cstubs with the same `string_opt`
+view.
 
 ## Requirements and tests
 
