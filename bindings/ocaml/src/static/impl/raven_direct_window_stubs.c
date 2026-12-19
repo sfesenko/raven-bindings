@@ -20,13 +20,13 @@ CAMLprim value caml_raven_direct_window__rwindow_get_title(value window)
   CAMLreturn(caml_copy_string(result));
 }
 
-CAMLprim value caml_raven_direct_window__rwindow_set_title(value window, value copy)
+CAMLprim value caml_raven_direct_window__rwindow_set_title(value window, value title)
 {
-  CAMLparam2(window, copy);
+  CAMLparam2(window, title);
   uint32_t window_value = Uint32_val(window);
-  const char* text = (const char*)(intnat)Nativeint_val(copy);
+  const char* title_value = (const char*)(intnat)Nativeint_val(title);
   caml_enter_blocking_section();
-  Rwindow_set_title(window_value, text);
+  Rwindow_set_title(window_value, title_value);
   caml_leave_blocking_section();
   CAMLreturn(Val_unit);
 }

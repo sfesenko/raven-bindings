@@ -4,7 +4,12 @@ open Ctypes
 
 module Raw = struct
   module Impl = Raven_static_desc.Raven_static_widget_desc.Functions (Raven_static_widget_bindings)
-  include Impl
+
+  module Implementation = struct
+    include Impl
+    include Raven_static_widget_direct
+  end
+  include Implementation
 end
 
 include Raw

@@ -262,11 +262,15 @@ in the generated raw wrapper. NULL-safe results and the `string` API are
 unchanged; callback text arguments still use the defensive `text_typ` view
 until the callback path is migrated.
 
-The static implementation keeps direct C stubs for `Rlabel_get_text`,
-`Rlabel_set_text`, `Rwindow_get_title`, `Rwindow_set_title`, `Rget_version`
-and `Raction_unbind`; the label and window-title stubs remain the static fast
-path. Other static text getters go through Cstubs with the same `string_opt`
-view.
+The static implementation keeps direct C stubs for the hot calls:
+`Rlabel_get_text`, `Rlabel_set_text`, `Rwindow_get_title`,
+`Rwindow_set_title`, `Rget_version`, `Raction_unbind`, `Rwidget_create`,
+`Rwidget_destroy`, `Rwidget_find`, `Rslider_set_value`,
+`Rslider_get_value` and `Raction_fire`. Direct stubs handle `rid`, `int`,
+`float`, `bool`, enums, and non-null text values, copying text arguments
+into C memory before releasing the runtime lock. Other static calls go
+through Cstubs with the same generated API; the dynamic implementation
+remains Ctypes/Cstubs-based.
 
 ## Requirements and tests
 

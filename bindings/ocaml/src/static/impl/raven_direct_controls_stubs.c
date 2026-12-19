@@ -20,15 +20,37 @@ CAMLprim value caml_raven_direct_controls__rlabel_get_text(value label)
   CAMLreturn(caml_copy_string(result));
 }
 
-CAMLprim value caml_raven_direct_controls__rlabel_set_text(value label, value copy)
+CAMLprim value caml_raven_direct_controls__rlabel_set_text(value label, value text)
 {
-  CAMLparam2(label, copy);
+  CAMLparam2(label, text);
   uint32_t label_value = Uint32_val(label);
-  const char* text = (const char*)(intnat)Nativeint_val(copy);
+  const char* text_value = (const char*)(intnat)Nativeint_val(text);
   caml_enter_blocking_section();
-  Rlabel_set_text(label_value, text);
+  Rlabel_set_text(label_value, text_value);
   caml_leave_blocking_section();
   CAMLreturn(Val_unit);
+}
+
+CAMLprim value caml_raven_direct_controls__rslider_set_value(value slider, value value_)
+{
+  CAMLparam2(slider, value_);
+  uint32_t slider_value = Uint32_val(slider);
+  double value__value = Double_val(value_);
+  caml_enter_blocking_section();
+  Rslider_set_value(slider_value, (float)value__value);
+  caml_leave_blocking_section();
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value caml_raven_direct_controls__rslider_get_value(value slider)
+{
+  CAMLparam1(slider);
+  uint32_t slider_value = Uint32_val(slider);
+  float result;
+  caml_enter_blocking_section();
+  result = Rslider_get_value(slider_value);
+  caml_leave_blocking_section();
+  CAMLreturn(caml_copy_double(result));
 }
 
 CAMLprim value caml_raven_direct_controls__copy(value text)

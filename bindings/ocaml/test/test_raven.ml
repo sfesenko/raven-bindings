@@ -126,6 +126,51 @@ let () =
          in
          Window.destroy window;
          found);
+  check "direct widget_create and widget_find preserve handles"
+    (match Window.create "direct-widget" ~width:160 ~height:100 with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.create Types.Widget_type.Label with
+          | Error _ ->
+              Window.destroy window;
+              false
+          | Ok label ->
+              Widget.set_name label "direct-label";
+              Window.set_content ~window ~widget:label;
+              let name = "direct" ^ "-label" in
+              let found =
+                match Widget.find (Types.Window_target window) name with
+                | Some widget -> Widget.equal widget label
+                | None -> false
+              in
+              let valid = Widget.is_valid label in
+              Window.destroy window;
+              found && valid));
+  check "direct slider stubs and widget_destroy preserve values"
+    (match Widget.create Types.Widget_type.Slider with
+     | Error _ -> false
+     | Ok slider ->
+         Controls.slider_set_range slider ~minimum:0.0 ~maximum:1.0;
+         Controls.slider_set_value slider 0.25;
+         let value = Controls.slider_get_value slider in
+         let valid = Widget.is_valid slider in
+         Widget.destroy slider;
+         valid && not (Widget.is_valid slider)
+         && Float.abs (value -. 0.25) <= 0.001);
+  check "direct action_fire copies the name across a GC"
+    (let fired = ref 0 in
+     match
+       Action.bind "ocaml.direct.action" (fun _ name ->
+           Gc.full_major ();
+           if name = "ocaml.direct.action" then incr fired)
+     with
+     | Error _ -> false
+     | Ok subscription ->
+         Action.fire ("ocaml." ^ "direct.action") ();
+         let once = !fired = 1 in
+         Subscription.dispose subscription;
+         Action.fire "ocaml.direct.action" ();
+         once && !fired = 1);
   check "Window.create returns a handle"
     (match Window.create "created" ~width:240 ~height:160 with
      | Ok window ->

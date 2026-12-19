@@ -89,6 +89,7 @@
   raven_static_touch_bindings
   raven_static_viewport_bindings
   raven_static_widget_bindings
+  raven_static_widget_direct
   raven_static_window_bindings
   raven_static_window_direct
   raven_static_xml_bindings)
@@ -136,6 +137,7 @@
   (names
    raven_direct_controls_stubs
    raven_direct_core_stubs
+   raven_direct_widget_stubs
    raven_direct_window_stubs)
   (include_dirs
    (lib integers))

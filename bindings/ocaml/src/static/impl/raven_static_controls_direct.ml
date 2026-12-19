@@ -19,3 +19,9 @@ let rlabel_set_text label text =
   Fun.protect
     ~finally:(fun () -> rlabel_set_text_free copy)
     (fun () -> rlabel_set_text_set label copy)
+
+external rslider_set_value : rid -> float -> unit
+  = "caml_raven_direct_controls__rslider_set_value"
+
+external rslider_get_value : rid -> float
+  = "caml_raven_direct_controls__rslider_get_value"

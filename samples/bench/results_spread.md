@@ -4,75 +4,75 @@ CV is the population standard deviation divided by the mean, in percent.
 
 | Variant | Metric | Min | Median | P95 | Max | CV % |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| c-direct | startup (ms) | 18.443 | 18.583 | 19.332 | 19.332 | 1.34 |
-| c-direct | text set+get (ms) | 6.591 | 6.702 | 7.035 | 7.035 | 2.13 |
-| c-direct | frame p95 (ms) | 0.043915 | 0.050146 | 0.065874 | 0.065874 | 12.56 |
-| c-direct | label p95 (ms) | 0.047453 | 0.059791 | 0.078997 | 0.078997 | 15.79 |
-| c-direct | append+frame p95 (ms) | 0.056950 | 0.061983 | 0.084894 | 0.084894 | 15.71 |
-| c-direct | 50 KiB append+frame p95 (ms) | 0.606660 | 0.620934 | 0.740849 | 0.740849 | 6.36 |
-| c-direct | callback action (ms) | 0.252 | 0.262 | 0.284 | 0.284 | 3.28 |
-| c-direct | progress storm (ms) | 22.931 | 25.191 | 26.157 | 26.157 | 5.51 |
-| nim-shared | startup (ms) | 18.387 | 18.681 | 22.223 | 22.223 | 5.95 |
-| nim-shared | text set+get (ms) | 10.435 | 10.718 | 11.377 | 11.377 | 2.36 |
-| nim-shared | frame p95 (ms) | 0.044499 | 0.055492 | 0.073547 | 0.073547 | 14.58 |
-| nim-shared | label p95 (ms) | 0.046556 | 0.051479 | 0.102057 | 0.102057 | 31.83 |
-| nim-shared | append+frame p95 (ms) | 0.053441 | 0.057350 | 0.098467 | 0.098467 | 24.83 |
-| nim-shared | 50 KiB append+frame p95 (ms) | 0.612432 | 0.667948 | 1.074507 | 1.074507 | 18.55 |
-| nim-shared | callback action (ms) | 0.699 | 0.738 | 1.282 | 1.282 | 21.10 |
-| nim-shared | progress storm (ms) | 24.151 | 26.746 | 31.660 | 31.660 | 10.18 |
-| nim-static | startup (ms) | 19.221 | 19.697 | 21.475 | 21.475 | 3.06 |
-| nim-static | text set+get (ms) | 10.721 | 11.129 | 13.194 | 13.194 | 6.12 |
-| nim-static | frame p95 (ms) | 0.053584 | 0.073794 | 0.082127 | 0.082127 | 13.54 |
-| nim-static | label p95 (ms) | 0.069373 | 0.085082 | 0.100307 | 0.100307 | 11.83 |
-| nim-static | append+frame p95 (ms) | 0.056871 | 0.083238 | 0.094345 | 0.094345 | 14.27 |
-| nim-static | 50 KiB append+frame p95 (ms) | 0.669975 | 0.734692 | 1.399060 | 1.399060 | 28.29 |
-| nim-static | callback action (ms) | 0.844 | 0.883 | 0.958 | 0.958 | 3.59 |
-| nim-static | progress storm (ms) | 24.662 | 25.718 | 28.032 | 28.032 | 4.54 |
-| luajit | startup (ms) | 19.720 | 29.037 | 37.868 | 37.868 | 18.31 |
-| luajit | text set+get (ms) | 16.588 | 16.994 | 18.478 | 18.478 | 4.10 |
-| luajit | frame p95 (ms) | 0.043744 | 0.051945 | 0.077704 | 0.077704 | 20.32 |
-| luajit | label p95 (ms) | 0.049009 | 0.072886 | 0.084924 | 0.084924 | 16.76 |
-| luajit | append+frame p95 (ms) | 0.058487 | 0.091476 | 0.106617 | 0.106617 | 19.28 |
-| luajit | 50 KiB append+frame p95 (ms) | 0.632080 | 0.687291 | 0.727601 | 0.727601 | 4.46 |
-| luajit | callback action (ms) | 3.548 | 3.704 | 4.083 | 4.083 | 5.02 |
-| luajit | progress storm (ms) | 26.521 | 29.399 | 29.865 | 29.865 | 4.90 |
-| ocaml-dynamic | startup (ms) | 26.593 | 38.194 | 40.106 | 40.106 | 13.34 |
-| ocaml-dynamic | text set+get (ms) | 90.159 | 91.940 | 95.003 | 95.003 | 1.99 |
-| ocaml-dynamic | frame p95 (ms) | 0.041016 | 0.044189 | 0.046143 | 0.046143 | 3.50 |
-| ocaml-dynamic | label p95 (ms) | 0.044922 | 0.070801 | 0.083008 | 0.083008 | 19.40 |
-| ocaml-dynamic | append+frame p95 (ms) | 0.058350 | 0.079102 | 0.086182 | 0.086182 | 14.09 |
-| ocaml-dynamic | 50 KiB append+frame p95 (ms) | 0.614014 | 0.737793 | 0.852051 | 0.852051 | 10.71 |
-| ocaml-dynamic | callback action (ms) | 10.925 | 11.243 | 13.638 | 13.638 | 7.42 |
-| ocaml-dynamic | progress storm (ms) | 74.061 | 77.983 | 80.930 | 80.930 | 2.87 |
-| ocaml-static | startup (ms) | 25.055 | 25.950 | 89.966 | 89.966 | 55.98 |
-| ocaml-static | text set+get (ms) | 41.125 | 41.607 | 43.772 | 43.772 | 2.02 |
-| ocaml-static | frame p95 (ms) | 0.042969 | 0.045166 | 0.052002 | 0.052002 | 6.61 |
-| ocaml-static | label p95 (ms) | 0.049805 | 0.054199 | 0.083740 | 0.083740 | 21.12 |
-| ocaml-static | append+frame p95 (ms) | 0.054688 | 0.057129 | 0.085693 | 0.085693 | 18.91 |
-| ocaml-static | 50 KiB append+frame p95 (ms) | 0.589111 | 0.594727 | 0.688965 | 0.688965 | 4.99 |
-| ocaml-static | callback action (ms) | 10.279 | 10.479 | 10.687 | 10.687 | 1.22 |
-| ocaml-static | progress storm (ms) | 63.806 | 68.436 | 69.456 | 69.456 | 3.02 |
-| fsharp-jit | startup (ms) | 51.628 | 57.168 | 60.861 | 60.861 | 4.90 |
-| fsharp-jit | text set+get (ms) | 13.067 | 13.539 | 14.284 | 14.284 | 2.53 |
-| fsharp-jit | frame p95 (ms) | 0.043954 | 0.046686 | 0.068239 | 0.068239 | 14.59 |
-| fsharp-jit | label p95 (ms) | 0.047678 | 0.052397 | 0.079257 | 0.079257 | 17.22 |
-| fsharp-jit | append+frame p95 (ms) | 0.053762 | 0.061507 | 0.094410 | 0.094410 | 20.04 |
-| fsharp-jit | 50 KiB append+frame p95 (ms) | 0.616058 | 0.651302 | 0.750064 | 0.750064 | 5.69 |
-| fsharp-jit | callback action (ms) | 1.286 | 1.348 | 1.375 | 1.375 | 2.32 |
-| fsharp-jit | progress storm (ms) | 26.977 | 29.642 | 30.893 | 30.893 | 5.23 |
-| fsharp-aot-shared | startup (ms) | 19.311 | 26.860 | 33.770 | 33.770 | 23.01 |
-| fsharp-aot-shared | text set+get (ms) | 15.878 | 16.320 | 17.227 | 17.227 | 2.43 |
-| fsharp-aot-shared | frame p95 (ms) | 0.044392 | 0.048267 | 0.059959 | 0.059959 | 8.97 |
-| fsharp-aot-shared | label p95 (ms) | 0.048922 | 0.080952 | 0.083844 | 0.083844 | 15.01 |
-| fsharp-aot-shared | append+frame p95 (ms) | 0.053770 | 0.057771 | 0.085411 | 0.085411 | 17.70 |
-| fsharp-aot-shared | 50 KiB append+frame p95 (ms) | 0.595211 | 0.683396 | 0.773980 | 0.773980 | 8.55 |
-| fsharp-aot-shared | callback action (ms) | 1.137 | 1.155 | 1.351 | 1.351 | 5.58 |
-| fsharp-aot-shared | progress storm (ms) | 25.740 | 26.328 | 29.031 | 29.031 | 4.81 |
-| fsharp-aot-static | startup (ms) | 18.785 | 32.868 | 33.814 | 33.814 | 24.77 |
-| fsharp-aot-static | text set+get (ms) | 14.780 | 15.234 | 15.849 | 15.849 | 1.88 |
-| fsharp-aot-static | frame p95 (ms) | 0.044329 | 0.044956 | 0.064645 | 0.064645 | 14.67 |
-| fsharp-aot-static | label p95 (ms) | 0.046464 | 0.050864 | 0.084442 | 0.084442 | 26.33 |
-| fsharp-aot-static | append+frame p95 (ms) | 0.053369 | 0.058371 | 0.085484 | 0.085484 | 17.08 |
-| fsharp-aot-static | 50 KiB append+frame p95 (ms) | 0.590003 | 0.600022 | 0.740752 | 0.740752 | 7.63 |
-| fsharp-aot-static | callback action (ms) | 1.149 | 1.180 | 1.958 | 1.958 | 19.54 |
-| fsharp-aot-static | progress storm (ms) | 25.258 | 25.703 | 29.650 | 29.650 | 5.39 |
+| c-direct | startup (ms) | 18.289 | 18.428 | 18.919 | 18.919 | 1.03 |
+| c-direct | text set+get (ms) | 6.570 | 6.616 | 6.863 | 6.863 | 1.58 |
+| c-direct | frame p95 (ms) | 0.043533 | 0.044097 | 0.071959 | 0.071959 | 19.89 |
+| c-direct | label p95 (ms) | 0.046494 | 0.047497 | 0.078988 | 0.078988 | 20.99 |
+| c-direct | append+frame p95 (ms) | 0.053703 | 0.067017 | 0.082822 | 0.082822 | 15.79 |
+| c-direct | 50 KiB append+frame p95 (ms) | 0.608742 | 0.669118 | 0.701736 | 0.701736 | 5.47 |
+| c-direct | callback action (ms) | 0.248 | 0.256 | 0.266 | 0.266 | 2.38 |
+| c-direct | progress storm (ms) | 22.864 | 25.153 | 25.712 | 25.712 | 5.05 |
+| nim-shared | startup (ms) | 18.385 | 18.618 | 19.335 | 19.335 | 1.52 |
+| nim-shared | text set+get (ms) | 10.235 | 10.327 | 10.546 | 10.546 | 0.89 |
+| nim-shared | frame p95 (ms) | 0.042983 | 0.044434 | 0.063704 | 0.063704 | 12.86 |
+| nim-shared | label p95 (ms) | 0.046688 | 0.068382 | 0.092471 | 0.092471 | 25.41 |
+| nim-shared | append+frame p95 (ms) | 0.053298 | 0.054897 | 0.084732 | 0.084732 | 19.67 |
+| nim-shared | 50 KiB append+frame p95 (ms) | 0.602914 | 0.625251 | 0.762851 | 0.762851 | 7.15 |
+| nim-shared | callback action (ms) | 0.713 | 0.738 | 0.834 | 0.834 | 5.03 |
+| nim-shared | progress storm (ms) | 23.463 | 26.031 | 26.805 | 26.805 | 5.19 |
+| nim-static | startup (ms) | 18.442 | 18.978 | 28.210 | 28.210 | 14.74 |
+| nim-static | text set+get (ms) | 10.017 | 10.224 | 11.390 | 11.390 | 3.86 |
+| nim-static | frame p95 (ms) | 0.042791 | 0.045000 | 0.061084 | 0.061084 | 13.08 |
+| nim-static | label p95 (ms) | 0.045959 | 0.050210 | 0.079838 | 0.079838 | 21.59 |
+| nim-static | append+frame p95 (ms) | 0.052194 | 0.065726 | 0.088741 | 0.088741 | 16.92 |
+| nim-static | 50 KiB append+frame p95 (ms) | 0.578335 | 0.617527 | 0.770307 | 0.770307 | 9.36 |
+| nim-static | callback action (ms) | 0.776 | 0.828 | 0.890 | 0.890 | 4.30 |
+| nim-static | progress storm (ms) | 23.128 | 25.996 | 26.600 | 26.600 | 5.35 |
+| luajit | startup (ms) | 18.874 | 19.311 | 30.263 | 30.263 | 20.57 |
+| luajit | text set+get (ms) | 16.052 | 16.625 | 18.093 | 18.093 | 3.23 |
+| luajit | frame p95 (ms) | 0.041912 | 0.042339 | 0.053348 | 0.053348 | 7.87 |
+| luajit | label p95 (ms) | 0.047295 | 0.061276 | 0.083206 | 0.083206 | 18.95 |
+| luajit | append+frame p95 (ms) | 0.054543 | 0.080624 | 0.091774 | 0.091774 | 16.00 |
+| luajit | 50 KiB append+frame p95 (ms) | 0.613222 | 0.648190 | 0.747879 | 0.747879 | 6.78 |
+| luajit | callback action (ms) | 3.407 | 3.685 | 3.879 | 3.879 | 3.70 |
+| luajit | progress storm (ms) | 25.748 | 26.721 | 29.185 | 29.185 | 4.98 |
+| ocaml-dynamic | startup (ms) | 25.536 | 31.213 | 41.930 | 41.930 | 20.07 |
+| ocaml-dynamic | text set+get (ms) | 87.804 | 89.895 | 91.948 | 91.948 | 1.21 |
+| ocaml-dynamic | frame p95 (ms) | 0.038818 | 0.041016 | 0.074951 | 0.074951 | 23.27 |
+| ocaml-dynamic | label p95 (ms) | 0.044189 | 0.062012 | 0.093994 | 0.093994 | 25.62 |
+| ocaml-dynamic | append+frame p95 (ms) | 0.055176 | 0.067871 | 0.097900 | 0.097900 | 19.07 |
+| ocaml-dynamic | 50 KiB append+frame p95 (ms) | 0.597168 | 0.612061 | 0.706055 | 0.706055 | 6.38 |
+| ocaml-dynamic | callback action (ms) | 11.110 | 11.443 | 11.513 | 11.513 | 1.19 |
+| ocaml-dynamic | progress storm (ms) | 74.532 | 80.093 | 86.669 | 86.669 | 4.31 |
+| ocaml-static | startup (ms) | 25.264 | 27.216 | 106.428 | 106.428 | 65.41 |
+| ocaml-static | text set+get (ms) | 40.600 | 42.810 | 106.549 | 106.549 | 45.54 |
+| ocaml-static | frame p95 (ms) | 0.040283 | 0.048096 | 0.153076 | 0.153076 | 51.94 |
+| ocaml-static | label p95 (ms) | 0.045898 | 0.055908 | 0.120117 | 0.120117 | 39.09 |
+| ocaml-static | append+frame p95 (ms) | 0.053955 | 0.059082 | 0.145020 | 0.145020 | 37.55 |
+| ocaml-static | 50 KiB append+frame p95 (ms) | 0.626953 | 0.748291 | 4.376709 | 4.376709 | 98.30 |
+| ocaml-static | callback action (ms) | 10.578 | 11.072 | 55.022 | 55.022 | 86.94 |
+| ocaml-static | progress storm (ms) | 61.968 | 67.938 | 269.498 | 269.498 | 68.41 |
+| fsharp-jit | startup (ms) | 50.610 | 55.283 | 107.300 | 107.300 | 27.76 |
+| fsharp-jit | text set+get (ms) | 13.175 | 13.814 | 13.925 | 13.925 | 1.91 |
+| fsharp-jit | frame p95 (ms) | 0.043731 | 0.048212 | 0.071641 | 0.071641 | 17.84 |
+| fsharp-jit | label p95 (ms) | 0.047938 | 0.070908 | 0.084848 | 0.084848 | 22.63 |
+| fsharp-jit | append+frame p95 (ms) | 0.053287 | 0.060325 | 0.081723 | 0.081723 | 15.68 |
+| fsharp-jit | 50 KiB append+frame p95 (ms) | 0.613221 | 0.732102 | 4.331341 | 4.331341 | 100.49 |
+| fsharp-jit | callback action (ms) | 1.266 | 1.316 | 4.072 | 4.072 | 52.15 |
+| fsharp-jit | progress storm (ms) | 27.112 | 29.581 | 56.931 | 56.931 | 28.17 |
+| fsharp-aot-shared | startup (ms) | 20.349 | 33.378 | 72.748 | 72.748 | 48.30 |
+| fsharp-aot-shared | text set+get (ms) | 15.616 | 16.414 | 60.224 | 60.224 | 62.23 |
+| fsharp-aot-shared | frame p95 (ms) | 0.044442 | 0.045440 | 0.099588 | 0.099588 | 35.88 |
+| fsharp-aot-shared | label p95 (ms) | 0.046480 | 0.051266 | 0.116124 | 0.116124 | 39.96 |
+| fsharp-aot-shared | append+frame p95 (ms) | 0.056958 | 0.064148 | 0.143000 | 0.143000 | 34.81 |
+| fsharp-aot-shared | 50 KiB append+frame p95 (ms) | 0.600379 | 0.705556 | 4.292759 | 4.292759 | 104.92 |
+| fsharp-aot-shared | callback action (ms) | 1.115 | 1.154 | 5.823 | 5.823 | 87.99 |
+| fsharp-aot-shared | progress storm (ms) | 25.574 | 28.379 | 105.640 | 105.640 | 68.09 |
+| fsharp-aot-static | startup (ms) | 19.895 | 20.225 | 66.001 | 66.001 | 51.37 |
+| fsharp-aot-static | text set+get (ms) | 14.856 | 15.326 | 17.192 | 17.192 | 4.33 |
+| fsharp-aot-static | frame p95 (ms) | 0.042565 | 0.044391 | 0.056969 | 0.056969 | 8.96 |
+| fsharp-aot-static | label p95 (ms) | 0.046132 | 0.063166 | 0.086301 | 0.086301 | 23.12 |
+| fsharp-aot-static | append+frame p95 (ms) | 0.055114 | 0.066782 | 0.105313 | 0.105313 | 22.34 |
+| fsharp-aot-static | 50 KiB append+frame p95 (ms) | 0.589155 | 0.624245 | 0.685050 | 0.685050 | 5.25 |
+| fsharp-aot-static | callback action (ms) | 1.155 | 1.169 | 1.215 | 1.215 | 1.85 |
+| fsharp-aot-static | progress storm (ms) | 25.628 | 28.039 | 29.026 | 29.026 | 3.92 |

@@ -19,12 +19,23 @@ CAMLprim value caml_raven_direct_core__rget_version(value unit)
   CAMLreturn(caml_copy_string(result));
 }
 
-CAMLprim value caml_raven_direct_core__raction_unbind(value copy)
+CAMLprim value caml_raven_direct_core__raction_unbind(value name)
 {
-  CAMLparam1(copy);
-  const char* text = (const char*)(intnat)Nativeint_val(copy);
+  CAMLparam1(name);
+  const char* name_value = (const char*)(intnat)Nativeint_val(name);
   caml_enter_blocking_section();
-  Raction_unbind(text);
+  Raction_unbind(name_value);
+  caml_leave_blocking_section();
+  CAMLreturn(Val_unit);
+}
+
+CAMLprim value caml_raven_direct_core__raction_fire(value name, value sender)
+{
+  CAMLparam2(name, sender);
+  const char* name_value = (const char*)(intnat)Nativeint_val(name);
+  uint32_t sender_value = Uint32_val(sender);
+  caml_enter_blocking_section();
+  Raction_fire(name_value, sender_value);
   caml_leave_blocking_section();
   CAMLreturn(Val_unit);
 }
