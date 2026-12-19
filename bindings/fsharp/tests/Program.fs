@@ -279,9 +279,9 @@ let main _ =
             (ignore (Resources.fontGetVariant (Resources.fontGetDefault ()) FontStyle.Bold
                      : Font voption)
              true)
-        check "fontSetFallback takes two Fonts (compile-time)"
+        check "fontSetFallback takes a Font and an option (compile-time)"
             (ignore (Resources.fontSetFallback
-                         (Resources.fontGetDefault ()) (Resources.fontGetMonospace ())
+                         (Resources.fontGetDefault ()) (Some (Resources.fontGetMonospace ()))
                      : unit)
              true)
         check "shaderCreate returns a Shader (compile-time)"
@@ -956,7 +956,7 @@ let main _ =
         withMountedWidget WidgetType.NodeGraph "graph.connect" (fun graph ->
             let nodeA = Tools.nodeGraphAddNode graph "A" 40.0f 40.0f
             let nodeB = Tools.nodeGraphAddNode graph "B" 200.0f 40.0f
-            let outPin = Tools.nodeGraphAddOutput graph nodeA "out" "number"
+            let outPin = Tools.nodeGraphAddOutput graph nodeA "out" (Some "number")
             let inPin = Tools.nodeGraphAddInput graph nodeB "in" (Some "number")
             Core.drawFrame() |> ignore
             Core.waitFrame 0.0 |> ignore

@@ -1061,8 +1061,8 @@ module Resources =
 
     /// Font used for the characters missing from `font` (symbols, icons,
     /// other scripts). Fallbacks can be chained.
-    let fontSetFallback (font: Raven.Types.Font) (fallback: Raven.Types.Font) : unit =
-        R.Rfont_set_fallback(font.Value, fallback.Value)
+    let fontSetFallback (font: Raven.Types.Font) (fallback: Raven.Types.Font option) : unit =
+        R.Rfont_set_fallback(font.Value, (match fallback with Some value -> value.Value | None -> R.R_INVALID_ID))
 
     /// Gives a font the font to use for one of its styles: the bold
     /// file of the same family, its italic file. Formatted text (Markdown
@@ -1561,8 +1561,8 @@ module Widget =
         else ValueSome (Raven.Types.Widget raw_value)
 
     /// Menu opened by a right click on the widget. The widget does not own it.
-    let setContextMenu (widget: Raven.Types.Widget) (menu: Raven.Types.Widget) : unit =
-        R.Rwidget_set_context_menu(widget.Value, menu.Value)
+    let setContextMenu (widget: Raven.Types.Widget) (menu: Raven.Types.Widget option) : unit =
+        R.Rwidget_set_context_menu(widget.Value, (match menu with Some value -> value.Value | None -> R.R_INVALID_ID))
 
     /// Asks for the widget to be laid out and painted again.
     let invalidate (widget: Raven.Types.Widget) : unit =
@@ -2474,8 +2474,8 @@ module Controls =
     /// Items can be dragged: the selection is given to Rdrag_begin with
     /// this type and, as data, the handles of the items in decimal separated
     /// by spaces. NULL: no drag (default).
-    let treeViewSetDragType (tree_view: Raven.Types.Widget) (type_: string) : unit =
-        R.Rtree_view_set_drag_type(tree_view.Value, type_)
+    let treeViewSetDragType (tree_view: Raven.Types.Widget) (type_: string option) : unit =
+        R.Rtree_view_set_drag_type(tree_view.Value, Option.toObj type_)
 
     /// Item at a point relative to the tree (drop callbacks give local_x, local_y), or R_INVALID_ID.
     let treeViewGetItemAt (tree_view: Raven.Types.Widget) (local_x: float32) (local_y: float32) : Raven.Types.Widget voption =
@@ -4534,9 +4534,11 @@ module Shell =
         R.Rdock_area_set_float_mode(area.Value, enum<R.DockFloatMode> (int mode))
 
     /// Floats a panel. Native mode: screen x/y; in-window mode: window-local logical x/y. Returns its containing window.
-    let dockAreaFloatPanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) (x: int) (y: int) : Raven.Types.Window =
+    let dockAreaFloatPanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) (x: int) (y: int) : Result<Raven.Types.Window, RavenError> =
         let raw_value = R.Rdock_area_float_panel(area.Value, panel.Value, x, y)
-        Raven.Types.Window raw_value
+        if raw_value = R.R_INVALID_ID then
+            Error (Raven.Error.lastOr "Rdock_area_float_panel")
+        else Ok (Raven.Types.Window raw_value)
 
     /// A floating panel goes back where it was in the area.
     let dockAreaDockPanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) : unit =
@@ -5127,8 +5129,8 @@ module Tools =
         let raw_value = R.Rnode_graph_add_input(graph.Value, node, label, Option.toObj type_)
         raw_value
 
-    let nodeGraphAddOutput (graph: Raven.Types.Widget) (node: int) (label: string) (type_: string) : int =
-        let raw_value = R.Rnode_graph_add_output(graph.Value, node, label, type_)
+    let nodeGraphAddOutput (graph: Raven.Types.Widget) (node: int) (label: string) (type_: string option) : int =
+        let raw_value = R.Rnode_graph_add_output(graph.Value, node, label, Option.toObj type_)
         raw_value
 
     let nodeGraphRemovePin (graph: Raven.Types.Widget) (pin: int) : unit =
