@@ -23,10 +23,12 @@ cd samples/bench
 python3 aggregate.py
 ```
 
-`run_all.sh` records `results.csv` and `environment.txt`; `aggregate.py` writes
-`results.md` (medians, including the C-baseline comparison) and
-`results_spread.md` (min/median/P95/max/CV). All runs are recorded; no iteration
-is discarded. Absolute timings, especially startup and p95, drift between runs
+`run_all.sh` records `results.csv` and `environment.txt`; each `results.csv`
+row includes `binary_bytes` and `binary_stripped_bytes`, the raw and stripped
+sizes of the artifact being run. `aggregate.py` writes `results.md` (medians,
+including `Binary (MB)`, `Binary stripped (MB)` and the C-baseline comparison)
+and `results_spread.md` (min/median/P95/max/CV). All runs are recorded; no
+iteration is discarded. Absolute timings, especially startup and p95, drift between runs
 even on the same machine: compare consecutive reports only when the `c-direct`
 control row is stable, and compare variants within a single run otherwise.
 
@@ -110,9 +112,18 @@ Tables, widgets, callbacks and memory:
 
 ## Notes
 
-- Memory is reported in MB. Peak RSS, Raven’s native allocator counters and
-  runtime allocation deltas measure different things and are not directly
-  comparable.
+- Memory and binary sizes are reported in MB (MiB). Peak RSS, Raven’s native
+  allocator counters and runtime allocation deltas measure different things and
+  are not directly comparable.
+- `binary_bytes` counts the executable for native rows; the sample and binding
+  Lua sources for LuaJIT (not the interpreter); and the self-contained output
+  directory for F# JIT, excluding PDB/XML files and `libraven.so`. Shared
+  variants exclude the shared `libraven` library; the static F# executable
+  includes it.
+- `binary_stripped_bytes` runs `strip --strip-all` on a temporary copy of each
+  native executable. F# AOT/JIT artifacts are already stripped (and F# JIT has
+  no single native executable) and LuaJIT has no binary, so those rows equal
+  `binary_bytes`.
 - JIT rows run an unmeasured warmup before the scenarios; native and AOT rows
   do not.
 - Shared variants need `libraven.so` plus system libraries.

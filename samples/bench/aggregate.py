@@ -31,6 +31,8 @@ EXPECTED_VARIANTS = [
 summary_metrics = [
     ("elapsed_s", "Elapsed (s)", "f3"),
     ("peak_rss_kb", "Peak RSS (MB)", "mb_kb"),
+    ("binary_bytes", "Binary (MB)", "mb2"),
+    ("binary_stripped_bytes", "Binary stripped (MB)", "mb2"),
 ]
 
 init_metrics = [
@@ -157,6 +159,8 @@ def fmt(value, kind):
         return f"{value / 1024.0:,.1f}"
     if kind == "mb_bytes":
         return f"{value / (1024.0 * 1024.0):,.1f}"
+    if kind == "mb2":
+        return f"{value / (1024.0 * 1024.0):,.2f}"
     if kind == "f1":
         return f"{value:,.1f}"
     if kind == "f3":
@@ -209,9 +213,19 @@ def load_and_validate():
             absent = REQUIRED_KEYS - set(data)
             if absent:
                 fail(f"{variant} iteration {index} is missing {sorted(absent)}")
-            for field in ("elapsed_s", "peak_rss_kb"):
-                if math.isnan(number(row.get(field), default=float("nan"))):
+            for field in (
+                "elapsed_s",
+                "peak_rss_kb",
+                "binary_bytes",
+                "binary_stripped_bytes",
+            ):
+                value = number(row.get(field), default=float("nan"))
+                if math.isnan(value):
                     fail(f"{variant} iteration {index} has invalid {field}")
+                if field.startswith("binary_") and value <= 0:
+                    fail(f"{variant} iteration {index} has non-positive {field}")
+            if number(row.get("binary_stripped_bytes")) > number(row.get("binary_bytes")):
+                fail(f"{variant} iteration {index} binary_stripped_bytes exceeds binary_bytes")
             js.append(data)
 
         for index, data in enumerate(js, 1):
@@ -222,6 +236,10 @@ def load_and_validate():
                         f"{variant} iteration {index}: {key}={actual:g}, "
                         f"expected {expected}"
                     )
+        for field in ("binary_bytes", "binary_stripped_bytes"):
+            sizes = {number(row.get(field)) for row in groups[variant]}
+            if len(sizes) != 1:
+                fail(f"{variant} {field} varies across iterations: {sorted(sizes)}")
         parsed[variant] = js
 
     counts = {variant: len(rows) for variant, rows in groups.items()}
@@ -314,7 +332,22 @@ def write_reports(groups, parsed):
             vals.append(fmt(med(xs), kind))
         lines.append("| " + " | ".join(vals) + " |")
 
-    lines.extend(["", "`c-direct` is the direct Raven C API baseline: the no-binding floor.", ""])
+    lines.extend(
+        [
+            "",
+            "`c-direct` is the direct Raven C API baseline: the no-binding floor.",
+            "",
+            "`Binary (MB)` is the size of the artifact the benchmark runs: the "
+            "executable for native rows, the sample plus binding Lua sources for "
+            "LuaJIT (not the interpreter), and the self-contained output directory "
+            "for F# JIT (excluding PDB/XML files and `libraven.so`). Shared variants "
+            "exclude the shared `libraven` library; the static F# binary includes it. "
+            "`Binary stripped (MB)` measures native executables after "
+            "`strip --strip-all` on a temporary copy; rows without a native "
+            "executable (LuaJIT) or already stripped (F# AOT/JIT) match `Binary (MB)`.",
+            "",
+        ]
+    )
 
     add_baseline_table(lines, parsed)
     add_table(

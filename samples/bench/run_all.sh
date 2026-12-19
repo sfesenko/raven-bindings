@@ -89,7 +89,119 @@ sha256_file() {
 }
 
 file_bytes() {
-  wc -c < "$1" 2>/dev/null | tr -d ' ' || echo unknown
+  if [[ ! -f "$1" ]]; then
+    echo unknown
+    return 0
+  fi
+  wc -c < "$1" | tr -d ' '
+}
+
+sum_file_bytes() {
+  local total=0 size file
+  for file in "$@"; do
+    size=$(file_bytes "$file")
+    if ! [[ "$size" =~ ^[0-9]+$ ]]; then
+      echo unknown
+      return 0
+    fi
+    total=$((total + size))
+  done
+  echo "$total"
+}
+
+# Size of the deployed F# JIT directory without debug/docs or the shared Raven
+# library, matching the other variants' executable-only measurement.
+dir_bytes() {
+  local total=0 size file
+  while IFS= read -r -d '' file; do
+    size=$(wc -c < "$file" | tr -d ' ')
+    total=$((total + size))
+  done < <(find "$1" -type f \
+    ! -name '*.pdb' ! -name '*.dbg' ! -name '*.xml' ! -name 'libraven.so' \
+    -print0)
+  echo "$total"
+}
+
+native_binary_for() {
+  case "$1" in
+    c-direct)
+      echo "$ROOT/c/widget_factory/widget_factory" ;;
+    nim-shared)
+      echo "$ROOT/nim/widget_factory/widget_factory" ;;
+    nim-static)
+      echo "$ROOT/nim/widget_factory/widget_factory_static" ;;
+    ocaml-dynamic)
+      echo "$ROOT/ocaml/widget_factory/_build/dune-widget_factory/default/widget_factory.exe" ;;
+    ocaml-static)
+      echo "$ROOT/ocaml/widget_factory/_build/dune-widget_factory_static/default/widget_factory_static.exe" ;;
+    fsharp-aot-shared)
+      echo "$ROOT/fsharp/widget_factory/bin/Release/$fsharp_tfm/linux-x64/publish/WidgetFactory" ;;
+    fsharp-aot-static)
+      echo "$ROOT/fsharp/widget_factory/bin/Static/linux-x64/WidgetFactory" ;;
+    *)
+      echo "" ;;
+  esac
+}
+
+binary_bytes_for() {
+  local path
+  case "$1" in
+    luajit)
+      sum_file_bytes \
+        "$ROOT/luajit/widget_factory/widget_factory.lua" \
+        "$BINDINGS_DIR/luajit/raven.lua" \
+        "$BINDINGS_DIR"/luajit/raven/*.lua ;;
+    fsharp-jit)
+      dir_bytes "$ROOT/fsharp/widget_factory/bin/Release/$fsharp_tfm/linux-x64" ;;
+    *)
+      path=$(native_binary_for "$1")
+      if [[ -n "$path" ]]; then
+        file_bytes "$path"
+      else
+        echo unknown
+      fi ;;
+  esac
+}
+
+binary_stripped_bytes_for() {
+  local name=$1 path tmp size
+  path=$(native_binary_for "$name")
+  if [[ -z "$path" ]]; then
+    case "$name" in
+      luajit)
+        # Lua sources, no native binary to strip.
+        binary_bytes_for "$name" ;;
+      fsharp-jit)
+        # Self-contained managed deployment; its native runtime libraries are
+        # already stripped and managed assemblies are not ELF objects.
+        binary_bytes_for "$name" ;;
+      *)
+        echo unknown ;;
+    esac
+    return 0
+  fi
+  if [[ ! -f "$path" ]]; then
+    echo unknown
+    return 0
+  fi
+  if ! command -v strip >/dev/null 2>&1; then
+    echo unknown
+    return 0
+  fi
+  tmp=$(mktemp "${TMPDIR:-/tmp}/raven-bench-strip.XXXXXX") || { echo unknown; return 0; }
+  if ! cp -- "$path" "$tmp" || ! chmod u+w "$tmp"; then
+    rm -f -- "$tmp"
+    echo unknown
+    return 0
+  fi
+  if ! strip --strip-all "$tmp" 2>/dev/null; then
+    rm -f -- "$tmp"
+    echo unknown
+    return 0
+  fi
+  size=$(file_bytes "$tmp")
+  rm -f -- "$tmp"
+  echo "$size"
 }
 
 cpu_model=$(awk -F: '/model name/ {gsub(/^[ \t]+/, "", $2); print $2; exit}' /proc/cpuinfo 2>/dev/null || true)
@@ -146,7 +258,7 @@ cc_version=$(cc --version 2>/dev/null | head -1 || true)
 } > "$HERE/environment.txt"
 
 OUT="$HERE/results.csv"
-echo "variant,iteration,elapsed_s,peak_rss_kb,json" > "$OUT"
+echo "variant,iteration,elapsed_s,peak_rss_kb,binary_bytes,binary_stripped_bytes,json" > "$OUT"
 
 cleanup() { rm -f "$HERE"/.time.* "$HERE"/.out.* "$HERE"/.err.*; }
 trap cleanup EXIT
@@ -155,7 +267,23 @@ FAILED=0
 run_one() {
   local name=$1; shift
   # remaining args: command...
-  local i
+  local binary_bytes binary_stripped_bytes i
+  binary_bytes=$(binary_bytes_for "$name")
+  if ! [[ "$binary_bytes" =~ ^[1-9][0-9]*$ ]]; then
+    echo "run_all.sh: cannot measure binary size for $name (got '$binary_bytes')" >&2
+    FAILED=1
+    binary_bytes=0
+  fi
+  binary_stripped_bytes=$(binary_stripped_bytes_for "$name")
+  if ! [[ "$binary_stripped_bytes" =~ ^[1-9][0-9]*$ ]]; then
+    echo "run_all.sh: cannot measure stripped binary size for $name (got '$binary_stripped_bytes')" >&2
+    FAILED=1
+    binary_stripped_bytes=0
+  elif (( binary_bytes > 0 && binary_stripped_bytes > binary_bytes )); then
+    echo "run_all.sh: stripped size for $name exceeds raw size" >&2
+    FAILED=1
+    binary_stripped_bytes=0
+  fi
   for i in $(seq 1 "$ITERATIONS"); do
     local tfile="$HERE/.time.$name.$i"
     local ofile="$HERE/.out.$name.$i"
@@ -169,7 +297,7 @@ run_one() {
     timing=$(cat "$tfile" 2>/dev/null || true)
     json=$(grep -o 'bench: .*' "$ofile" | sed 's/^bench: //' || true)
     json_csv=${json//\"/\"\"}
-    printf '%s,%s,%s,"%s"\n' "$name" "$i" "$timing" "$json_csv" >> "$OUT"
+    printf '%s,%s,%s,%s,%s,"%s"\n' "$name" "$i" "$timing" "$binary_bytes" "$binary_stripped_bytes" "$json_csv" >> "$OUT"
     echo "$name iter $i: $timing  $json" >&2
     if (( rc != 0 )) || [[ -z "$json" ]]; then
       FAILED=1

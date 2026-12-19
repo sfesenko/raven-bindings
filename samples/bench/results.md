@@ -28,19 +28,21 @@ libraven_static_sha256: 80885ef1ace188ace9e5d0fd6b0bf3e32e7d75ee71ea35d421fa76a9
 
 ## Summary
 
-| Variant | Iters | Elapsed (s) | Peak RSS (MB) |
-| --- | --- | --- | --- |
-| c-direct | 9 | 6.490 | 21.4 |
-| nim-shared | 9 | 6.400 | 21.8 |
-| nim-static | 9 | 5.900 | 21.6 |
-| luajit | 9 | 6.530 | 24.4 |
-| ocaml-dynamic | 9 | 6.780 | 35.7 |
-| ocaml-static | 9 | 6.280 | 32.1 |
-| fsharp-jit | 9 | 6.310 | 62.9 |
-| fsharp-aot-shared | 9 | 6.530 | 30.0 |
-| fsharp-aot-static | 9 | 6.020 | 29.7 |
+| Variant | Iters | Elapsed (s) | Peak RSS (MB) | Binary (MB) | Binary stripped (MB) |
+| --- | --- | --- | --- | --- | --- |
+| c-direct | 9 | 6.490 | 21.4 | 0.03 | 0.03 |
+| nim-shared | 9 | 6.400 | 21.8 | 0.22 | 0.18 |
+| nim-static | 9 | 5.900 | 21.6 | 3.76 | 3.45 |
+| luajit | 9 | 6.530 | 24.4 | 0.33 | 0.33 |
+| ocaml-dynamic | 9 | 6.780 | 35.7 | 7.69 | 4.52 |
+| ocaml-static | 9 | 6.280 | 32.1 | 14.21 | 9.21 |
+| fsharp-jit | 9 | 6.310 | 62.9 | 94.86 | 94.86 |
+| fsharp-aot-shared | 9 | 6.530 | 30.0 | 3.87 | 3.87 |
+| fsharp-aot-static | 9 | 6.020 | 29.7 | 7.11 | 7.11 |
 
 `c-direct` is the direct Raven C API baseline: the no-binding floor.
+
+`Binary (MB)` is the size of the artifact the benchmark runs: the executable for native rows, the sample plus binding Lua sources for LuaJIT (not the interpreter), and the self-contained output directory for F# JIT (excluding PDB/XML files and `libraven.so`). Shared variants exclude the shared `libraven` library; the static F# binary includes it. `Binary stripped (MB)` measures native executables after `strip --strip-all` on a temporary copy; rows without a native executable (LuaJIT) or already stripped (F# AOT/JIT) match `Binary (MB)`.
 
 ## Binding cost relative to C
 
