@@ -42,7 +42,7 @@ for arg in "$@"; do
 done
 
 if ! command -v dotnet >/dev/null 2>&1; then
-  echo "run.sh: the .NET 10 SDK (or later) is required" >&2
+  echo "run.sh: the .NET 11 SDK (or later) is required" >&2
   exit 1
 fi
 
@@ -194,7 +194,7 @@ if [[ ! -f "$LIBRARY" ]]; then
 fi
 
 dotnet build "$HERE/Elmish.Tests.fsproj" --configuration Release --nologo
-OUTPUT="$HERE/bin/Release/net10.0"
+OUTPUT="$HERE/bin/Release/net11.0"
 NAME=$(basename -- "$LIBRARY")
 
 # The binding resolves "raven" through RAVEN_LIBRARY, and P/Invoke also probes

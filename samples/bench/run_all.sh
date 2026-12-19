@@ -111,6 +111,13 @@ nim_version=$(nim --version 2>/dev/null | head -1 || true)
 luajit_version=$(luajit -v 2>&1 | head -1 || true)
 ocaml_version=$(opam exec -- ocamlc -version 2>/dev/null || ocamlc -version 2>/dev/null || true)
 dotnet_version=$(dotnet --version 2>/dev/null || true)
+dotnet_runtime=$(dotnet --list-runtimes 2>/dev/null | awk '$1 == "Microsoft.NETCore.App" { print $2; exit }' || true)
+fsharp_tfm=$(sed -n 's:.*<TargetFramework>\(.*\)</TargetFramework>.*:\1:p' \
+  "$ROOT/fsharp/widget_factory/WidgetFactory.fsproj" | head -n 1)
+if [[ -z "$fsharp_tfm" ]]; then
+  echo "run_all.sh: could not read the F# target framework" >&2
+  exit 1
+fi
 python_version=$(python3 --version 2>&1 || true)
 cc_version=$(cc --version 2>/dev/null | head -1 || true)
 
@@ -126,6 +133,8 @@ cc_version=$(cc --version 2>/dev/null | head -1 || true)
   echo "luajit: $luajit_version"
   echo "ocaml: $ocaml_version"
   echo "dotnet: $dotnet_version"
+  echo "dotnet_runtime: $dotnet_runtime"
+  echo "fsharp_tfm: $fsharp_tfm"
   echo "python: $python_version"
   echo "cc: $cc_version"
   echo "libraven: $RAVEN_SHARED"
@@ -191,8 +200,8 @@ if (( BUILD )); then
   fi
   (cd "$ROOT/fsharp/widget_factory" && \
     dotnet publish WidgetFactory.fsproj -c Release -r linux-x64 --self-contained true)
-  cp "$RAVEN_SHARED" "$ROOT/fsharp/widget_factory/bin/Release/net10.0/linux-x64/publish/libraven.so"
-  cp "$RAVEN_SHARED" "$ROOT/fsharp/widget_factory/bin/Release/net10.0/linux-x64/libraven.so"
+  cp "$RAVEN_SHARED" "$ROOT/fsharp/widget_factory/bin/Release/$fsharp_tfm/linux-x64/publish/libraven.so"
+  cp "$RAVEN_SHARED" "$ROOT/fsharp/widget_factory/bin/Release/$fsharp_tfm/linux-x64/libraven.so"
   (cd "$ROOT/fsharp/widget_factory" && \
     dotnet publish WidgetFactory.fsproj -c Release -r linux-x64 --self-contained true \
       -p:RavenStatic=true -p:RavenStaticLibrary="$RAVEN_STATIC" \
@@ -219,11 +228,11 @@ run_one "ocaml-static" bash -c "cd \"$ROOT/ocaml/widget_factory\" && exec env BE
 
 # F# JIT
 run_one "fsharp-jit" env RAVEN_LIBRARY="$RAVEN_SHARED" BENCH_VARIANT=jit DOTNET_ROLL_FORWARD=Major \
-  dotnet "$ROOT/fsharp/widget_factory/bin/Release/net10.0/linux-x64/WidgetFactory.dll" --bench
+  dotnet "$ROOT/fsharp/widget_factory/bin/Release/$fsharp_tfm/linux-x64/WidgetFactory.dll" --bench
 
 # F# AOT shared
 run_one "fsharp-aot-shared" env RAVEN_LIBRARY="$RAVEN_SHARED" BENCH_VARIANT=aot \
-  "$ROOT/fsharp/widget_factory/bin/Release/net10.0/linux-x64/publish/WidgetFactory" --bench
+  "$ROOT/fsharp/widget_factory/bin/Release/$fsharp_tfm/linux-x64/publish/WidgetFactory" --bench
 
 # F# AOT static
 run_one "fsharp-aot-static" env BENCH_VARIANT=static \

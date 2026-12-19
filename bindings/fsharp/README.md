@@ -30,7 +30,7 @@ every push.
 
 ## Requirements
 
-- .NET 10 SDK or later.
+- .NET 11 SDK or later.
 - For the default shared build, the shared Raven library (`libraven.so`,
   `libraven.dylib` or `raven.dll`), built with `-DRAVEN_BUILD_SHARED=ON`.
 - For static Native AOT publishing, a static Raven archive (`libraven.a` or
