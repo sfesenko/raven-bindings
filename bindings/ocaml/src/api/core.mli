@@ -61,3 +61,6 @@ val timer_start :
     a call from another thread is refused by Raven and leaves the timer
     running. *)
 val timer_stop : Types.timer -> unit
+
+(** [dispose_timer timer] is [timer_stop timer]. *)
+val dispose_timer : Types.timer -> unit

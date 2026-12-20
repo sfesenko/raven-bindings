@@ -31,12 +31,55 @@ let epoch_mask = 0x3fffffff
 let next_epoch = ref 0
 let current_epoch = ref 0
 
+(* Destroyed handles are remembered per handle kind as immutable sets in
+   atomic cells: writes are rare (destroy is low frequency), reads are
+   lock-free persistent-set lookups, and shutdown/init clears all sets so
+   they never grow across sessions. *)
+module Packed_set = Set.Make (struct
+  type t = int
+  let compare = compare
+end)
+
+let destroyed_windows = Atomic.make Packed_set.empty
+let destroyed_widgets = Atomic.make Packed_set.empty
+let destroyed_fonts = Atomic.make Packed_set.empty
+let destroyed_textures = Atomic.make Packed_set.empty
+let destroyed_documents = Atomic.make Packed_set.empty
+let destroyed_xml_nodes = Atomic.make Packed_set.empty
+let destroyed_shaders = Atomic.make Packed_set.empty
+let destroyed_resources = Atomic.make Packed_set.empty
+let destroyed_timers = Atomic.make Packed_set.empty
+
+let destroyed_sets = [
+  destroyed_windows; destroyed_widgets; destroyed_fonts;
+  destroyed_textures; destroyed_documents; destroyed_xml_nodes;
+  destroyed_shaders; destroyed_resources; destroyed_timers;
+]
+
+let clear_destroyed () =
+  List.iter (fun cell -> Atomic.set cell Packed_set.empty) destroyed_sets
+
+let mark_destroyed set packed =
+  if packed <> 0 then
+    let rec add () =
+      let current = Atomic.get set in
+      if Packed_set.mem packed current then ()
+      else if not (Atomic.compare_and_set set current
+                    (Packed_set.add packed current)) then add ()
+    in
+    add ()
+
+let was_destroyed set packed = Packed_set.mem packed (Atomic.get set)
+
 let begin_session () =
   if !next_epoch = epoch_mask then next_epoch := 1
   else incr next_epoch;
-  current_epoch := !next_epoch
+  current_epoch := !next_epoch;
+  clear_destroyed ()
 
-let end_session () = current_epoch := 0
+let end_session () =
+  current_epoch := 0;
+  clear_destroyed ()
 
 let current_session_epoch () = !current_epoch
 
@@ -65,19 +108,29 @@ let timer_of_rid rid = timer_of_packed (handle_of_rid rid)
 let raw_rid_of_packed packed =
   Unsigned.UInt32.of_int (packed land rid_mask)
 
-let rid_of_packed packed =
-  if is_valid_handle packed then raw_rid_of_packed packed
+let rid_of_packed_with destroyed packed =
+  if is_valid_handle packed && not (was_destroyed destroyed packed) then
+    raw_rid_of_packed packed
   else Raven_common.Types.r_invalid_id
 
-let window_to_rid handle = rid_of_packed (window_to_packed handle)
-let widget_to_rid handle = rid_of_packed (widget_to_packed handle)
-let font_to_rid handle = rid_of_packed (font_to_packed handle)
-let texture_to_rid handle = rid_of_packed (texture_to_packed handle)
-let document_to_rid handle = rid_of_packed (document_to_packed handle)
-let xml_node_to_rid handle = rid_of_packed (xml_node_to_packed handle)
-let shader_to_rid handle = rid_of_packed (shader_to_packed handle)
-let resource_to_rid handle = rid_of_packed (resource_to_packed handle)
-let timer_to_rid handle = rid_of_packed (timer_to_packed handle)
+let window_to_rid handle =
+  rid_of_packed_with destroyed_windows (window_to_packed handle)
+let widget_to_rid handle =
+  rid_of_packed_with destroyed_widgets (widget_to_packed handle)
+let font_to_rid handle =
+  rid_of_packed_with destroyed_fonts (font_to_packed handle)
+let texture_to_rid handle =
+  rid_of_packed_with destroyed_textures (texture_to_packed handle)
+let document_to_rid handle =
+  rid_of_packed_with destroyed_documents (document_to_packed handle)
+let xml_node_to_rid handle =
+  rid_of_packed_with destroyed_xml_nodes (xml_node_to_packed handle)
+let shader_to_rid handle =
+  rid_of_packed_with destroyed_shaders (shader_to_packed handle)
+let resource_to_rid handle =
+  rid_of_packed_with destroyed_resources (resource_to_packed handle)
+let timer_to_rid handle =
+  rid_of_packed_with destroyed_timers (timer_to_packed handle)
 
 (* Callers that already checked [is_valid_<kind>] use these to avoid a second
    mask+epoch check. *)
@@ -91,15 +144,46 @@ let shader_raw_rid handle = raw_rid_of_packed (shader_to_packed handle)
 let resource_raw_rid handle = raw_rid_of_packed (resource_to_packed handle)
 let timer_raw_rid handle = raw_rid_of_packed (timer_to_packed handle)
 
-let is_valid_window handle = is_valid_handle (window_to_packed handle)
-let is_valid_widget handle = is_valid_handle (widget_to_packed handle)
-let is_valid_font handle = is_valid_handle (font_to_packed handle)
-let is_valid_texture handle = is_valid_handle (texture_to_packed handle)
-let is_valid_document handle = is_valid_handle (document_to_packed handle)
-let is_valid_xml_node handle = is_valid_handle (xml_node_to_packed handle)
-let is_valid_shader handle = is_valid_handle (shader_to_packed handle)
-let is_valid_resource handle = is_valid_handle (resource_to_packed handle)
-let is_valid_timer handle = is_valid_handle (timer_to_packed handle)
+let is_valid_with destroyed packed =
+  is_valid_handle packed && not (was_destroyed destroyed packed)
+
+let is_valid_window handle =
+  is_valid_with destroyed_windows (window_to_packed handle)
+let is_valid_widget handle =
+  is_valid_with destroyed_widgets (widget_to_packed handle)
+let is_valid_font handle =
+  is_valid_with destroyed_fonts (font_to_packed handle)
+let is_valid_texture handle =
+  is_valid_with destroyed_textures (texture_to_packed handle)
+let is_valid_document handle =
+  is_valid_with destroyed_documents (document_to_packed handle)
+let is_valid_xml_node handle =
+  is_valid_with destroyed_xml_nodes (xml_node_to_packed handle)
+let is_valid_shader handle =
+  is_valid_with destroyed_shaders (shader_to_packed handle)
+let is_valid_resource handle =
+  is_valid_with destroyed_resources (resource_to_packed handle)
+let is_valid_timer handle =
+  is_valid_with destroyed_timers (timer_to_packed handle)
+
+let mark_window_destroyed handle =
+  mark_destroyed destroyed_windows (window_to_packed handle)
+let mark_widget_destroyed handle =
+  mark_destroyed destroyed_widgets (widget_to_packed handle)
+let mark_font_destroyed handle =
+  mark_destroyed destroyed_fonts (font_to_packed handle)
+let mark_texture_destroyed handle =
+  mark_destroyed destroyed_textures (texture_to_packed handle)
+let mark_document_destroyed handle =
+  mark_destroyed destroyed_documents (document_to_packed handle)
+let mark_xml_node_destroyed handle =
+  mark_destroyed destroyed_xml_nodes (xml_node_to_packed handle)
+let mark_shader_destroyed handle =
+  mark_destroyed destroyed_shaders (shader_to_packed handle)
+let mark_resource_destroyed handle =
+  mark_destroyed destroyed_resources (resource_to_packed handle)
+let mark_timer_destroyed handle =
+  mark_destroyed destroyed_timers (timer_to_packed handle)
 
 let is_valid_target = function
   | Types.Window_target window -> is_valid_window window
@@ -123,3 +207,24 @@ let is_valid_rid rid =
 let event_window_close = "window.close"
 let event_core_device_reset = "core.device_reset"
 let event_xml_reload = "xml.reload"
+
+(* Called by the generated destroy/clear wrappers after the native call, and
+   by handwritten wrappers that destroy content. Widget destroy forgets only
+   that widget's keys; window/container clears use the full validity sweep.
+   The 60-frame sweep remains a backstop for objects destroyed through raw
+   calls. *)
+let prune_events () =
+  if Raw_core.ris_initialized () && Raw_core.ris_ui_thread () then
+    Event_registry.prune ()
+
+let after_destroy () = prune_events ()
+
+let after_widget_destroy handle =
+  mark_widget_destroyed handle;
+  if Raw_core.ris_initialized () && Raw_core.ris_ui_thread () then
+    Event_registry.forget_widget (widget_raw_rid handle)
+
+let after_window_destroy handle =
+  mark_window_destroyed handle;
+  if Raw_core.ris_initialized () && Raw_core.ris_ui_thread () then
+    Event_registry.forget_window (window_raw_rid handle)

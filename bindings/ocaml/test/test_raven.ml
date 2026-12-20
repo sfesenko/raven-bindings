@@ -307,6 +307,189 @@ let () =
             let no_child = Widget.get_child label 0 = None in
             Window.destroy window;
             before && content && no_parent && no_child));
+  check "double dispose is safe and dispose-then-use is inert"
+    (match Window.create "dispose" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.create Types.Widget_type.Label with
+          | Error _ -> false
+          | Ok label ->
+              Widget.dispose label;
+              Widget.destroy label;
+              Widget.set_name label "after";
+              let widget_inert =
+                Widget.get_name label = "" && not (Widget.is_valid label)
+              in
+              let sub = Events.Window.on_resize window (fun _ _ -> ()) in
+              Subscription.dispose sub;
+              Window.dispose window;
+              Window.destroy window;
+              Window.set_title window "after";
+              let window_inert =
+                Window.get_title window = "" && not (Window.is_valid window)
+              in
+              let texture_ok =
+                match
+                  Resources.texture_create_from_svg
+                    "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'><rect width='2' height='2' fill='red'/></svg>"
+                    2.0
+                with
+                | Ok texture ->
+                    Resources.texture_dispose texture;
+                    Resources.texture_destroy texture;
+                    not (Resources.texture_is_valid texture)
+                | Error _ -> false
+              in
+              let timer_ok =
+                match
+                  Core.timer_start 10.0 ~repeating:false (fun () -> ())
+                with
+                | Ok timer ->
+                    Core.dispose_timer timer;
+                    Core.timer_stop timer;
+                    true
+                | Error _ -> false
+              in
+              widget_inert && window_inert && texture_ok && timer_ok));
+  check "destroyed handles are inert without native errors"
+    (let errors = ref 0 in
+     Error.set_callback (Some (fun _ -> incr errors));
+     ignore (Error.get_last ());
+     let widget_ok =
+       match Widget.create Types.Widget_type.Label with
+       | Error _ -> false
+       | Ok label ->
+           let copy = label in
+           Widget.destroy label;
+           Widget.destroy copy;
+           Widget.set_name copy "after";
+           Controls.label_set_text copy "after";
+           let ok =
+             Widget.get_name copy = ""
+             && Controls.label_get_text copy = ""
+             && not (Widget.is_valid copy)
+             && Raw.Handle.widget_to_rid copy = Raw.Types.r_invalid_id
+           in
+           ok
+     in
+     let window_ok =
+       match Window.create "destroyed-inert" ~width:120 ~height:80 with
+       | Error _ -> false
+       | Ok window ->
+           let copy = window in
+           Window.dispose window;
+           Window.destroy copy;
+           Window.set_title copy "after";
+           let ok =
+             Window.get_title copy = ""
+             && Window.get_size copy = (0, 0)
+             && not (Window.is_valid copy)
+             && Raw.Handle.window_to_rid copy = Raw.Types.r_invalid_id
+           in
+           ok
+     in
+     let texture_ok =
+       match
+         Resources.texture_create_from_svg
+           "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'><rect width='2' height='2' fill='red'/></svg>"
+           2.0
+       with
+       | Error _ -> false
+       | Ok texture ->
+           Resources.texture_destroy texture;
+           Resources.texture_dispose texture;
+           not (Resources.texture_is_valid texture)
+           && Raw.Handle.texture_to_rid texture = Raw.Types.r_invalid_id
+     in
+     let document_ok =
+       match Xml.document_create "Window" with
+       | Error _ -> false
+       | Ok document ->
+           Xml.document_destroy document;
+           Xml.document_destroy document;
+           let ok =
+             Xml.document_get_root document = None
+             && not (Xml.document_is_valid document)
+             && Raw.Handle.document_to_rid document = Raw.Types.r_invalid_id
+           in
+           ok
+     in
+     let pdf_ok =
+       match Controls.pdf_document_create () with
+       | Error _ -> false
+       | Ok document ->
+           Controls.pdf_document_delete document;
+           Controls.pdf_document_dispose document;
+           Controls.pdf_document_set_title document "after";
+           let ok =
+             Controls.pdf_document_get_page_count document = 0
+             && Raw.Handle.resource_to_rid document = Raw.Types.r_invalid_id
+           in
+           ok
+     in
+     let tray_ok =
+       match Shell.tray_create () with
+       | Error _ -> true
+       | Ok tray ->
+           Shell.tray_destroy tray;
+           Shell.tray_dispose tray;
+           not (Shell.tray_is_valid tray)
+           && Raw.Handle.resource_to_rid tray = Raw.Types.r_invalid_id
+     in
+     let timer_ok =
+       match Core.timer_start 10.0 ~repeating:false (fun () -> ()) with
+       | Error _ -> false
+       | Ok timer ->
+           Core.dispose_timer timer;
+           Core.timer_stop timer;
+           Raw.Handle.timer_to_rid timer = Raw.Types.r_invalid_id
+     in
+     let content_ok =
+       match Window.create "destroyed-content" ~width:120 ~height:80 with
+       | Error _ -> false
+       | Ok window ->
+           (match Widget.create Types.Widget_type.Label,
+                  Widget.create Types.Widget_type.Label with
+            | Ok old_content, Ok fresh_content ->
+                Window.set_content ~window ~widget:old_content;
+                Window.set_content ~window ~widget:fresh_content;
+                Widget.set_name old_content "after";
+                let replaced_ok =
+                  Widget.get_name old_content = ""
+                  && not (Widget.is_valid old_content)
+                in
+                let children_ok =
+                  match Widget.create Types.Widget_type.Vbox,
+                        Widget.create Types.Widget_type.Label with
+                  | Ok parent, Ok child ->
+                      let added =
+                        match Widget.add_child ~parent ~child with
+                        | Ok _ -> true
+                        | Error _ -> false
+                      in
+                      Widget.clear_children parent;
+                      Widget.set_name child "after";
+                      let ok =
+                        added
+                        && Widget.get_name child = ""
+                        && not (Widget.is_valid child)
+                        && Widget.get_child_count parent = 0
+                      in
+                      Widget.destroy parent;
+                      ok
+                  | _ -> false
+                in
+                Widget.destroy fresh_content;
+                Window.destroy window;
+                replaced_ok && children_ok
+            | _ -> false)
+     in
+     let reported_errors = !errors in
+     let last_error = Error.get_last () in
+     Error.set_callback None;
+     widget_ok && window_ok && texture_ok && document_ok && pdf_ok
+     && tray_ok && timer_ok && content_ok
+     && reported_errors = 0 && last_error = None);
   check "Window.clear_content destroys the content"
     (match Window.create "clear-content" ~width:120 ~height:80 with
      | Error _ -> false
@@ -530,6 +713,33 @@ let () =
           | None -> ());
          Window.destroy window;
          !painted
+     | _ -> false);
+  check "painter use after the paint callback is rejected"
+    (match Window.create "custom-paint-escape" ~width:200 ~height:120,
+           Widget.create Types.Widget_type.Custom with
+     | Ok window, Ok widget ->
+         Window.set_content ~window ~widget;
+         let escaped = ref None in
+         let subscription =
+           Custom.on_paint widget (fun painter ~width:_ ~height:_ ->
+               if !escaped = None then escaped := Some painter)
+         in
+         Widget.invalidate widget;
+         ignore (Core.draw_frame ());
+         Subscription.dispose subscription;
+         let rejected =
+           match !escaped with
+           | None -> false
+           | Some painter ->
+               (try
+                  Painter.rect painter
+                    { Rect.x = 0.0; y = 0.0; width = 1.0; height = 1.0 }
+                    ~radius:0.0 (Color.rgba 0.0 0.0 0.0 1.0);
+                  false
+                with Assert_failure _ -> true)
+         in
+         Window.destroy window;
+         rejected
      | _ -> false);
   check "custom paint disposal from another domain stops callbacks"
     (match Window.create "custom-paint-domain" ~width:200 ~height:120,
@@ -945,6 +1155,74 @@ let () =
               let pruned = Testing.test_event_count () <= before in
               Subscription.dispose subscription;
               bound && pruned));
+  check "destroy prunes the event registry without a frame"
+    (let before = Testing.test_event_count () in
+     match Window.create_from_xml
+             "<Window Title='event-destroy-hook' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let button_subscription =
+                Events.Button.on_clicked button (fun () -> ())
+              in
+              let window_subscription =
+                Events.Window.on_resize window (fun _ _ -> ())
+              in
+              let bound = Testing.test_event_count () = before + 2 in
+              Widget.destroy button;
+              let after_widget = Testing.test_event_count () = before + 1 in
+              Window.destroy window;
+              let after_window = Testing.test_event_count () = before in
+              Subscription.dispose button_subscription;
+              Subscription.dispose window_subscription;
+              bound && after_widget && after_window));
+  check "destroy+recreate does not inherit an old event handler"
+    (let before = Testing.test_event_count () in
+     match Window.create "event-recreate" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let old_fired = ref 0 in
+         let new_fired = ref 0 in
+         let result =
+           match Controls.button_create "same" with
+           | Error _ -> false
+           | Ok old_button ->
+               Window.set_content ~window ~widget:old_button;
+               let old_subscription =
+                 Events.Button.on_clicked old_button
+                   (fun () -> incr old_fired)
+               in
+               Widget.destroy old_button;
+               let pruned_after_destroy =
+                 Testing.test_event_count () = before
+               in
+               (match Controls.button_create "same" with
+                | Error _ -> false
+                | Ok fresh_button ->
+                    Window.set_content ~window ~widget:fresh_button;
+                    let fresh_subscription =
+                      Events.Button.on_clicked fresh_button
+                        (fun () -> incr new_fired)
+                    in
+                    (* Disposing the old subscription must not disturb the
+                       fresh entry for a reused raw id. *)
+                    Subscription.dispose old_subscription;
+                    let registered =
+                      Testing.test_event_count () = before + 1
+                    in
+                    ignore (Testing.test_click fresh_button);
+                    let isolated =
+                      !new_fired = 1 && !old_fired = 0
+                    in
+                    Subscription.dispose fresh_subscription;
+                    pruned_after_destroy && registered && isolated)
+         in
+         Window.destroy window;
+         result && Testing.test_event_count () = before);
   check "poll_events also prunes destroyed callbacks"
     (let before = Testing.test_event_count () in
      match Window.create_from_xml
@@ -1037,7 +1315,9 @@ let () =
                 Events.Button.on_clicked button (fun () -> ())
               in
               let bound = Testing.test_event_count () = before + 1 in
-              Window.destroy window;
+              (* Raw destroy bypasses the typed hook; the 60-frame sweep is
+                 the backstop and must stay on the UI thread. *)
+              Raw.Window.rwindow_destroy (Raw.Handle.window_to_rid window);
               let worker =
                 Domain.spawn (fun () ->
                     for _ = 1 to 60 do
@@ -1244,6 +1524,66 @@ let () =
   in
   check "Raw.Helpers.funptr retains closures created from several domains"
     concurrent_ok;
+  let retained_before = Raw.Helpers.Callback.retained_count () in
+  let token = Raw.Helpers.Callback.retain (ref ()) in
+  let retained_one =
+    Raw.Helpers.Callback.retained_count () = retained_before + 1
+  in
+  Raw.Helpers.Callback.release token;
+  Raw.Helpers.Callback.release token;
+  let released = Raw.Helpers.Callback.retained_count () = retained_before in
+  let scoped_released =
+    (try
+       Raw.Helpers.Callback.with_retained (ref ()) (fun _ ->
+           failwith "scoped retention")
+     with Failure _ -> ());
+    Raw.Helpers.Callback.retained_count () = retained_before
+  in
+  check "Callback retention is scoped and releasable"
+    (retained_one && released && scoped_released);
+  let scoped_result, scoped_weak =
+    let marker = ref () in
+    let weak = Weak.create 1 in
+    Weak.set weak 0 (Some marker);
+    let result =
+      Raw.Helpers.Callback.with_funptr ~runtime_lock:false function_type
+        (fun value ->
+           ignore (Sys.opaque_identity marker);
+           value + 1)
+        (fun pointer ->
+           let callable =
+             Ctypes.coerce (Ctypes.static_funptr function_type)
+               (Foreign.funptr function_type) pointer
+           in
+           callable 41)
+    in
+    (result, weak)
+  in
+  for _ = 1 to 3 do
+    Gc.full_major ();
+    Gc.compact ()
+  done;
+  check "Callback.with_funptr runs and frees its closure"
+    (scoped_result = 42 && not (Weak.check scoped_weak 0));
+  let dropped_weak =
+    let marker = ref () in
+    let weak = Weak.create 1 in
+    Weak.set weak 0 (Some marker);
+    let pointer =
+      Raw.Helpers.funptr ~runtime_lock:false function_type
+        (fun value ->
+           ignore (Sys.opaque_identity marker);
+           value + 1)
+    in
+    ignore (Sys.opaque_identity pointer);
+    weak
+  in
+  for _ = 1 to 3 do
+    Gc.full_major ();
+    Gc.compact ()
+  done;
+  check "Helpers.funptr frees its closure when the pointer is dropped"
+    (not (Weak.check dropped_weak 0));
   check "rtimezone_get_offset takes NULL for the system zone"
     (Locale.timezone_get_offset None 0.0
      = Locale.timezone_get_offset (Some "") 0.0);
@@ -1703,6 +2043,15 @@ let () =
          in
          Window.destroy window;
          result);
+  let stale_ref =
+    match Window.create_from_xml
+            "<Window Title='stale-ref' Width='120' Height='80'><Label Name='target' Text='one'/></Window>" with
+    | Error _ -> None
+    | Ok window ->
+        let reference = Widget_ref.create window "target" in
+        ignore (Widget_ref.get reference);
+        Some reference
+  in
   let stale_window =
     match Window.create "stale-session" ~width:120 ~height:80 with
     | Ok window -> Some window
@@ -1766,8 +2115,52 @@ let () =
                Window.destroy window;
                size = (80, 60) && title_ok
          in
+         let ref_gone =
+           match stale_ref with
+           | None -> false
+           | Some reference ->
+               ignore (Error.get_last ());
+               let result = Widget_ref.get reference in
+               result = None && Error.get_last () = None
+         in
          Core.shutdown ();
-         stale_ok && fresh_ok);
+         stale_ok && fresh_ok && ref_gone);
+  let cycles_ok = ref true in
+  for _ = 1 to 5 do
+    match Core.init ~desc () with
+    | Error _ -> cycles_ok := false
+    | Ok () ->
+        Window.state_set_path (Some state_file);
+        (match Window.create_from_xml
+                 "<Window Title='cycle' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+         | Error _ -> cycles_ok := false
+         | Ok window ->
+             (match Widget.find (Types.Window_target window) "button" with
+              | None -> cycles_ok := false
+              | Some button ->
+                  let subscription =
+                    Events.Button.on_clicked button (fun () -> ())
+                  in
+                  let action = Action.bind "cycle.action" (fun _ _ -> ()) in
+                  let timer =
+                    Core.timer_start 100.0 ~repeating:false (fun () -> ())
+                  in
+                  Error.set_callback (Some (fun _ -> ()));
+                  if Testing.test_event_count () <> 1 then cycles_ok := false;
+                  Core.shutdown ();
+                  Subscription.dispose subscription;
+                  (match action with
+                   | Ok action -> Subscription.dispose action
+                   | Error _ -> ());
+                  (match timer with
+                   | Ok timer -> Core.dispose_timer timer
+                   | Error _ -> ());
+                  Error.set_callback None;
+                  if Testing.test_event_count () <> 0 then cycles_ok := false)
+         )
+  done;
+  check "repeated init/shutdown does not grow event registry entries"
+    !cycles_ok;
   if Sys.file_exists state_file then Sys.remove state_file;
   if !failures > 0 then begin
     Printf.printf "raven tests: %d failed\n%!" !failures;

@@ -71,13 +71,139 @@ local function is_valid(raw, class, id)
 	return raw.Rwidget_is_valid(id) ~= 0
 end
 
+local function is_handle_valid(raw, id)
+	return raw.Rwidget_is_valid(id) ~= 0 or raw.Rwindow_is_valid(id) ~= 0
+end
+
+local function release_registry(app, id)
+	local registry = app._callbacks[id]
+	if not registry then return end
+	app._callbacks[id] = nil
+	for _, bound in pairs(registry) do
+		if bound.callback and app._release then app:_release(bound.callback) end
+	end
+end
+
+local function forget_id(app, id)
+	release_registry(app, id)
+	local cached = app._wrappers[id]
+	if cached then rawset(cached, "_disposed", true) end
+	app._wrappers[id] = nil
+end
+
+local function prune_ids(app, ids)
+	for id in pairs(ids) do
+		forget_id(app, id)
+	end
+end
+
+-- Snapshot the id and descendants before a native call destroys them. The
+-- typed destroy/content/close hooks prune exactly these known ids afterwards;
+-- there is no per-destroy sweep of every managed handle.
+local function collect_widget_subtree(raw, id, skip_id, out)
+	out = out or {}
+	if id == nil or id == 0 or id == raw.R_INVALID_ID or id == skip_id or out[id] then
+		return out
+	end
+	out[id] = true
+	local count = raw.Rwidget_get_child_count(id)
+	for index = 0, count - 1 do
+		collect_widget_subtree(raw, raw.Rwidget_get_child(id, index), skip_id, out)
+	end
+	return out
+end
+
+local function collect_window_subtree(raw, id, skip_id, out)
+	out = out or {}
+	if id == nil or id == 0 or id == raw.R_INVALID_ID or id == skip_id or out[id] then
+		return out
+	end
+	out[id] = true
+	local content = raw.Rwindow_get_content(id)
+	if content ~= nil and content ~= 0 and content ~= raw.R_INVALID_ID and content ~= skip_id then
+		collect_widget_subtree(raw, content, skip_id, out)
+	end
+	return out
+end
+
+local function handle_is_valid(app, id)
+	local cached = app._wrappers[id]
+	local raw = app._raw
+	if cached then
+		return is_valid(raw, rawget(cached, "_class"), id)
+	end
+	return is_handle_valid(raw, id)
+end
+
+-- Fallback sweep for native paths with no typed hook (an OS close dispatched
+-- inside the frame loop, a widget destroyed by an event handler, ...). Typed
+-- paths use the targeted snapshot/prune helpers above.
+local function sweep_dead(app)
+	if not app or app._closed or app._epoch == 0 then return false end
+	local dead_callbacks = {}
+	for id in pairs(app._callbacks) do
+		if not handle_is_valid(app, id) then dead_callbacks[#dead_callbacks + 1] = id end
+	end
+	for index = 1, #dead_callbacks do
+		release_registry(app, dead_callbacks[index])
+	end
+	local dead_wrappers = {}
+	for id in pairs(app._wrappers) do
+		if not handle_is_valid(app, id) then dead_wrappers[#dead_wrappers + 1] = id end
+	end
+	for index = 1, #dead_wrappers do
+		local id = dead_wrappers[index]
+		local cached = app._wrappers[id]
+		if cached then rawset(cached, "_disposed", true) end
+		app._wrappers[id] = nil
+	end
+	return #dead_callbacks > 0 or #dead_wrappers > 0
+end
+
+function M.prune_dead(app)
+	return sweep_dead(app)
+end
+
+local function destroy_object(self, raw, fn)
+	if rawget(self, "_disposed") then return self end
+	local app = rawget(self, "_app")
+	local id = rawget(self, "_id")
+	if not app then
+		fn(id)
+		rawset(self, "_disposed", true)
+		return self
+	end
+	if app._closed or app._epoch == 0 or rawget(self, "_epoch") ~= app._epoch then
+		rawset(self, "_disposed", true)
+		if app._wrappers and app._wrappers[id] == self then app._wrappers[id] = nil end
+		return self
+	end
+	local class = rawget(self, "_class")
+	if not is_valid(raw, class, id) then
+		sweep_dead(app)
+		rawset(self, "_disposed", true)
+		return self
+	end
+	local ids
+	if class.kind == "window" then
+		ids = collect_window_subtree(raw, id, nil)
+	else
+		ids = collect_widget_subtree(raw, id, nil)
+	end
+	fn(id)
+	rawset(self, "_disposed", true)
+	prune_ids(app, ids)
+	return self
+end
+
 function M.check(object)
 	local app = rawget(object, "_app")
 	if not app then return end
 	local class = rawget(object, "_class")
 	local id = rawget(object, "_id")
 	local epoch = rawget(object, "_epoch")
-	if app._closed or app._epoch == 0 or epoch ~= app._epoch
+	if rawget(object, "_disposed") or app._closed or app._epoch == 0
+			or epoch ~= app._epoch
 			or not is_valid(app._raw, class, id) then
 		error(("%s %s is gone"):format(class.name, tostring(id)), 3)
 	end
@@ -181,6 +307,11 @@ local function compile_method(raw, class, name, spec)
 	end
 
 	local fn = assert(raw[spec.fn], "no C function " .. tostring(spec.fn))
+	if name == "destroy" then
+		return function(self)
+			return destroy_object(self, raw, fn)
+		end
+	end
 	local args = spec.args or {}
 	local returns = spec.returns
 	return function(self, ...)
@@ -190,7 +321,36 @@ local function compile_method(raw, class, name, spec)
 		for index, kind in ipairs(args) do
 			converted[index] = convert_to(raw, kind, given[index])
 		end
-		local result = fn(rawget(self, "_id"), unpack(converted))
+		local app = rawget(self, "_app")
+		local id = rawget(self, "_id")
+		local prune_after, target_window, target_id
+		if class.kind == "window" and name == "close" then
+			prune_after = collect_window_subtree(raw, id, nil)
+			target_window = true
+			target_id = id
+		elseif name == "set_node_content" and raw.Rnode_graph_get_node_content then
+			local old = raw.Rnode_graph_get_node_content(id, converted[1])
+			if old ~= nil and old ~= 0 and old ~= raw.R_INVALID_ID then
+				prune_after = collect_widget_subtree(raw, old, nil)
+				target_id = old
+			end
+		elseif name == "close_panel" then
+			local panel = converted[1]
+			if panel ~= nil and panel ~= 0 and panel ~= raw.R_INVALID_ID then
+				prune_after = collect_widget_subtree(raw, panel, nil)
+				target_id = panel
+			end
+		end
+		local result = fn(id, unpack(converted))
+		if prune_after and app then
+			local alive
+			if target_window then
+				alive = raw.Rwindow_is_valid(target_id) ~= 0
+			else
+				alive = raw.Rwidget_is_valid(target_id) ~= 0
+			end
+			if not alive then prune_ids(app, prune_after) end
+		end
 		if returns then return convert_from(raw, returns, result) end
 		return result
 	end
@@ -206,18 +366,25 @@ local function compile_event(raw, class, name, spec)
 		local app = rawget(self, "_app")
 		if not app then error("events need an App", 2) end
 		local id = rawget(self, "_id")
-		local registry = app._callbacks[id] or {}
-		app._callbacks[id] = registry
+		local registry = app._callbacks[id]
 
 		if handler == nil then
 			fn(id, nil, nil)
-			local previous = registry[name]
-			registry[name] = nil
+			local previous
+			if registry then
+				previous = registry[name]
+				registry[name] = nil
+				if next(registry) == nil then app._callbacks[id] = nil end
+			end
 			if previous and previous.callback and app._release then app:_release(previous.callback) end
 			return self
 		end
 		if type(handler) ~= "function" then
 			error(("%s:%s expects a function or nil"):format(class.name, method), 2)
+		end
+		if not registry then
+			registry = {}
+			app._callbacks[id] = registry
 		end
 
 		local argc = #args
@@ -365,12 +532,20 @@ local object_mt = {
 	end,
 	__eq = function(a, b)
 		return rawget(a, "_app") == rawget(b, "_app")
+			and rawget(a, "_disposed") == rawget(b, "_disposed")
 			and rawget(a, "_epoch") == rawget(b, "_epoch")
 			and rawget(a, "_id") == rawget(b, "_id")
 			and rawget(a, "_class") == rawget(b, "_class")
 	end,
 }
 
+-- Wrapper objects have no __gc finalizer. LuaJIT does not run table finalizers
+-- by default, and freeing native widgets from GC could call C at arbitrary
+-- points (including while a callback is still on the stack) and let a reused
+-- raw id alias a dead wrapper. Destroy widgets explicitly with :destroy();
+-- App:run()/App:shutdown() release queued callbacks. Typed close/content
+-- replacement prune their known subtrees directly; App:step sweeps anything
+-- destroyed natively during event dispatch.
 function M.new_object(app, id, class)
 	local epoch = app and app._epoch or 0
 	return setmetatable({ _app = app, _id = id, _class = class, _epoch = epoch }, object_mt)
@@ -437,7 +612,7 @@ end
 
 M.specials.is_valid = function(self)
 	local app = app_of(self)
-	if not app or app._closed or app._epoch == 0
+	if rawget(self, "_disposed") or not app or app._closed or app._epoch == 0
 			or rawget(self, "_epoch") ~= app._epoch then
 		return false
 	end
@@ -563,20 +738,30 @@ M.specials.window_content = function(self, value, is_set)
 	if not is_set then
 		return app:wrap(raw.Rwindow_get_content(id))
 	end
-		local child
-		if value == nil then
-			child = raw.R_INVALID_ID
-		elseif type(value) == "table" then
-			if rawget(value, "_app") ~= app
-					or rawget(value, "_epoch") ~= app._epoch
-					or app._closed or app._epoch == 0 then
-				error("window content must be a widget of this App session", 2)
-			end
-			child = rawget(value, "_id")
-		else
-			child = value
+	local child
+	if value == nil then
+		child = raw.R_INVALID_ID
+	elseif type(value) == "table" then
+		if rawget(value, "_app") ~= app
+				or rawget(value, "_epoch") ~= app._epoch
+				or app._closed or app._epoch == 0 then
+			error("window content must be a widget of this App session", 2)
 		end
-		raw.Rwindow_set_content(id, child)
+		child = rawget(value, "_id")
+	else
+		child = value
+	end
+	local old = raw.Rwindow_get_content(id)
+	local prune_after
+	if old ~= nil and old ~= 0 and old ~= raw.R_INVALID_ID and old ~= child then
+		-- A child taken from the old subtree is detached before the subtree is
+		-- destroyed, so keep its branch out of the snapshot.
+		prune_after = collect_widget_subtree(raw, old, child)
+	end
+	raw.Rwindow_set_content(id, child)
+	if prune_after and raw.Rwidget_is_valid(old) == 0 then
+		prune_ids(app, prune_after)
+	end
 end
 
 M.specials.slider_range = function(self, value, is_set)
@@ -743,6 +928,7 @@ function M.wrap(app, id)
 				and is_valid(raw, rawget(cached, "_class"), id) then
 			return cached
 		end
+		rawset(cached, "_disposed", true)
 		app._wrappers[id] = nil
 	end
 

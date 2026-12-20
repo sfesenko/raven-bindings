@@ -14,3 +14,6 @@ val widget_from_xml : string -> (Types.widget, Error.t) result
 (** The window or widget a node became the last time the document was built,
     or [None]. *)
 val node_get_widget : Types.xml_node -> Types.target option
+
+(** [document_dispose document] is [document_destroy document]. *)
+val document_dispose : Types.document -> unit

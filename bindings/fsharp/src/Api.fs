@@ -84,7 +84,7 @@ module Error =
     // Release the rooted delegate on Core.shutdown so a later init starts
     // clean (mirrors OCaml clear_callbacks). Only the managed reference is
     // cleared here; the native state is already gone with Rshutdown.
-    do Runtime.addCleanup (fun () -> callback.Value <- null)
+    do Runtime.addCleanupOnce "error-callback" (fun () -> callback.Value <- null)
 
     /// The last error Raven recorded, or None. Reading it clears it.
     let getLast () : RavenError option =
@@ -158,6 +158,248 @@ module Error =
             callback.Value <- value
             R.Rerror_set_callback value
 
+/// Native destroy actions and subtree pruning for the owning typed handles.
+/// Runtime.destroyHandle dispatches here; CoreImpl.init installs the table
+/// once before any session handle can become current.
+module internal DestroyImpl =
+    open System.Collections.Generic
+
+    let private registered = ref false
+    let private ownerGate = obj()
+    let private windowOwners = Dictionary<uint64, uint64>()
+    let private ownedWindows = Dictionary<uint64, ResizeArray<uint64>>()
+    let private closeGate = obj()
+    let private defaultCloseCallbacks = Dictionary<uint64, R.WindowCloseCallback>()
+
+    let private packCurrent (raw: uint32) : uint64 =
+        let epoch = uint64 (Runtime.currentSessionEpoch())
+        (epoch <<< 32) ||| uint64 raw
+
+    let rec private collectWidgetTreeInto (set: HashSet<uint64>) (excludeRaw: uint32)
+            (raw: uint32) =
+        if raw <> R.R_INVALID_ID && raw <> excludeRaw then
+            let packed = packCurrent raw
+            if set.Add packed then
+                let count = R.Rwidget_get_child_count raw
+                let mutable index = 0
+                while index < count do
+                    let child = R.Rwidget_get_child(raw, index)
+                    if child <> R.R_INVALID_ID then
+                        collectWidgetTreeInto set excludeRaw child
+                    index <- index + 1
+
+    let rec private collectWindowTreeInto (set: HashSet<uint64>)
+            (visited: HashSet<uint32>) (includeSelf: bool) (rawWindow: uint32) =
+        if rawWindow <> R.R_INVALID_ID && visited.Add rawWindow then
+            if includeSelf then
+                set.Add(packCurrent rawWindow) |> ignore
+            let content = R.Rwindow_get_content rawWindow
+            if content <> R.R_INVALID_ID then
+                collectWidgetTreeInto set R.R_INVALID_ID content
+            let island = R.Rwindow_get_island rawWindow
+            if island <> R.R_INVALID_ID then
+                collectWidgetTreeInto set R.R_INVALID_ID island
+            let popupCount = R.Rwindow_get_popup_count rawWindow
+            let mutable index = 0
+            while index < popupCount do
+                let popup = R.Rwindow_get_popup(rawWindow, index)
+                if popup <> R.R_INVALID_ID then
+                    collectWidgetTreeInto set R.R_INVALID_ID popup
+                index <- index + 1
+            for owned in ownedWindowsOf (packCurrent rawWindow) do
+                collectWindowTreeInto set visited true (uint32 owned)
+
+    and private ownedWindowsOf (ownerPacked: uint64) : uint64[] =
+        lock ownerGate (fun () ->
+            match ownedWindows.TryGetValue ownerPacked with
+            | true, list -> list.ToArray()
+            | _ -> [||])
+
+    let private forgetWindowOwnership (packed: uint64) =
+        lock ownerGate (fun () ->
+            match windowOwners.TryGetValue packed with
+            | true, owner ->
+                windowOwners.Remove packed |> ignore
+                match ownedWindows.TryGetValue owner with
+                | true, list ->
+                    list.Remove packed |> ignore
+                    if list.Count = 0 then ownedWindows.Remove owner |> ignore
+                | _ -> ()
+            | _ -> ()
+            match ownedWindows.TryGetValue packed with
+            | true, children ->
+                ownedWindows.Remove packed |> ignore
+                for child in children do
+                    match windowOwners.TryGetValue child with
+                    | true, owner when owner = packed ->
+                        windowOwners.Remove child |> ignore
+                    | _ -> ()
+            | _ -> ())
+
+    let internal setWindowOwner (child: Raven.Types.Window)
+            (owner: Raven.Types.Window option) =
+        lock ownerGate (fun () ->
+            match windowOwners.TryGetValue child.Packed with
+            | true, oldOwner ->
+                windowOwners.Remove child.Packed |> ignore
+                match ownedWindows.TryGetValue oldOwner with
+                | true, list ->
+                    list.Remove child.Packed |> ignore
+                    if list.Count = 0 then ownedWindows.Remove oldOwner |> ignore
+                | _ -> ()
+            | _ -> ()
+            match owner with
+            | Some value when value.IsCurrent ->
+                windowOwners[child.Packed] <- value.Packed
+                match ownedWindows.TryGetValue value.Packed with
+                | true, list ->
+                    if not (list.Contains child.Packed) then list.Add child.Packed
+                | _ ->
+                    let list = ResizeArray<uint64>()
+                    list.Add child.Packed
+                    ownedWindows[value.Packed] <- list
+            | _ -> ())
+
+    let private widgetDescendants (raw: uint32) : uint64[] =
+        let set = HashSet<uint64>()
+        let count = R.Rwidget_get_child_count raw
+        let mutable index = 0
+        while index < count do
+            let child = R.Rwidget_get_child(raw, index)
+            if child <> R.R_INVALID_ID then
+                collectWidgetTreeInto set R.R_INVALID_ID child
+            index <- index + 1
+        Seq.toArray set
+
+    let private collectWindowTree (includeSelf: bool) (rawWindow: uint32) : uint64[] =
+        let set = HashSet<uint64>()
+        let visited = HashSet<uint32>()
+        collectWindowTreeInto set visited includeSelf rawWindow
+        Seq.toArray set
+
+    let private windowDescendants (raw: uint32) : uint64[] =
+        collectWindowTree false raw
+
+    let internal collectWidgetSubtree (excludeRaw: uint32) (raw: uint32) : uint64[] =
+        let set = HashSet<uint64>()
+        collectWidgetTreeInto set excludeRaw raw
+        Seq.toArray set
+
+    let internal collectChildrenSubtrees (parentRaw: uint32) : uint64[] =
+        let set = HashSet<uint64>()
+        let count = R.Rwidget_get_child_count parentRaw
+        let mutable index = 0
+        while index < count do
+            let child = R.Rwidget_get_child(parentRaw, index)
+            if child <> R.R_INVALID_ID then
+                collectWidgetTreeInto set R.R_INVALID_ID child
+            index <- index + 1
+        Seq.toArray set
+
+    let internal collectReplacedChildren (parentRaw: uint32)
+            (replacementRaw: uint32) : uint64[] =
+        let set = HashSet<uint64>()
+        let count = R.Rwidget_get_child_count parentRaw
+        let mutable index = 0
+        while index < count do
+            let child = R.Rwidget_get_child(parentRaw, index)
+            if child <> R.R_INVALID_ID && child <> replacementRaw then
+                collectWidgetTreeInto set replacementRaw child
+            index <- index + 1
+        Seq.toArray set
+
+    let internal collectPopupSubtrees (windowRaw: uint32) : uint64[] =
+        let set = HashSet<uint64>()
+        let count = R.Rwindow_get_popup_count windowRaw
+        let mutable index = 0
+        while index < count do
+            let popup = R.Rwindow_get_popup(windowRaw, index)
+            if popup <> R.R_INVALID_ID then
+                collectWidgetTreeInto set R.R_INVALID_ID popup
+            index <- index + 1
+        Seq.toArray set
+
+    let internal collectTreeItems (treeView: Raven.Types.Widget) : uint64[] =
+        let set = HashSet<uint64>()
+        let rec visit (raw: uint32) =
+            if raw <> R.R_INVALID_ID then
+                let packed = packCurrent raw
+                if set.Add packed then
+                    let count = R.Rtree_item_get_child_count raw
+                    let mutable index = 0
+                    while index < count do
+                        let child = R.Rtree_item_get_child(raw, index)
+                        visit child
+                        index <- index + 1
+        let topCount = R.Rtree_view_get_item_count treeView.Value
+        let mutable index = 0
+        while index < topCount do
+            visit (R.Rtree_view_get_item(treeView.Value, index))
+            index <- index + 1
+        Seq.toArray set
+
+    let internal pruneCollected (handles: seq<uint64>) =
+        for handle in handles do
+            Runtime.notifyHandleDestroyed handle
+
+    let private pruneWindowSubtreeNow (windowRaw: uint32) =
+        let handles = collectWindowTree true windowRaw
+        for handle in handles do Runtime.notifyHandleDestroyed handle
+
+    let internal pruneWindowTree (window: Raven.Types.Window) =
+        if window.IsCurrent then
+            pruneWindowSubtreeNow window.Value
+
+    let internal collectWindowSubtreeForClose (window: Raven.Types.Window) : uint64[] =
+        collectWindowTree true window.Value
+
+    let internal installWindowCloseHook (window: Raven.Types.Window) =
+        if window.IsCurrent then
+            let callback =
+                R.WindowCloseCallback(fun rawWindow _user ->
+                    pruneWindowSubtreeNow rawWindow
+                    1)
+            lock closeGate (fun () -> defaultCloseCallbacks[window.Packed] <- callback)
+            R.Rwindow_set_close_callback(window.Value, callback, 0n)
+
+    let internal restoreWindowCloseCallback (window: Raven.Types.Window) =
+        if window.IsCurrent then
+            let callback =
+                lock closeGate (fun () ->
+                    match defaultCloseCallbacks.TryGetValue window.Packed with
+                    | true, callback -> callback
+                    | _ -> null)
+            if isNull callback then
+                R.Rwindow_set_close_callback(window.Value, null, 0n)
+            else
+                R.Rwindow_set_close_callback(window.Value, callback, 0n)
+
+    let register () =
+        if not registered.Value then
+            registered.Value <- true
+            Runtime.addHandleDestroyListener (fun packed ->
+                forgetWindowOwnership packed
+                lock closeGate (fun () ->
+                    defaultCloseCallbacks.Remove packed |> ignore))
+            Runtime.registerDestroy Runtime.HandleKind.Window (fun _ packedRaw ->
+                let raw = uint32 packedRaw
+                let descendants = windowDescendants raw
+                R.Rwindow_destroy raw
+                for handle in descendants do Runtime.notifyHandleDestroyed handle)
+            Runtime.registerDestroy Runtime.HandleKind.Widget (fun _ packedRaw ->
+                let raw = uint32 packedRaw
+                let descendants = widgetDescendants raw
+                R.Rwidget_destroy raw
+                for handle in descendants do Runtime.notifyHandleDestroyed handle)
+            Runtime.registerDestroy Runtime.HandleKind.Font (fun _ raw ->
+                R.Rfont_destroy raw)
+            Runtime.registerDestroy Runtime.HandleKind.Texture (fun _ raw ->
+                R.Rtexture_destroy raw)
+            Runtime.registerDestroy Runtime.HandleKind.Document (fun _ raw ->
+                R.Rxml_document_destroy raw)
+            Runtime.registerDestroy Runtime.HandleKind.Shader (fun _ raw ->
+                R.Rshader_destroy raw)
+
 module CoreImpl =
     type InitDesc = {
         AppName : string
@@ -196,6 +438,8 @@ module CoreImpl =
                 raw.app_name <- appName
                 R.Rinit_ex(NativePtr.toNativeInt &&raw) <> 0)
         if started then begin
+            DestroyImpl.register ()
+            Runtime.bindUiThread ()
             Runtime.beginSession ()
             Ok ()
         end else Error (Error.lastOr "Core.init")
@@ -227,6 +471,11 @@ module CoreImpl =
           TotalAllocations = int64 stats.total_allocations }
 
     let private timers = Dictionary<uint32, R.TimerCallback>()
+
+    do
+        Runtime.registerDestroy Runtime.HandleKind.Timer (fun _ raw ->
+            timers.Remove raw |> ignore
+            if R.Rtimer_is_valid raw <> 0 then R.Rtimer_destroy raw)
 
     /// Stops Raven and releases the delegates and subscriptions the binding
     /// retains for it, so a later init starts clean.
@@ -264,11 +513,8 @@ module CoreImpl =
         end
 
     let timerStop (timer: Raven.Types.Timer) =
-        if timer.IsCurrent then begin
-            let id = timer.Value
-            timers.Remove id |> ignore
-            if R.Rtimer_is_valid id <> 0 then R.Rtimer_destroy id
-        end
+        if timer.IsCurrent then
+            Runtime.destroyHandle Runtime.HandleKind.Timer timer.Packed timer.Value
 
 module WindowImpl =
     type FrameStats = {
@@ -288,7 +534,10 @@ module WindowImpl =
             (flags: Raven.Types.WindowFlags) : Result<Raven.Types.Window, RavenError> =
         let id = R.Rwindow_create(title, width, height, uint32 flags)
         if id = R.R_INVALID_ID then Error (Error.lastOr "Window.create")
-        else Ok (Raven.Types.Window.FromRaw id)
+        else
+            let window = Raven.Types.Window.FromRaw id
+            DestroyImpl.installWindowCloseHook window
+            Ok window
 
     let createFromXml (xml: string) : Result<Raven.Types.Window, RavenError> =
         let size = unativeint (Text.Encoding.UTF8.GetByteCount xml)
@@ -296,15 +545,22 @@ module WindowImpl =
             Runtime.withUtf8 xml (fun pointer ->
                 R.Rwindow_create_from_xml(pointer, size))
         if id = R.R_INVALID_ID then Error (Error.lastOr "WindowImpl.createFromXml")
-        else Ok (Raven.Types.Window.FromRaw id)
+        else
+            let window = Raven.Types.Window.FromRaw id
+            DestroyImpl.installWindowCloseHook window
+            Ok window
 
     let createFromXmlFile (path: string) : Result<Raven.Types.Window, RavenError> =
         let id = R.Rwindow_create_from_xml_file path
         if id = R.R_INVALID_ID then Error (Error.lastOr "WindowImpl.createFromXmlFile")
-        else Ok (Raven.Types.Window.FromRaw id)
+        else
+            let window = Raven.Types.Window.FromRaw id
+            DestroyImpl.installWindowCloseHook window
+            Ok window
 
     let destroy (window: Raven.Types.Window) =
-        if window.IsCurrent then R.Rwindow_destroy window.Value
+        if window.IsCurrent then
+            Runtime.destroyHandle Runtime.HandleKind.Window window.Packed window.Value
 
     /// The size of the client area of the window, as a pair. Deprecated:
     /// use getSize, which returns a Size.
@@ -344,7 +600,27 @@ module WindowImpl =
 
     let setContent (window: Raven.Types.Window) (content: Raven.Types.Widget) =
         if window.IsCurrent && content.IsCurrent then
-            R.Rwindow_set_content(window.Value, content.Value)
+            let oldRoot = R.Rwindow_get_content window.Value
+            if oldRoot <> content.Value then
+                let stale =
+                    if oldRoot = R.R_INVALID_ID then [||]
+                    else DestroyImpl.collectWidgetSubtree content.Value oldRoot
+                R.Rwindow_set_content(window.Value, content.Value)
+                DestroyImpl.pruneCollected stale
+
+    let setOwner (window: Raven.Types.Window) (owner: Raven.Types.Window option) : bool =
+        if window.IsCurrent
+           && (match owner with None -> true | Some value -> value.IsCurrent) then
+            let expected =
+                match owner with Some value -> value.Value | None -> R.R_INVALID_ID
+            let rawValue = R.Rwindow_set_owner(window.Value, expected)
+            // The native call stores the relation before asking the platform;
+            // some backends return false for an unsupported platform hook but
+            // still keep the owner relation, so track what Raven actually has.
+            if R.Rwindow_get_owner window.Value = expected then
+                DestroyImpl.setWindowOwner window owner
+            rawValue <> 0
+        else false
 
     let setContinuousRedraw (window: Raven.Types.Window) (enabled: bool) =
         if window.IsCurrent then
@@ -357,7 +633,12 @@ module WindowImpl =
     let focus (window: Raven.Types.Window) =
         if window.IsCurrent then R.Rwindow_focus window.Value
     let close (window: Raven.Types.Window) =
-        if window.IsCurrent then R.Rwindow_close window.Value
+        if window.IsCurrent then
+            let collected = DestroyImpl.collectWindowSubtreeForClose window
+            R.Rwindow_close window.Value
+            if Runtime.isHandleDestroyed window.Packed
+               || R.Rwindow_is_valid window.Value = 0 then
+                DestroyImpl.pruneCollected collected
 
     let frameStats (window: Raven.Types.Window) : FrameStats =
         if window.IsCurrent then
@@ -413,7 +694,55 @@ module WidgetImpl =
         else Ok (Raven.Types.Widget.FromRaw id)
 
     let destroy (widget: Raven.Types.Widget) =
-        if widget.IsCurrent then R.Rwidget_destroy widget.Value
+        if widget.IsCurrent then
+            Runtime.destroyHandle Runtime.HandleKind.Widget widget.Packed widget.Value
+
+    let private isSingleChildParent (raw: uint32) =
+        match R.Rwidget_get_type raw with
+        | R.WidgetType.Border
+        | R.WidgetType.SizeBox
+        | R.WidgetType.Expander
+        | R.WidgetType.Button
+        | R.WidgetType.BackgroundBlur -> true
+        | _ -> false
+
+    let addChild (parent: Raven.Types.Widget) (child: Raven.Types.Widget)
+            : Result<Raven.Types.Widget, RavenError> =
+        if not (parent.IsCurrent && child.IsCurrent) then
+            Error (Error.invalidHandle "Rwidget_add_child")
+        else
+            let stale =
+                if isSingleChildParent parent.Value then
+                    DestroyImpl.collectReplacedChildren parent.Value child.Value
+                else [||]
+            let raw_value = R.Rwidget_add_child(parent.Value, child.Value)
+            if raw_value = R.R_INVALID_ID then
+                Error (Error.lastOr "Rwidget_add_child")
+            else
+                DestroyImpl.pruneCollected stale
+                Ok (Raven.Types.Widget.FromRaw raw_value)
+
+    let insertChild (parent: Raven.Types.Widget) (child: Raven.Types.Widget)
+            (index: int) : Result<Raven.Types.Widget, RavenError> =
+        if not (parent.IsCurrent && child.IsCurrent) then
+            Error (Error.invalidHandle "Rwidget_insert_child")
+        else
+            let stale =
+                if isSingleChildParent parent.Value then
+                    DestroyImpl.collectReplacedChildren parent.Value child.Value
+                else [||]
+            let raw_value = R.Rwidget_insert_child(parent.Value, child.Value, index)
+            if raw_value = R.R_INVALID_ID then
+                Error (Error.lastOr "Rwidget_insert_child")
+            else
+                DestroyImpl.pruneCollected stale
+                Ok (Raven.Types.Widget.FromRaw raw_value)
+
+    let clearChildren (parent: Raven.Types.Widget) =
+        if parent.IsCurrent then
+            let stale = DestroyImpl.collectChildrenSubtrees parent.Value
+            R.Rwidget_clear_children(parent.Value)
+            DestroyImpl.pruneCollected stale
 
     let getType (widget: Raven.Types.Widget) : Raven.Types.WidgetType =
         if widget.IsCurrent then
@@ -548,6 +877,12 @@ module ControlsImpl =
     let treeItemGetText (item: Raven.Types.Widget) =
         if item.IsCurrent then Runtime.text (R.Rtree_item_get_text item.Value) else ""
 
+    let treeViewClearItems (treeView: Raven.Types.Widget) =
+        if treeView.IsCurrent then
+            let stale = DestroyImpl.collectTreeItems treeView
+            R.Rtree_view_clear_items treeView.Value
+            DestroyImpl.pruneCollected stale
+
     let datePickerGetText (datePicker: Raven.Types.Widget) =
         if datePicker.IsCurrent then Runtime.text (R.Rdate_picker_get_text datePicker.Value) else ""
 
@@ -606,10 +941,12 @@ module ResourcesImpl =
         else Ok (Raven.Types.Font.FromRaw id)
 
     let fontDestroy (font: Raven.Types.Font) =
-        if font.IsCurrent then R.Rfont_destroy font.Value
+        if font.IsCurrent then
+            Runtime.destroyHandle Runtime.HandleKind.Font font.Packed font.Value
 
     let textureDestroy (texture: Raven.Types.Texture) =
-        if texture.IsCurrent then R.Rtexture_destroy texture.Value
+        if texture.IsCurrent then
+            Runtime.destroyHandle Runtime.HandleKind.Texture texture.Packed texture.Value
 
     /// The name of the icon at [index], or None.
     let iconGetName (index: int) : string option =
@@ -675,9 +1012,12 @@ module DeviceFilesImpl =
         static let activeLock = obj()
 
         let strings = ResizeArray<nativeint>()
-        let mutable raw = R.FileDialogDesc()
         let mutable filters : GCHandle option = None
-        let mutable structure : GCHandle option = None
+        // The native structure lives in unmanaged memory, so Pointer never
+        // hands out the address of a boxed copy. `raw` is filled once in the
+        // constructor and never mutated after it is copied here.
+        let mutable structure : nativeint = 0n
+        let mutable disposed = false
 
         // Runtime.withUtf8 frees its copy when the call returns. These copies
         // must live until the callback, so they are allocated explicitly and
@@ -695,27 +1035,51 @@ module DeviceFilesImpl =
             | None -> 0n
 
         do
-            raw.parent <-
-                (match desc.Parent with
-                 | Some window when window.IsCurrent -> window.Value
-                 | Some _ | None -> R.R_INVALID_ID)
-            raw.title <- pinOption desc.Title
-            raw.directory <- pinOption desc.Directory
-            raw.file_name <- pinOption desc.FileName
-            raw.default_extension <- pinOption desc.DefaultExtension
-            raw.flags <- uint32 (int desc.Flags)
-            match desc.Filters with
-            | [] -> raw.filters <- 0n
-            | list ->
-                let array = Array.zeroCreate<R.FileFilter> list.Length
-                list |> List.iteri (fun index filter ->
-                    array[index].name <- pin filter.Name
-                    array[index].patterns <- pin filter.Patterns)
-                let handle = GCHandle.Alloc(array, GCHandleType.Pinned)
-                filters <- Some handle
-                raw.filters <- handle.AddrOfPinnedObject()
-                raw.filter_count <- array.Length
-            lock activeLock (fun () -> active.Add this |> ignore)
+            // Filled once here, then copied to unmanaged memory and never
+            // mutated again: the pointer handed to Raven stays stable.
+            let mutable raw = R.FileDialogDesc()
+            try
+                raw.parent <-
+                    (match desc.Parent with
+                     | Some window when window.IsCurrent -> window.Value
+                     | Some _ | None -> R.R_INVALID_ID)
+                raw.title <- pinOption desc.Title
+                raw.directory <- pinOption desc.Directory
+                raw.file_name <- pinOption desc.FileName
+                raw.default_extension <- pinOption desc.DefaultExtension
+                raw.flags <- uint32 (int desc.Flags)
+                match desc.Filters with
+                | [] -> raw.filters <- 0n
+                | list ->
+                    let array = Array.zeroCreate<R.FileFilter> list.Length
+                    list |> List.iteri (fun index filter ->
+                        array[index].name <- pin filter.Name
+                        array[index].patterns <- pin filter.Patterns)
+                    let handle = GCHandle.Alloc(array, GCHandleType.Pinned)
+                    filters <- Some handle
+                    raw.filters <- handle.AddrOfPinnedObject()
+                    raw.filter_count <- array.Length
+                let size = Marshal.SizeOf<R.FileDialogDesc>()
+                let pointer = Marshal.AllocHGlobal size
+                try
+                    Marshal.StructureToPtr(raw, pointer, false)
+                    structure <- pointer
+                with error ->
+                    Marshal.FreeHGlobal pointer
+                    raise error
+                lock activeLock (fun () -> active.Add this |> ignore)
+            with error ->
+                match filters with
+                | Some handle ->
+                    filters <- None
+                    handle.Free()
+                | None -> ()
+                for pointer in strings do Marshal.FreeCoTaskMem pointer
+                strings.Clear()
+                if structure <> 0n then
+                    Marshal.FreeHGlobal structure
+                    structure <- 0n
+                reraise ()
 
         /// Test hook: the pins that have not been disposed yet.
         static member internal ActiveCount() =
@@ -737,12 +1101,7 @@ module DeviceFilesImpl =
                         sprintf "raven: file dialog shutdown: %s" error.Message)
 
         member _.Pointer =
-            match structure with
-            | Some handle -> handle.AddrOfPinnedObject()
-            | None ->
-                let handle = GCHandle.Alloc(raw, GCHandleType.Pinned)
-                structure <- Some handle
-                handle.AddrOfPinnedObject()
+            lock activeLock (fun () -> structure)
 
         interface IDisposable with
             member _.Dispose() =
@@ -750,25 +1109,144 @@ module DeviceFilesImpl =
                 // and shutdown cleanup threads: the second call sees the
                 // handles freed and an empty string list.
                 lock activeLock (fun () ->
-                    active.Remove this |> ignore
-                    match filters with
-                    | Some handle ->
-                        filters <- None
-                        handle.Free()
-                    | None -> ()
-                    match structure with
-                    | Some handle ->
-                        structure <- None
-                        handle.Free()
-                    | None -> ()
-                    for pointer in strings do Marshal.FreeCoTaskMem pointer
-                    strings.Clear())
+                    if not disposed then
+                        disposed <- true
+                        active.Remove this |> ignore
+                        if structure <> 0n then
+                            Marshal.FreeHGlobal structure
+                            structure <- 0n
+                        match filters with
+                        | Some handle ->
+                            filters <- None
+                            handle.Free()
+                        | None -> ()
+                        for pointer in strings do Marshal.FreeCoTaskMem pointer
+                        strings.Clear())
+
+    [<Sealed>]
+    type private PendingRequest(desc: Raven.Types.FileDialogDesc) as this =
+        static let active = HashSet<PendingRequest>()
+        static let activeLock = obj()
+        static let rootedCallbacks = HashSet<obj>()
+        static let rootedLock = obj()
+
+        static do
+            Runtime.addCleanupOnce "device-file-requests"
+                (fun () -> PendingRequest.ShutdownAll())
+
+        let completion =
+            TaskCompletionSource<Raven.Types.PickedFile list * Raven.Types.DeviceResult>(
+                TaskCreationOptions.RunContinuationsAsynchronously)
+        let pins = PinnedFileDialog desc
+        let gate = obj()
+        let mutable released = false
+        let mutable starting = false
+        let mutable stopAction : (unit -> unit) option = None
+        let mutable subscription : Subscription option = None
+
+        do
+            lock activeLock (fun () -> active.Add this |> ignore)
+
+        let releaseResources () =
+            match subscription with
+            | Some value ->
+                subscription <- None
+                value.Dispose()
+            | None -> ()
+            (pins :> IDisposable).Dispose()
+
+        let finishLocked (complete: unit -> unit) =
+            if not released then
+                released <- true
+                lock activeLock (fun () -> active.Remove this |> ignore)
+                try releaseResources ()
+                finally complete ()
+
+        // A cancellation/shutdown/callback answer that arrives while the
+        // native start call is still running is deferred until EndStart, so
+        // PinnedFileDialog is never freed while Raven reads the description.
+        let requestFinish (complete: unit -> unit) =
+            lock gate (fun () ->
+                if not released && stopAction.IsNone then
+                    if starting then stopAction <- Some complete
+                    else finishLocked complete)
+
+        member _.Task = completion.Task
+
+        member _.Pointer = pins.Pointer
+
+        member _.BeginStart() =
+            lock gate (fun () ->
+                if released || stopAction.IsSome then false
+                else
+                    starting <- true
+                    true)
+
+        member _.TryBeginNativeStart() =
+            lock gate (fun () -> not released && stopAction.IsNone)
+
+        member _.EndStart(error: exn option) =
+            lock gate (fun () ->
+                starting <- false
+                if not released then
+                    match stopAction with
+                    | Some complete ->
+                        stopAction <- None
+                        finishLocked complete
+                    | None ->
+                        match error with
+                        | Some error ->
+                            finishLocked (fun () ->
+                                completion.TrySetException error |> ignore)
+                        | None -> ())
+
+        member _.SetSubscription(value: Subscription) =
+            lock gate (fun () ->
+                if released then value.Dispose()
+                else subscription <- Some value)
+
+        member _.Complete(files, outcome) =
+            requestFinish (fun () -> completion.TrySetResult(files, outcome) |> ignore)
+
+        member _.Fail(error: exn) =
+            requestFinish (fun () -> completion.TrySetException error |> ignore)
+
+        member _.Cancel() =
+            requestFinish (fun () -> completion.TrySetCanceled() |> ignore)
+
+        member private _.Shutdown() =
+            requestFinish (fun () ->
+                completion.TrySetResult([], Raven.Types.DeviceResult.Cancelled) |> ignore)
+
+        static member Root(callback: obj) =
+            lock rootedLock (fun () -> rootedCallbacks.Add callback |> ignore)
+
+        static member Unroot(callback: obj) =
+            lock rootedLock (fun () -> rootedCallbacks.Remove callback |> ignore)
+
+        static member ShutdownAll() =
+            let pending =
+                lock activeLock (fun () ->
+                    let requests = Seq.toArray active
+                    active.Clear()
+                    requests)
+            for request in pending do
+                try request.Shutdown()
+                with error ->
+                    Console.Error.WriteLine(
+                        sprintf "raven: device file shutdown: %s" error.Message)
+            lock rootedLock (fun () -> rootedCallbacks.Clear())
 
     // Shutdown runs this after Rshutdown; freeing the pins never calls Raven.
-    do Runtime.addCleanup (fun () -> PinnedFileDialog.DisposeAll())
+    do
+        Runtime.addCleanupOnce "file-dialog-pins"
+            (fun () -> PinnedFileDialog.DisposeAll())
 
     /// Test hook: the pins retained for requests Raven has not answered yet.
     let internal activeRequestCount () = PinnedFileDialog.ActiveCount()
+
+    /// Test hook: runs after BeginStart and before the native start call.
+    let mutable internal testBeforeNativeStart : unit -> unit = ignore
 
     let private copyPicked (files: nativeint) (count: int) : Raven.Types.PickedFile list =
         if files = 0n || count <= 0 then []
@@ -785,62 +1263,96 @@ module DeviceFilesImpl =
                   Height = raw.height } ]
 
     let private request (desc: Raven.Types.FileDialogDesc)
+            (validate: unit -> unit)
             (start: nativeint -> R.DeviceCallback -> unit)
             : Async<Raven.Types.PickedFile list * Raven.Types.DeviceResult> =
         async {
-            let completion =
-                TaskCompletionSource<Raven.Types.PickedFile list * Raven.Types.DeviceResult>(
-                    TaskCreationOptions.RunContinuationsAsynchronously)
-            let pins = PinnedFileDialog desc
-            let mutable subscription : Subscription option = None
-            let release () =
-                match subscription with
-                | Some value -> value.Dispose()
-                | None -> ()
-            let callback =
-                R.DeviceCallback(fun result files count _ ->
-                    Runtime.protect "device file request" (fun () ->
+            if not (CoreImpl.isInitialized ()) then
+                return raise (InvalidOperationException("Raven is not initialized"))
+            elif not (Runtime.isUiThread ()) then
+                return raise (InvalidOperationException(
+                    "DeviceFiles requests must start on the UI thread"))
+            else
+                validate ()
+                let pending = PendingRequest desc
+                let mutable callback : R.DeviceCallback = null
+                callback <-
+                    R.DeviceCallback(fun result files count _ ->
                         try
-                            let picked = copyPicked files count
-                            let outcome =
-                                enum<Raven.Types.DeviceResult> (int result)
-                            // Release the pins before the await resumes, so
-                            // a completed request never counts as active.
-                            release ()
-                            completion.TrySetResult(picked, outcome) |> ignore
+                            Runtime.protect "device file request" (fun () ->
+                                try
+                                    let picked = copyPicked files count
+                                    let outcome =
+                                        enum<Raven.Types.DeviceResult> (int result)
+                                    pending.Complete(picked, outcome)
+                                with error ->
+                                    pending.Fail error)
+                        finally
+                            PendingRequest.Unroot (box callback))
+                PendingRequest.Root (box callback)
+                let subscription =
+                    Subscription.Create(
+                        box (callback, pending),
+                        fun () -> ())
+                pending.SetSubscription subscription
+                // Keep hook -> Pointer -> native start -> EndStart in one
+                // synchronous function: async cancellation cannot abort
+                // between BeginStart and EndStart, so the pins stay alive
+                // until the native start call has returned.
+                let runStart () =
+                    if pending.BeginStart() then
+                        try
+                            testBeforeNativeStart ()
+                            if pending.TryBeginNativeStart() then
+                                let pointer = pending.Pointer
+                                if pointer = 0n then
+                                    raise (InvalidOperationException(
+                                        "the file dialog description is not pinned"))
+                                start pointer callback
+                            else
+                                PendingRequest.Unroot (box callback)
+                            pending.EndStart None
                         with error ->
-                            release ()
-                            completion.TrySetException error |> ignore))
-            subscription <-
-                Some (Subscription.Create(
-                    box (callback, pins),
-                    fun () -> (pins :> IDisposable).Dispose()))
-            try start (pins.Pointer) callback
-            with error ->
-                release ()
-                completion.TrySetException error |> ignore
-            return! Async.AwaitTask completion.Task
+                            PendingRequest.Unroot (box callback)
+                            pending.EndStart (Some error)
+                    else
+                        PendingRequest.Unroot (box callback)
+                try
+                    let! cancellation = Async.OnCancel(fun () -> pending.Cancel())
+                    try
+                        runStart ()
+                        let! result = Async.AwaitTask pending.Task
+                        return result
+                    finally
+                        cancellation.Dispose()
+                finally
+                    // Covers cancellation before BeginStart or at an await
+                    // boundary; while starting it defers until EndStart.
+                    pending.Cancel()
         }
 
     let openFileAsync (desc: Raven.Types.FileDialogDesc)
             : Async<Raven.Types.PickedFile list * Raven.Types.DeviceResult> =
-        request desc (fun raw callback ->
+        request desc (fun () -> ()) (fun raw callback ->
             R.Rfile_open_async(raw, callback, 0n))
 
     let saveFileAsync (desc: Raven.Types.FileDialogDesc) (data: byte[])
             : Async<Raven.Types.PickedFile list * Raven.Types.DeviceResult> =
-        request desc (fun raw callback ->
+        request desc (fun () -> ()) (fun raw callback ->
             Runtime.withPinned data (fun pointer size ->
                 R.Rfile_save_async(raw, pointer, size, callback, 0n)))
 
     let exportFileAsync (desc: Raven.Types.FileDialogDesc) (path: string)
             : Async<Raven.Types.PickedFile list * Raven.Types.DeviceResult> =
-        request desc (fun raw callback ->
-            R.Rfile_export_async(raw, path, callback, 0n))
+        request desc
+            (fun () ->
+                if String.IsNullOrEmpty path then
+                    invalidArg "path" "the file path is empty")
+            (fun raw callback -> R.Rfile_export_async(raw, path, callback, 0n))
 
     let selectFolderAsync (desc: Raven.Types.FileDialogDesc)
             : Async<Raven.Types.PickedFile list * Raven.Types.DeviceResult> =
-        request desc (fun raw callback ->
+        request desc (fun () -> ()) (fun raw callback ->
             R.Rfile_select_folder_async(raw, callback, 0n))
 
 module Action =
@@ -856,7 +1368,7 @@ module Action =
     let private defaultHandler : (R.ActionCallback * obj) option ref = ref None
 
     do
-        Runtime.addCleanup (fun () ->
+        Runtime.addCleanupOnce "actions" (fun () ->
             bindings.Clear()
             parameterBindings.Clear()
             defaultHandler.Value <- None)
@@ -958,7 +1470,9 @@ module Action =
             | Some (callback, current) when obj.ReferenceEquals(current, token) ->
                 // Clear Raven's pointer before dropping the managed root,
                 // and keep the delegate alive until the native call returns.
-                R.Raction_set_default_handler(null, 0n)
+                // After shutdown the native state is already gone.
+                if Runtime.isSessionActive () then
+                    R.Raction_set_default_handler(null, 0n)
                 defaultHandler.Value <- None
                 GC.KeepAlive callback
             | _ -> ()) :> IDisposable
@@ -980,6 +1494,28 @@ module Action =
 
     let setBuiltins (enabled: bool) =
         R.Raction_set_builtins(if enabled then 1 else 0)
+
+module ShellImpl =
+    let windowSetIsland (window: Raven.Types.Window) (widget: Raven.Types.Widget option) =
+        if window.IsCurrent
+           && (match widget with None -> true | Some value -> value.IsCurrent) then
+            let replacementRaw =
+                match widget with
+                | Some value -> value.Value
+                | None -> R.R_INVALID_ID
+            let oldIsland = R.Rwindow_get_island window.Value
+            if oldIsland <> replacementRaw then
+                let stale =
+                    if oldIsland = R.R_INVALID_ID then [||]
+                    else DestroyImpl.collectWidgetSubtree replacementRaw oldIsland
+                R.Rwindow_set_island(window.Value, replacementRaw)
+                DestroyImpl.pruneCollected stale
+
+    let windowClosePopups (window: Raven.Types.Window) =
+        if window.IsCurrent then
+            let stale = DestroyImpl.collectPopupSubtrees window.Value
+            R.Rwindow_close_popups window.Value
+            DestroyImpl.pruneCollected stale
 
 module XmlImpl =
     let windowFromXml (xml: string) : Result<Raven.Types.Window, RavenError> =

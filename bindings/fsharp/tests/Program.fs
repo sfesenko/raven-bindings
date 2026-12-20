@@ -2253,6 +2253,651 @@ let main _ =
         check "App.runLoop returns the exit code" (appLoopCode = 9)
         check "App.runLoop leaves Raven shut down" (not (Core.isInitialized()))
 
+        // Phase 1: ownership/disposal, registry pruning and async lifetime.
+        let initPhase1 () =
+            match Core.init { Core.defaultInitDesc with
+                                Backend = Backend.Null
+                                Headless = true
+                                WorkerThreads = 0 } with
+            | Ok () -> true
+            | Error error ->
+                eprintfn "FAIL Phase 1 init: %s" (Error.toString error)
+                failures <- failures + 1
+                false
+
+        let waitCompleted (task: System.Threading.Tasks.Task) =
+            let deadline = DateTime.UtcNow.AddSeconds 3.0
+            while not task.IsCompleted && DateTime.UtcNow < deadline do
+                System.Threading.Thread.Sleep 5
+            task.IsCompleted
+
+        if initPhase1 () then begin
+            // Exact disposed-handle tracking: a handle destroyed after another
+            // with the same low bits (across different handle types/pools)
+            // must keep its stale copies inert and must not report errors.
+            match Window.create "collision.window" 80 60 WindowFlags.Hidden with
+            | Error error ->
+                eprintfn "FAIL collision setup: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok collisionWindow ->
+                let windowLowBits = collisionWindow.Value &&& 0xFFFu
+                let mutable collisionWidget : Widget option = None
+                let mutable createdWidgets = []
+                for _ in 1..16 do
+                    if collisionWidget.IsNone then
+                        match Widget.create WidgetType.Label with
+                        | Ok candidate ->
+                            createdWidgets <- candidate :: createdWidgets
+                            if (candidate.Value &&& 0xFFFu) = windowLowBits then
+                                collisionWidget <- Some candidate
+                        | Error _ -> ()
+                match collisionWidget with
+                | None ->
+                    check "found colliding window/widget low bits" false
+                    collisionWindow.Dispose()
+                    for widget in createdWidgets do widget.Dispose()
+                | Some collisionWidget ->
+                    let widgetLowBits = collisionWidget.Value &&& 0xFFFu
+                    check "found colliding window/widget low bits"
+                        (windowLowBits = widgetLowBits)
+                    let mutable collisionErrors = 0
+                    Error.setCallback (Some (fun _ -> collisionErrors <- collisionErrors + 1))
+                    let staleWindow = collisionWindow
+                    collisionWindow.Dispose()
+                    collisionWidget.Dispose()
+                    Window.setTitle staleWindow "stale"
+                    let staleTitle = Window.getTitle staleWindow
+                    staleWindow.Dispose()
+                    Window.destroy staleWindow
+                    Error.setCallback None
+                    check "stale colliding window stays inert without error"
+                        (staleTitle = "" && collisionErrors = 0
+                         && not (Window.isValid staleWindow))
+                    for widget in createdWidgets do
+                        if not (Widget.equal widget collisionWidget) then
+                            widget.Dispose()
+
+            // Window Dispose: repeatable, prunes window tokens, disposed handle inert.
+            match Window.create "dispose.window" 120 90 WindowFlags.Hidden with
+            | Error error ->
+                eprintfn "FAIL dispose window: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok window ->
+                let windowTokensBefore = EventTestHooks.windowCount ()
+                let activeBefore = Subscription.ActiveCount ()
+                let windowSub =
+                    WindowEvents.onResize window (fun _ _ -> ())
+                check "window event token is registered"
+                    ((EventTestHooks.window window "resize").IsSome
+                     && EventTestHooks.windowCount () = windowTokensBefore + 1)
+                window.Dispose()
+                check "window dispose invalidates the handle"
+                    (not (Window.isValid window))
+                check "window dispose prunes its event token"
+                    ((EventTestHooks.window window "resize").IsNone
+                     && EventTestHooks.windowCount () = windowTokensBefore)
+                check "window dispose releases its subscription"
+                    (Subscription.ActiveCount () = activeBefore)
+                let repeatedWindowDisposeThrew =
+                    try window.Dispose(); false with _ -> true
+                check "window double dispose is safe"
+                    (not repeatedWindowDisposeThrew)
+                check "disposed window use is inert"
+                    (Window.getTitle window = ""
+                     && Window.getSize window = { Width = 0; Height = 0 }
+                     && (Window.getContent window).IsNone)
+                windowSub.Dispose()
+
+            // Root Widget Dispose: destroys subtree, prunes tokens, repeatable.
+            match Window.create "dispose.root" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "root widget dispose setup" false
+            | Ok window ->
+                match Widget.create WidgetType.Button with
+                | Error _ -> check "root widget dispose setup" false
+                | Ok button ->
+                    Window.setContent window button
+                    Core.drawFrame() |> ignore
+                    let widgetTokensBefore = EventTestHooks.widgetCount ()
+                    let activeBefore = Subscription.ActiveCount ()
+                    let sub = Button.onClicked button (fun () -> ())
+                    check "child event token is registered"
+                        ((EventTestHooks.widget button "clicked").IsSome
+                         && EventTestHooks.widgetCount () = widgetTokensBefore + 1)
+                    Window.destroy window
+                    check "window destroy prunes child widget event token"
+                        ((EventTestHooks.widget button "clicked").IsNone
+                         && EventTestHooks.widgetCount () = widgetTokensBefore)
+                    check "window destroy releases child widget subscription"
+                        (Subscription.ActiveCount () = activeBefore)
+                    sub.Dispose()
+
+            match Widget.create WidgetType.Label with
+            | Error _ -> check "widget dispose setup" false
+            | Ok label ->
+                Widget.setName label "dispose.label"
+                Controls.labelSetText label "before"
+                let widgetTokensBefore = EventTestHooks.widgetCount ()
+                let sub = WidgetEvents.onDestroy label (fun () -> ())
+                label.Dispose()
+                check "widget dispose invalidates the handle"
+                    (not (Widget.isValid label))
+                check "widget dispose makes reads inert"
+                    (Controls.labelGetText label = "" && Widget.getName label = "")
+                check "widget dispose prunes event token"
+                    ((EventTestHooks.widget label "destroy").IsNone
+                     && EventTestHooks.widgetCount () = widgetTokensBefore)
+                let repeatedWidgetDisposeThrew =
+                    try label.Dispose(); label.Dispose(); false with _ -> true
+                check "widget double dispose is safe"
+                    (not repeatedWidgetDisposeThrew)
+                sub.Dispose()
+
+            // Resource (tray) Dispose: repeatable, prunes resource tokens.
+            match Shell.trayCreate () with
+            | Error error ->
+                eprintfn "FAIL tray dispose: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok tray ->
+                let resourceTokensBefore = EventTestHooks.resourceCount ()
+                let sub = TrayEvents.onClicked tray (fun _ -> ())
+                check "resource event token is registered"
+                    ((EventTestHooks.resource tray "clicked").IsSome
+                     && EventTestHooks.resourceCount () = resourceTokensBefore + 1)
+                tray.Dispose()
+                check "resource dispose invalidates the handle"
+                    (not (Shell.trayIsValid tray))
+                check "resource dispose prunes its event token"
+                    ((EventTestHooks.resource tray "clicked").IsNone
+                     && EventTestHooks.resourceCount () = resourceTokensBefore)
+                let repeatedResourceDisposeThrew =
+                    try tray.Dispose(); Shell.trayDestroy tray; false with _ -> true
+                check "resource double dispose is safe"
+                    (not repeatedResourceDisposeThrew)
+                sub.Dispose()
+
+            // Timer Dispose: repeatable and reports no invalid-id error.
+            let mutable timerErrors = 0
+            Error.setCallback (Some (fun _ -> timerErrors <- timerErrors + 1))
+            match Core.timerStart 10.0 true (fun () -> ()) with
+            | Error error ->
+                eprintfn "FAIL timer dispose: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok timer ->
+                timer.Dispose()
+                timer.Dispose()
+                Core.timerStop timer
+                check "timer double dispose is safe" (timerErrors = 0)
+            Error.setCallback None
+
+            // Texture Dispose: repeatable and reports no invalid-id error.
+            let mutable textureErrors = 0
+            Error.setCallback (Some (fun _ -> textureErrors <- textureErrors + 1))
+            match Resources.textureCreateFromPixels
+                      { Data = [| 1uy; 2uy; 3uy; 255uy |]; Width = 1; Height = 1 } with
+            | Error error ->
+                eprintfn "FAIL texture dispose: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok texture ->
+                texture.Dispose()
+                texture.Dispose()
+                Resources.textureDestroy texture
+                check "texture double dispose is safe"
+                    (textureErrors = 0 && not (Resources.textureIsValid texture))
+            Error.setCallback None
+
+            // Document Dispose: repeatable and later document calls are inert.
+            match Xml.documentCreate "Window" with
+            | Error error ->
+                eprintfn "FAIL document dispose: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok document ->
+                document.Dispose()
+                document.Dispose()
+                Xml.documentDestroy document
+                check "document double dispose is safe"
+                    (not (Xml.documentIsValid document)
+                     && (Xml.documentGetRoot document).IsNone)
+                check "document dispose is inert for node creation"
+                    ((Xml.documentCreateWidget document).IsError)
+
+            // Destroy + recreate with the same name: old subscription is gone
+            // and a stale Dispose does not clear the new token.
+            match Widget.create WidgetType.Label with
+            | Error _ -> check "destroy/recreate token setup" false
+            | Ok oldWidget ->
+                Widget.setName oldWidget "destroy.recreate.same"
+                let oldSub = WidgetEvents.onDestroy oldWidget (fun () -> ())
+                Widget.destroy oldWidget
+                check "destroy prunes old widget token"
+                    ((EventTestHooks.widget oldWidget "destroy").IsNone)
+                match Widget.create WidgetType.Label with
+                | Error _ -> check "destroy/recreate token setup" false
+                | Ok fresh ->
+                    Widget.setName fresh "destroy.recreate.same"
+                    let freshSub = WidgetEvents.onDestroy fresh (fun () -> ())
+                    oldSub.Dispose()
+                    check "recreated widget token is not cleared by old dispose"
+                        ((EventTestHooks.widget fresh "destroy").IsSome)
+                    freshSub.Dispose()
+                    fresh.Dispose()
+
+            // Window.setContent replacing content prunes the old subtree.
+            match Window.create "implicit.content" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "setContent replacement setup" false
+            | Ok window ->
+                match Widget.create WidgetType.Label, Widget.create WidgetType.Label with
+                | Ok oldChild, Ok newChild ->
+                    Window.setContent window oldChild
+                    let activeBefore = Subscription.ActiveCount ()
+                    let oldSub = WidgetEvents.onDestroy oldChild (fun () -> ())
+                    Window.setContent window newChild
+                    check "setContent replacement prunes old child token"
+                        ((EventTestHooks.widget oldChild "destroy").IsNone
+                         && not (Widget.isValid oldChild))
+                    check "setContent replacement releases old child subscription"
+                        (Subscription.ActiveCount () = activeBefore)
+                    oldSub.Dispose()
+                    let newSub = WidgetEvents.onDestroy newChild (fun () -> ())
+                    check "setContent keeps the new child token"
+                        ((EventTestHooks.widget newChild "destroy").IsSome)
+                    Window.destroy window
+                    check "window destroy after setContent prunes new child"
+                        ((EventTestHooks.widget newChild "destroy").IsNone)
+                    newSub.Dispose()
+                | _ -> check "setContent replacement setup" false; Window.destroy window
+
+            // Window.setIsland replacement prunes the old island subtree.
+            match Window.create "implicit.island" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "setIsland replacement setup" false
+            | Ok window ->
+                match Widget.create WidgetType.Label, Widget.create WidgetType.Label with
+                | Ok oldIsland, Ok newIsland ->
+                    Shell.windowSetIsland window (Some oldIsland)
+                    let activeBefore = Subscription.ActiveCount ()
+                    let oldSub = Label.onLink oldIsland (fun _ -> ())
+                    Shell.windowSetIsland window (Some newIsland)
+                    check "setIsland replacement prunes old island token"
+                        ((EventTestHooks.widget oldIsland "link").IsNone
+                         && not (Widget.isValid oldIsland))
+                    check "setIsland replacement releases old island subscription"
+                        (Subscription.ActiveCount () = activeBefore)
+                    oldSub.Dispose()
+                    Shell.windowSetIsland window (Some newIsland)
+                    Window.destroy window
+                | _ -> check "setIsland replacement setup" false; Window.destroy window
+
+            // Widget.clearChildren prunes every destroyed child subtree.
+            match Widget.create WidgetType.Vbox with
+            | Error _ -> check "clearChildren setup" false
+            | Ok box ->
+                match Widget.create WidgetType.Label, Widget.create WidgetType.Label with
+                | Ok firstChild, Ok secondChild ->
+                    Widget.addChild box firstChild |> ignore
+                    Widget.addChild box secondChild |> ignore
+                    let activeBefore = Subscription.ActiveCount ()
+                    let firstSub = Label.onLink firstChild (fun _ -> ())
+                    let secondSub = Label.onLink secondChild (fun _ -> ())
+                    Widget.clearChildren box
+                    check "clearChildren prunes child tokens"
+                        ((EventTestHooks.widget firstChild "link").IsNone
+                         && (EventTestHooks.widget secondChild "link").IsNone)
+                    check "clearChildren releases child subscriptions"
+                        (Subscription.ActiveCount () = activeBefore)
+                    firstSub.Dispose()
+                    secondSub.Dispose()
+                    box.Dispose()
+                | _ -> check "clearChildren setup" false; box.Dispose()
+
+            // Single-child replacement through addChild/insertChild prunes old child.
+            match Widget.create WidgetType.Button with
+            | Error _ -> check "single child replacement setup" false
+            | Ok button ->
+                match Widget.create WidgetType.Label, Widget.create WidgetType.Label with
+                | Ok oldChild, Ok newChild ->
+                    Widget.addChild button oldChild |> ignore
+                    let activeBefore = Subscription.ActiveCount ()
+                    let oldSub = Label.onLink oldChild (fun _ -> ())
+                    Widget.insertChild button newChild 0 |> ignore
+                    check "single child replacement prunes old child token"
+                        ((EventTestHooks.widget oldChild "link").IsNone
+                         && not (Widget.isValid oldChild))
+                    check "single child replacement releases old subscription"
+                        (Subscription.ActiveCount () = activeBefore)
+                    oldSub.Dispose()
+                    let newSub = Label.onLink newChild (fun _ -> ())
+                    check "single child replacement keeps new child"
+                        ((EventTestHooks.widget newChild "link").IsSome)
+                    button.Dispose()
+                    check "destroying single child parent prunes new child"
+                        ((EventTestHooks.widget newChild "link").IsNone)
+                    newSub.Dispose()
+                | _ -> check "single child replacement setup" false; button.Dispose()
+
+            // A multi-child parent keeps the old child when adding another.
+            match Widget.create WidgetType.Vbox with
+            | Error _ -> check "multi child add setup" false
+            | Ok box ->
+                match Widget.create WidgetType.Label, Widget.create WidgetType.Label with
+                | Ok firstChild, Ok secondChild ->
+                    Widget.addChild box firstChild |> ignore
+                    let firstSub = Label.onLink firstChild (fun _ -> ())
+                    Widget.addChild box secondChild |> ignore
+                    check "multi child add keeps old child token"
+                        ((EventTestHooks.widget firstChild "link").IsSome
+                         && Widget.isValid firstChild)
+                    firstSub.Dispose()
+                    box.Dispose()
+                | _ -> check "multi child add setup" false; box.Dispose()
+
+            // Tree items destroyed by treeViewClearItems become stale/inert.
+            match Widget.create WidgetType.TreeView with
+            | Error _ -> check "tree clear setup" false
+            | Ok tree ->
+                match Controls.treeViewAddItem tree None "top" with
+                | Ok item ->
+                    check "tree item exists before clear"
+                        (Controls.treeItemIsValid item)
+                    let mutable treeErrors = 0
+                    Error.setCallback (Some (fun _ -> treeErrors <- treeErrors + 1))
+                    Controls.treeViewClearItems tree
+                    let textAfter = Controls.treeItemGetText item
+                    let validAfter = Controls.treeItemIsValid item
+                    Error.setCallback None
+                    check "treeViewClearItems prunes item handle without error"
+                        (not validAfter && textAfter = "" && treeErrors = 0)
+                | Error _ -> check "tree clear setup" false
+                tree.Dispose()
+
+            // Window.close (default close hook) prunes window and descendants.
+            match Window.create "implicit.close" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "window close setup" false
+            | Ok window ->
+                match Widget.create WidgetType.Label with
+                | Ok child ->
+                    Window.setContent window child
+                    let activeBefore = Subscription.ActiveCount ()
+                    let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                    let childSub = Label.onLink child (fun _ -> ())
+                    Window.close window
+                    check "Window.close invalidates window and child"
+                        (not (Window.isValid window) && not (Widget.isValid child))
+                    check "Window.close prunes window and child tokens"
+                        ((EventTestHooks.window window "resize").IsNone
+                         && (EventTestHooks.widget child "link").IsNone)
+                    check "Window.close releases subscriptions"
+                        (Subscription.ActiveCount () = activeBefore)
+                    windowSub.Dispose()
+                    childSub.Dispose()
+                | Error _ -> check "window close setup" false; Window.destroy window
+
+            // Native close callback returning true prunes too; false keeps open.
+            match Window.create "implicit.native.close" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "native close setup" false
+            | Ok window ->
+                match Widget.create WidgetType.Label with
+                | Ok child ->
+                    Window.setContent window child
+                    let activeBefore = Subscription.ActiveCount ()
+                    let childSub = Label.onLink child (fun _ -> ())
+                    let closeSub = WindowEvents.onClose window (fun () -> true)
+                    Raven.Raw.Rwindow_close window.Value
+                    check "native close callback true prunes window and child"
+                        (not (Window.isValid window) && not (Widget.isValid child)
+                         && (EventTestHooks.widget child "link").IsNone
+                         && (EventTestHooks.window window "close").IsNone)
+                    check "native close releases subscriptions"
+                        (Subscription.ActiveCount () = activeBefore)
+                    childSub.Dispose()
+                    closeSub.Dispose()
+                | Error _ -> check "native close setup" false; Window.destroy window
+
+            match Window.create "implicit.close.refused" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "refused close setup" false
+            | Ok window ->
+                let activeBefore = Subscription.ActiveCount ()
+                let closeSub = WindowEvents.onClose window (fun () -> false)
+                Raven.Raw.Rwindow_close window.Value
+                check "refusing close keeps window and subscription"
+                    (Window.isValid window
+                     && (EventTestHooks.window window "close").IsSome
+                     && Subscription.ActiveCount () = activeBefore + 1)
+                closeSub.Dispose()
+                Raven.Raw.Rwindow_close window.Value
+                check "disposing onClose restores default close pruning"
+                    (not (Window.isValid window)
+                     && (EventTestHooks.window window "close").IsNone)
+
+            // Owned windows and their widgets are pruned when the owner goes.
+            match Window.create "implicit.owner" 120 90 WindowFlags.Hidden,
+                  Window.create "implicit.owned" 100 80 WindowFlags.Hidden with
+            | Ok owner, Ok owned ->
+                ignore (Window.setOwner owned (Some owner))
+                let ownerGot =
+                    match Window.getOwner owned with
+                    | ValueSome got -> got.Value = owner.Value
+                    | ValueNone -> false
+                check "setOwner tracks the owned window" ownerGot
+                match Widget.create WidgetType.Label with
+                | Ok ownedChild ->
+                    Window.setContent owned ownedChild
+                    let activeBefore = Subscription.ActiveCount ()
+                    let ownedSub = WindowEvents.onResize owned (fun _ _ -> ())
+                    let childSub = Label.onLink ownedChild (fun _ -> ())
+                    Window.destroy owner
+                    check "destroying owner prunes owned window and child"
+                        (not (Window.isValid owned) && not (Widget.isValid ownedChild)
+                         && (EventTestHooks.window owned "resize").IsNone
+                         && (EventTestHooks.widget ownedChild "link").IsNone)
+                    check "destroying owner releases owned subscriptions"
+                        (Subscription.ActiveCount () = activeBefore)
+                    ownedSub.Dispose()
+                    childSub.Dispose()
+                | Error _ -> check "owned child setup" false; Window.destroy owner
+            | _ -> check "owned window setup" false
+
+            // Repeated rebinding must release superseded subscriptions.
+            match Widget.create WidgetType.Button with
+            | Error _ -> check "rebind setup" false
+            | Ok button ->
+                let activeBefore = Subscription.ActiveCount ()
+                let trackedBefore = Runtime.trackedHandleSubscriptionCount ()
+                let mutable firstSub : IDisposable = null
+                let mutable lastSub : IDisposable = null
+                for _ in 1..50 do
+                    let sub = Button.onClicked button (fun () -> ())
+                    if isNull firstSub then firstSub <- sub
+                    lastSub <- sub
+                check "event rebind does not grow active subscriptions"
+                    (Subscription.ActiveCount () = activeBefore + 1)
+                check "event rebind does not grow tracked handle subscriptions"
+                    (Runtime.trackedHandleSubscriptionCount () = trackedBefore + 1)
+                let latestToken = EventTestHooks.widget button "clicked"
+                firstSub.Dispose()
+                check "stale first subscription keeps latest token"
+                    (match latestToken, EventTestHooks.widget button "clicked" with
+                     | Some expected, Some current -> obj.ReferenceEquals(expected, current)
+                     | _ -> false)
+                lastSub.Dispose()
+                check "latest subscription dispose clears token"
+                    ((EventTestHooks.widget button "clicked").IsNone
+                     && Subscription.ActiveCount () = activeBefore
+                     && Runtime.trackedHandleSubscriptionCount () = trackedBefore)
+                button.Dispose()
+
+            withMountedWidget WidgetType.Custom "custom.rebind.loop" (fun widget ->
+                let activeBefore = Subscription.ActiveCount ()
+                let trackedBefore = Runtime.trackedHandleSubscriptionCount ()
+                let mutable firstSub : IDisposable = null
+                let mutable lastSub : IDisposable = null
+                for _ in 1..50 do
+                    let sub =
+                        Custom.onPaint widget (fun _ _ _ -> ())
+                    if isNull firstSub then firstSub <- sub
+                    lastSub <- sub
+                check "custom paint rebind does not grow active subscriptions"
+                    (Subscription.ActiveCount () = activeBefore + 1)
+                check "custom paint rebind does not grow tracked subscriptions"
+                    (Runtime.trackedHandleSubscriptionCount () = trackedBefore + 1)
+                firstSub.Dispose()
+                check "stale custom paint dispose keeps newer subscription"
+                    (Subscription.ActiveCount () = activeBefore + 1)
+                lastSub.Dispose()
+                check "latest custom paint dispose cleans up"
+                    (Subscription.ActiveCount () = activeBefore
+                     && Runtime.trackedHandleSubscriptionCount () = trackedBefore))
+
+            let coreActiveBefore = Subscription.ActiveCount ()
+            let mutable coreFirst : IDisposable = null
+            let mutable coreLast : IDisposable = null
+            for _ in 1..50 do
+                let sub = CoreEvents.onDeviceReset (fun () -> ())
+                if isNull coreFirst then coreFirst <- sub
+                coreLast <- sub
+            check "core event rebind does not grow active subscriptions"
+                (Subscription.ActiveCount () = coreActiveBefore + 1)
+            let coreLatest = EventTestHooks.core "deviceReset"
+            coreFirst.Dispose()
+            check "stale core subscription keeps latest token"
+                (match coreLatest, EventTestHooks.core "deviceReset" with
+                 | Some expected, Some current -> obj.ReferenceEquals(expected, current)
+                 | _ -> false)
+            coreLast.Dispose()
+            check "latest core subscription dispose cleans up"
+                ((EventTestHooks.core "deviceReset").IsNone
+                 && Subscription.ActiveCount () = coreActiveBefore)
+
+            // DeviceFiles: empty export path fails without leaking pins.
+            let emptyExport =
+                Async.StartImmediateAsTask(DeviceFiles.exportFileAsync dialogDesc "")
+            check "exportFileAsync empty path completes" (waitCompleted emptyExport)
+            check "exportFileAsync empty path faults" emptyExport.IsFaulted
+            check "exportFileAsync empty path leaves no pins"
+                (DeviceFilesImpl.activeRequestCount () = 0)
+
+            // DeviceFiles: cancellation during native start defers until the
+            // start call has returned and never disposes the pinned description.
+            use raceCts = new System.Threading.CancellationTokenSource()
+            use raceEntered = new System.Threading.ManualResetEventSlim(false)
+            use raceRelease = new System.Threading.ManualResetEventSlim(false)
+            let mutable pinsWhileStarting = -1
+            let mutable pinsAfterCancelWhileStarting = -1
+            let raceDesc = { dialogDesc with Flags = FileDialogFlags.Raven }
+            let raceHelper =
+                System.Threading.Tasks.Task.Run(fun () ->
+                    if raceEntered.Wait 3000 then
+                        System.Threading.Thread.Sleep 20
+                        pinsWhileStarting <- DeviceFilesImpl.activeRequestCount ()
+                        raceCts.Cancel()
+                        System.Threading.Thread.Sleep 20
+                        pinsAfterCancelWhileStarting <- DeviceFilesImpl.activeRequestCount ()
+                        raceRelease.Set()
+                    else
+                        raceRelease.Set())
+            let raceTask =
+                try
+                    DeviceFilesImpl.testBeforeNativeStart <- fun () ->
+                        raceEntered.Set()
+                        if not (raceRelease.Wait 3000) then
+                            failwith "file dialog start hook timed out"
+                    Async.StartImmediateAsTask(DeviceFiles.openFileAsync raceDesc, raceCts.Token)
+                finally
+                    DeviceFilesImpl.testBeforeNativeStart <- ignore
+            raceHelper.Wait 5000 |> ignore
+            check "cancellation during start keeps pins until start returns"
+                (pinsWhileStarting = 1 && pinsAfterCancelWhileStarting = 1)
+            check "cancellation during start completes the request"
+                (waitCompleted raceTask)
+            check "cancellation during start leaves no pins"
+                (DeviceFilesImpl.activeRequestCount () = 0)
+            check "cancellation during start is canceled or faulted"
+                (raceTask.IsCanceled || raceTask.IsFaulted)
+
+            // DeviceFiles: a token canceled before the request starts still
+            // fails cleanly and allocates no live pins.
+            use preCanceled = new System.Threading.CancellationTokenSource()
+            preCanceled.Cancel()
+            let preCanceledTask =
+                Async.StartImmediateAsTask(DeviceFiles.openFileAsync raceDesc, preCanceled.Token)
+            check "pre-canceled openFileAsync completes" (waitCompleted preCanceledTask)
+            check "pre-canceled openFileAsync is canceled or faulted"
+                (preCanceledTask.IsCanceled || preCanceledTask.IsFaulted)
+            check "pre-canceled openFileAsync leaves no pins"
+                (DeviceFilesImpl.activeRequestCount () = 0)
+
+            // DeviceFiles: cancellation releases pins and completes the task.
+            use cts = new System.Threading.CancellationTokenSource()
+            let cancelDesc = { dialogDesc with Flags = FileDialogFlags.Raven }
+            let cancelTask =
+                Async.StartImmediateAsTask(DeviceFiles.openFileAsync cancelDesc, cts.Token)
+            check "pending openFileAsync holds its pins"
+                (DeviceFilesImpl.activeRequestCount () = 1)
+            cts.Cancel()
+            check "canceled openFileAsync completes" (waitCompleted cancelTask)
+            check "canceled openFileAsync leaves no pins"
+                (DeviceFilesImpl.activeRequestCount () = 0)
+            check "canceled openFileAsync is canceled or faulted"
+                (cancelTask.IsCanceled || cancelTask.IsFaulted)
+
+            // DeviceFiles: Core.shutdown completes a pending request and frees pins.
+            let pendingTask =
+                Async.StartImmediateAsTask(DeviceFiles.openFileAsync cancelDesc)
+            check "pending openFileAsync holds pins before shutdown"
+                (DeviceFilesImpl.activeRequestCount () = 1)
+            Core.shutdown ()
+            check "shutdown releases pending async pins"
+                (DeviceFilesImpl.activeRequestCount () = 0)
+            check "shutdown completes the pending async task"
+                (waitCompleted pendingTask)
+            check "shutdown pending async finishes with a result or failure"
+                (pendingTask.IsCompleted
+                 && (pendingTask.IsFaulted || pendingTask.IsCanceled
+                     || pendingTask.Status = System.Threading.Tasks.TaskStatus.RanToCompletion))
+
+            // DeviceFiles: uninitialized request fails instead of hanging.
+            let uninitializedTask =
+                Async.StartImmediateAsTask(DeviceFiles.openFileAsync dialogDesc)
+            check "uninitialized openFileAsync completes" (waitCompleted uninitializedTask)
+            check "uninitialized openFileAsync faults" uninitializedTask.IsFaulted
+            check "uninitialized openFileAsync leaves no pins"
+                (DeviceFilesImpl.activeRequestCount () = 0)
+        end
+
+        // Repeated init/shutdown cycles must not grow cleanup or callback sets.
+        let cleanupBaseline = Runtime.cleanupCount ()
+        let subscriptionBaseline = Subscription.ActiveCount ()
+        for cycle in 1..3 do
+            if initPhase1 () then begin
+                let widgetBaseline = EventTestHooks.widgetCount ()
+                let windowBaseline = EventTestHooks.windowCount ()
+                match Window.create "phase1.cycle" 80 60 WindowFlags.Hidden with
+                | Error _ -> check "cycle window setup" false
+                | Ok window ->
+                    let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                    match Widget.create WidgetType.Button with
+                    | Error _ -> check "cycle widget setup" false
+                    | Ok button ->
+                        Widget.setName button "phase1.cycle.button"
+                        Window.setContent window button
+                        let buttonSub = Button.onClicked button (fun () -> ())
+                        Core.drawFrame() |> ignore
+                        Window.destroy window
+                        check "cycle destroy prunes widget token"
+                            ((EventTestHooks.widget button "clicked").IsNone
+                             && EventTestHooks.widgetCount () = widgetBaseline)
+                        check "cycle destroy prunes window token"
+                            ((EventTestHooks.window window "resize").IsNone
+                             && EventTestHooks.windowCount () = windowBaseline)
+                        buttonSub.Dispose()
+                        windowSub.Dispose()
+                Core.shutdown ()
+                check "cycle shutdown leaves no tracked handle cleanups"
+                    (Runtime.trackedHandleCleanupCount () = 0)
+            end
+        check "cleanup registrations do not grow across init/shutdown"
+            (Runtime.cleanupCount () = cleanupBaseline)
+        check "subscriptions do not leak across init/shutdown"
+            (Subscription.ActiveCount () = subscriptionBaseline)
+
         if failures = 0 then
             printfn "raven F# tests: ok"
             0

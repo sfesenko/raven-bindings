@@ -233,11 +233,28 @@ def emit_types(api):
     w("")
     w("open System")
     w("")
+    ownership = {
+        "Window": "An owned window. Window.create* returns an owned window; call Dispose (or Window.destroy) once. Handles returned by Window.getOwner are borrowed.",
+        "Widget": "A widget handle. Dispose destroys the widget and its subtree; use it only for a root widget returned by a creator, not for a borrowed child.",
+        "Font": "A font resource. Dispose destroys a font created by Resources.fontCreate*; the default and borrowed fonts must not be disposed.",
+        "Texture": "A texture resource. Dispose destroys a texture created by Resources.textureCreate*; borrowed textures must not be disposed.",
+        "Document": "An XML document. Dispose destroys a document returned by Xml.documentCreate; nodes and widgets obtained from it are borrowed.",
+        "XmlNode": "A borrowed XML node owned by its document; it is not disposed directly.",
+        "Shader": "A shader resource. Dispose destroys a shader created by Shader.create*.",
+        "Resource": "An opaque resource handle (tray or PDF document). Dispose destroys resources created by Shell.trayCreate and Pdf.pdfDocumentCreate; handles from elsewhere are borrowed.",
+        "Timer": "An owned timer. Dispose stops and destroys it, like Core.timerStop.",
+    }
+    owning = {"Window", "Widget", "Font", "Texture", "Document",
+              "Shader", "Resource", "Timer"}
     for name in ("Window", "Widget", "Font", "Texture", "Document",
                  "XmlNode", "Shader", "Resource", "Timer"):
+        w("/// %s" % ownership[name])
         w("[<Struct>]")
         w("type %s =" % name)
-        w("    val private value : uint64")
+        if name in owning:
+            w("    val mutable private value : uint64")
+        else:
+            w("    val private value : uint64")
         w("    internal new(value: uint64) = { value = value }")
         w("    member this.Value = uint32 this.value")
         w("    member internal this.Packed = this.value")
@@ -247,13 +264,27 @@ def emit_types(api):
         w("        epoch <> 0u")
         w("        && epoch = Raven.Runtime.currentSessionEpoch()")
         w("        && rid <> 0u && rid <> 0x%08Xu" % core.HANDLE_RID_MASK)
+        w("        && not (Raven.Runtime.isHandleDestroyed this.value)")
         w("    /// The typed handle for a raw id returned by Raven.Raw. The")
         w("    /// handle belongs to the current session; an uninitialized")
         w("    /// session or an invalid id gives an invalid handle.")
         w("    static member FromRaw(value: uint32) =")
         w("        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())")
-        w("        %s ((epoch <<< %d) ||| uint64 value)"
+        w("        new %s ((epoch <<< %d) ||| uint64 value)"
           % (name, core.HANDLE_EPOCH_SHIFT))
+        if name in owning:
+            w("    /// Destroys the owned native object once and invalidates this")
+            w("    /// handle locally; repeated disposal is safe and makes later")
+            w("    /// calls on this handle inert.")
+            w("    member this.Dispose() =")
+            w("        let packed = this.value")
+            w("        if packed <> 0UL then")
+            w("            let current = this.IsCurrent")
+            w("            this.value <- 0UL")
+            w("            if current then")
+            w("                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.%s packed (uint32 packed)" % name)
+            w("    interface IDisposable with")
+            w("        member this.Dispose() = this.Dispose()")
         w("")
     w("/// A window or a widget, for the APIs that accept either.")
     w("type Target =")
@@ -471,12 +502,13 @@ FS_OVERRIDES = {
         "create", "createFromXml", "createFromXmlFile", "destroy", "getSize",
         "getSizeTuple", "size", "setTitle", "getTitle", "setContent",
         "setContinuousRedraw", "show", "hide", "focus", "close", "frameStats",
-        "stateSetPath", "stateSetString", "stateGetString",
+        "stateSetPath", "stateSetString", "stateGetString", "setOwner",
     },
     "widget": {
         "find", "exists", "equal", "isValid", "create", "destroy", "getType",
         "parent", "setEnabled", "isEnabled", "setVisibility", "setColor",
-        "setColorFloats", "setTooltip",
+        "setColorFloats", "setTooltip", "addChild", "insertChild",
+        "clearChildren",
     },
     "layout": {
         "tabViewGetActive", "tabViewSetActive", "tabViewGetTab",
@@ -484,6 +516,7 @@ FS_OVERRIDES = {
     },
     "controls": {
         "labelCreate", "labelGetText", "labelSetText", "buttonSetText",
+        "treeViewClearItems",
         "buttonSetStyle", "checkboxGetText", "checkboxIsChecked",
         "sliderGetValue", "sliderSetValue", "spinBoxGetValue",
         "comboBoxGetText", "comboBoxGetSelected", "textInputGetText",
@@ -506,6 +539,9 @@ FS_OVERRIDES = {
     },
     "xml": {
         "windowFromXml", "windowFromXmlFile", "widgetFromXml", "nodeGetWidget",
+    },
+    "shell": {
+        "windowSetIsland", "windowClosePopups",
     },
 }
 
@@ -2102,6 +2138,7 @@ IMPL_MODULE = {
     "resources": "ResourcesImpl",
     "dialogs": "DialogsImpl",
     "xml": "XmlImpl",
+    "shell": "ShellImpl",
 }
 
 
@@ -2117,6 +2154,27 @@ def function_name(name):
 
 
 FS_HANDLE_TYPE_NAMES = {"xml_node": "XmlNode", "document": "Document"}
+
+# Raw destroy functions that the typed layer routes through Runtime.destroyHandle
+# so the managed token/subscription registries are pruned at the same time.
+FS_DESTROY_KINDS = {
+    "Rwindow_destroy": "Window",
+    "Rwidget_destroy": "Widget",
+    "Rfont_destroy": "Font",
+    "Rtexture_destroy": "Texture",
+    "Rshader_destroy": "Shader",
+    "Rxml_document_destroy": "Document",
+    "Rtimer_destroy": "Timer",
+    "Rtray_destroy": "Resource",
+    "Rpdf_document_delete": "Resource",
+}
+
+# Resource creators whose native type needs its matching destroy function
+# registered with the returned handle. Resource covers trays and PDF documents.
+FS_RESOURCE_DESTROYERS = {
+    "Rtray_create": "Rtray_destroy",
+    "Rpdf_document_create": "Rpdf_document_delete",
+}
 
 
 def handle_type(handle):
@@ -2498,13 +2556,42 @@ def emit_wrapper(out, api, f, wrapper):
         line("let raw_value = %s" % call)
         line("if raw_value = R.R_INVALID_ID then")
         line("    Error (Raven.Error.lastOr %s)" % ocaml.quote(wrapper["raw_name"]))
-        line("else Ok (%s.FromRaw raw_value)" % handle_type(wrapper["handle"]))
+        if (wrapper["handle"] == "resource"
+                and wrapper["raw_name"] in FS_RESOURCE_DESTROYERS):
+            line("else")
+            line("    let handle = %s.FromRaw raw_value" % handle_type(wrapper["handle"]))
+            line("    Runtime.registerResourceDestroy handle.Packed (fun () -> R.%s raw_value)"
+                 % FS_RESOURCE_DESTROYERS[wrapper["raw_name"]])
+            line("    Ok handle")
+        else:
+            line("else Ok (%s.FromRaw raw_value)" % handle_type(wrapper["handle"]))
     elif wrapper["voption"]:
         line("let raw_value = %s" % call)
         line("if raw_value = R.R_INVALID_ID then ValueNone")
         line("else ValueSome (%s.FromRaw raw_value)" % handle_type(wrapper["handle"]))
     elif not results:
-        line(call)
+        if wrapper["raw_name"] == "Rtree_item_destroy":
+            line(call)
+            rid_params = [local for local, raw_type in
+                          ((local, wrapper["param_raw"].get(find_param(f, local).name))
+                           for local, _ in wrapper["params"])
+                          if raw_type == "rid"]
+            if len(rid_params) != 1:
+                return False
+            line("Runtime.notifyHandleDestroyed %s.Packed" % safe(rid_params[0]))
+        elif wrapper["raw_name"] in FS_DESTROY_KINDS:
+            rid_params = []
+            for local, _ in wrapper["params"]:
+                p = find_param(f, local)
+                if p is not None and wrapper["param_raw"].get(p.name) == "rid":
+                    rid_params.append(local)
+            if len(rid_params) != 1:
+                return False
+            local = safe(rid_params[0])
+            line("Runtime.destroyHandle Runtime.HandleKind.%s %s.Packed %s.Value"
+                 % (FS_DESTROY_KINDS[wrapper["raw_name"]], local, local))
+        else:
+            line(call)
     else:
         if wrapper["has_return"]:
             line("let raw_value = %s" % call)
@@ -2724,56 +2811,150 @@ def emit_events(api):
     if any(entry.get("special") == "color" for entry in FS_EVENTS):
         w("open FSharp.NativeInterop")
     w("")
-    w("/// The delegate currently installed for each (widget, event). A stale")
-    w("/// subscription must not clear the delegate of a newer one.")
-    w("module private EventTokens =")
-    w("    let private tokens = Dictionary<struct (uint64 * string), obj>()")
-    w("")
-    w("    let rebind (widget: Raven.Types.Widget) (event: string) (token: obj) =")
-    w("        tokens[struct (widget.Packed, event)] <- token")
-    w("")
-    w("    let unbind (widget: Raven.Types.Widget) (event: string) (token: obj) =")
-    w("        let key = struct (widget.Packed, event)")
-    w("        match tokens.TryGetValue key with")
-    w("        | true, current when obj.ReferenceEquals(current, token) ->")
-    w("            tokens.Remove key |> ignore")
-    w("            true")
-    w("        | _ -> false")
-    w("")
-    w("    let find (widget: Raven.Types.Widget) (event: string) : obj option =")
-    w("        match tokens.TryGetValue(struct (widget.Packed, event)) with")
-    w("        | true, token -> Some token")
-    w("        | _ -> None")
-    w("")
-    w("    do Raven.Runtime.addCleanup (fun () -> tokens.Clear())")
-    w("")
-    w("/// The delegate currently installed for each (window, event).")
-    w("module private WindowEventTokens =")
-    w("    let private tokens = Dictionary<struct (uint64 * string), obj>()")
-    w("")
-    w("    let rebind (window: Raven.Types.Window) (event: string) (token: obj) =")
-    w("        tokens[struct (window.Packed, event)] <- token")
-    w("")
-    w("    let unbind (window: Raven.Types.Window) (event: string) (token: obj) =")
-    w("        let key = struct (window.Packed, event)")
-    w("        match tokens.TryGetValue key with")
-    w("        | true, current when obj.ReferenceEquals(current, token) ->")
-    w("            tokens.Remove key |> ignore")
-    w("            true")
-    w("        | _ -> false")
-    w("")
-    w("    do Raven.Runtime.addCleanup (fun () -> tokens.Clear())")
-    w("")
+    def emit_token_module(name, handle_param, handle_type, scope_key, comment,
+                          cleanup_key, has_find=True):
+        w("/// " + comment)
+        w("module private %s =" % name)
+        w("    let private tokens = Dictionary<struct (uint64 * string), obj>()")
+        w("    let private subscriptions = Dictionary<struct (uint64 * string), IDisposable>()")
+        w("    let private handleKeys = Dictionary<uint64, ResizeArray<string>>()")
+        w("")
+        w("    let private release (subscription: IDisposable) =")
+        w("        try subscription.Dispose()")
+        w("        with error ->")
+        w("            Console.Error.WriteLine(sprintf \"raven: event subscription release: %s\" error.Message)")
+        w("")
+        w("    let private remember (packed: uint64) (event: string) =")
+        w("        match handleKeys.TryGetValue packed with")
+        w("        | true, keys ->")
+        w("            if not (keys.Contains event) then keys.Add event")
+        w("        | _ ->")
+        w("            let keys = ResizeArray<string>()")
+        w("            keys.Add event")
+        w("            handleKeys[packed] <- keys")
+        w("")
+        w("    let private forget (packed: uint64) (event: string) =")
+        w("        match handleKeys.TryGetValue packed with")
+        w("        | true, keys ->")
+        w("            keys.Remove event |> ignore")
+        w("            if keys.Count = 0 then handleKeys.Remove packed |> ignore")
+        w("        | _ -> ()")
+        w("")
+        w("    let rebind (%s: Raven.Types.%s) (event: string) (token: obj) ="
+          % (handle_param, handle_type))
+        w("        let key = struct (%s.Packed, event)" % handle_param)
+        w("        let previous =")
+        w("            match subscriptions.TryGetValue key with")
+        w("            | true, old ->")
+        w("                subscriptions.Remove key |> ignore")
+        w("                Some old")
+        w("            | _ -> None")
+        w("        tokens[key] <- token")
+        w("        remember %s.Packed event" % handle_param)
+        w("        match previous with")
+        w("        | Some old -> release old")
+        w("        | None -> ()")
+        w("")
+        w("    let attach (%s: Raven.Types.%s) (event: string) (token: obj) (subscription: IDisposable) ="
+          % (handle_param, handle_type))
+        w("        let key = struct (%s.Packed, event)" % handle_param)
+        w("        match tokens.TryGetValue key with")
+        w("        | true, current when obj.ReferenceEquals(current, token) ->")
+        w("            match subscriptions.TryGetValue key with")
+        w("            | true, old when not (obj.ReferenceEquals(box old, box subscription)) ->")
+        w("                subscriptions.Remove key |> ignore")
+        w("                release old")
+        w("            | _ -> ()")
+        w("            subscriptions[key] <- subscription")
+        w("        | _ -> release subscription")
+        w("")
+        w("    let unbind (%s: Raven.Types.%s) (event: string) (token: obj) ="
+          % (handle_param, handle_type))
+        w("        let key = struct (%s.Packed, event)" % handle_param)
+        w("        match tokens.TryGetValue key with")
+        w("        | true, current when obj.ReferenceEquals(current, token) ->")
+        w("            tokens.Remove key |> ignore")
+        w("            subscriptions.Remove key |> ignore")
+        w("            forget %s.Packed event" % handle_param)
+        w("            true")
+        w("        | _ -> false")
+        w("")
+        if has_find:
+            w("    let find (%s: Raven.Types.%s) (event: string) : obj option ="
+              % (handle_param, handle_type))
+            w("        match tokens.TryGetValue(struct (%s.Packed, event)) with" % handle_param)
+            w("        | true, token -> Some token")
+            w("        | _ -> None")
+            w("")
+        w("    let prune (packed: uint64) =")
+        w("        let events =")
+        w("            match handleKeys.TryGetValue packed with")
+        w("            | true, keys ->")
+        w("                handleKeys.Remove packed |> ignore")
+        w("                keys.ToArray()")
+        w("            | _ -> [||]")
+        w("        let stale = ResizeArray<IDisposable>()")
+        w("        for event in events do")
+        w("            let key = struct (packed, event)")
+        w("            tokens.Remove key |> ignore")
+        w("            match subscriptions.TryGetValue key with")
+        w("            | true, subscription ->")
+        w("                subscriptions.Remove key |> ignore")
+        w("                stale.Add subscription")
+        w("            | _ -> ()")
+        w("        for subscription in stale do release subscription")
+        w("")
+        w("    let count () = tokens.Count")
+        w("")
+        w("    do Raven.Runtime.addHandleDestroyListener (fun packed -> prune packed)")
+        w("    do Raven.Runtime.addCleanupOnce %s (fun () -> tokens.Clear(); subscriptions.Clear(); handleKeys.Clear())"
+          % ocaml.quote(cleanup_key))
+        w("")
+
+    emit_token_module("EventTokens", "widget", "Widget", "widget",
+                      "The delegate currently installed for each (widget, event). A stale\n/// subscription must not clear the delegate of a newer one.",
+                      "event-tokens")
+    emit_token_module("WindowEventTokens", "window", "Window", "window",
+                      "The delegate currently installed for each (window, event).",
+                      "window-event-tokens")
     w("/// The delegate currently installed for each global event.")
     w("module private CoreEventTokens =")
     w("    let private tokens = Dictionary<string, obj>()")
+    w("    let private subscriptions = Dictionary<string, IDisposable>()")
     w("")
-    w("    let rebind (event: string) (token: obj) = tokens[event] <- token")
+    w("    let private release (subscription: IDisposable) =")
+    w("        try subscription.Dispose()")
+    w("        with error ->")
+    w("            Console.Error.WriteLine(sprintf \"raven: event subscription release: %s\" error.Message)")
+    w("")
+    w("    let rebind (event: string) (token: obj) =")
+    w("        let previous =")
+    w("            match subscriptions.TryGetValue event with")
+    w("            | true, old ->")
+    w("                subscriptions.Remove event |> ignore")
+    w("                Some old")
+    w("            | _ -> None")
+    w("        tokens[event] <- token")
+    w("        match previous with")
+    w("        | Some old -> release old")
+    w("        | None -> ()")
+    w("")
+    w("    let attach (event: string) (token: obj) (subscription: IDisposable) =")
+    w("        match tokens.TryGetValue event with")
+    w("        | true, current when obj.ReferenceEquals(current, token) ->")
+    w("            match subscriptions.TryGetValue event with")
+    w("            | true, old when not (obj.ReferenceEquals(box old, box subscription)) ->")
+    w("                subscriptions.Remove event |> ignore")
+    w("                release old")
+    w("            | _ -> ()")
+    w("            subscriptions[event] <- subscription")
+    w("        | _ -> release subscription")
     w("")
     w("    let unbind (event: string) (token: obj) =")
     w("        match tokens.TryGetValue event with")
     w("        | true, current when obj.ReferenceEquals(current, token) ->")
     w("            tokens.Remove event |> ignore")
+    w("            subscriptions.Remove event |> ignore")
     w("            true")
     w("        | _ -> false")
     w("")
@@ -2782,31 +2963,13 @@ def emit_events(api):
     w("        | true, token -> Some token")
     w("        | _ -> None")
     w("")
-    w("    do Raven.Runtime.addCleanup (fun () -> tokens.Clear())")
+    w("    let count () = tokens.Count")
     w("")
-    w("/// The delegate currently installed for each (resource, event). A stale")
-    w("/// subscription must not clear the delegate of a newer one.")
-    w("module private ResourceEventTokens =")
-    w("    let private tokens = Dictionary<struct (uint64 * string), obj>()")
+    w("    do Raven.Runtime.addCleanupOnce \"core-event-tokens\" (fun () -> tokens.Clear(); subscriptions.Clear())")
     w("")
-    w("    let rebind (resource: Raven.Types.Resource) (event: string) (token: obj) =")
-    w("        tokens[struct (resource.Packed, event)] <- token")
-    w("")
-    w("    let unbind (resource: Raven.Types.Resource) (event: string) (token: obj) =")
-    w("        let key = struct (resource.Packed, event)")
-    w("        match tokens.TryGetValue key with")
-    w("        | true, current when obj.ReferenceEquals(current, token) ->")
-    w("            tokens.Remove key |> ignore")
-    w("            true")
-    w("        | _ -> false")
-    w("")
-    w("    let find (resource: Raven.Types.Resource) (event: string) : obj option =")
-    w("        match tokens.TryGetValue(struct (resource.Packed, event)) with")
-    w("        | true, token -> Some token")
-    w("        | _ -> None")
-    w("")
-    w("    do Raven.Runtime.addCleanup (fun () -> tokens.Clear())")
-    w("")
+    emit_token_module("ResourceEventTokens", "resource", "Resource", "resource",
+                      "The delegate currently installed for each (resource, event). A stale\n/// subscription must not clear the delegate of a newer one.",
+                      "resource-event-tokens")
     w("/// Tests only: the delegate currently installed for an event, for events")
     w("/// the null backend cannot produce (device loss, a tray click, a")
     w("/// notification). Cast it to the raw delegate and invoke it.")
@@ -2818,6 +2981,14 @@ def emit_events(api):
     w("")
     w("    let widget (widget: Raven.Types.Widget) (event: string) : obj option =")
     w("        EventTokens.find widget event")
+    w("")
+    w("    let window (window: Raven.Types.Window) (event: string) : obj option =")
+    w("        WindowEventTokens.find window event")
+    w("")
+    w("    let coreCount () = CoreEventTokens.count ()")
+    w("    let resourceCount () = ResourceEventTokens.count ()")
+    w("    let widgetCount () = EventTokens.count ()")
+    w("    let windowCount () = WindowEventTokens.count ()")
     w("")
     w("/// Copies the raw event structs into the typed event records. Raven owns")
     w("/// the pointers: their strings and path arrays are copied here, during")
@@ -3073,6 +3244,15 @@ def emit_events(api):
             raise ValueError("%s: sender %s does not match the raw delegate"
                              % (entry["setter"], entry["sender"]))
         call = handler_call(handler_arguments(entry, names))
+        if entry["setter"] == "Rwindow_set_close_callback":
+            add_wrapper(entry, names, [
+                "Runtime.protectRet 0 %s (fun () ->" % ocaml.quote(what),
+                "    if Runtime.protectRet true %s (fun () -> handler ()) then" % ocaml.quote(what),
+                "        Raven.DestroyImpl.pruneWindowTree window",
+                "        1",
+                "    else 0)",
+            ])
+            continue
         if entry["return"] == "void":
             body = "Runtime.protect %s (fun () -> %s)" % (ocaml.quote(what), call)
         elif entry["return"] == "int":
@@ -3163,38 +3343,51 @@ def emit_events(api):
                              % (entry["param"], ocaml.quote(entry["key"])))
                 lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
                              % (entry["setter"], entry["param"]))
-            lines.append("        Subscription.Create(token, fun () ->")
             if scope == "core":
+                lines.append("        let subscription = Subscription.Create(token, fun () ->")
                 tokens = "CoreEventTokens"
                 unbind_key = ocaml.quote(entry["key"])
                 setter = "Raven.Raw.%s(null, 0n)" % entry["setter"]
             elif scope == "window":
+                lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "WindowEventTokens"
                 unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             elif scope == "resource":
+                lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "ResourceEventTokens"
                 unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             else:
+                lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "EventTokens"
                 unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             lines.append("            if %s.unbind %s token then" % (tokens, unbind_key))
             if scope == "core":
-                lines.append("                %s" % setter)
+                lines.append("                if Raven.Runtime.isSessionActive () then")
+                lines.append("                    %s" % setter)
+            elif scope == "window" and entry["setter"] == "Rwindow_set_close_callback":
+                lines.append("                if %s.IsCurrent then" % entry["param"])
+                lines.append("                    Raven.DestroyImpl.restoreWindowCloseCallback %s" % entry["param"])
             else:
                 lines.append("                if %s.IsCurrent then" % entry["param"])
                 lines.append("                    %s" % setter)
             if wrapper["dispose"]:
                 for index, line in enumerate(wrapper["dispose"]):
-                    suffix = ") :> IDisposable" if index == len(wrapper["dispose"]) - 1 else ""
+                    suffix = ")" if index == len(wrapper["dispose"]) - 1 else ""
                     lines.append("            %s%s" % (line, suffix))
             else:
-                lines[-1] += ") :> IDisposable"
+                lines[-1] += ")"
+            if scope == "core":
+                lines.append("        CoreEventTokens.attach %s token subscription" % ocaml.quote(entry["key"]))
+            else:
+                lines.append("        %s.attach %s %s token subscription"
+                             % (tokens, entry["param"], ocaml.quote(entry["key"])))
+            lines.append("        subscription :> IDisposable")
             if scope != "core":
                 w("        if not %s.IsCurrent then" % entry["param"])
                 w("            Subscription.Create(null, fun () -> ()) :> IDisposable")

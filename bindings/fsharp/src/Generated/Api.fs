@@ -6,9 +6,10 @@ namespace Raven.Types
 
 open System
 
+/// An owned window. Window.create* returns an owned window; call Dispose (or Window.destroy) once. Handles returned by Window.getOwner are borrowed.
 [<Struct>]
 type Window =
-    val private value : uint64
+    val mutable private value : uint64
     internal new(value: uint64) = { value = value }
     member this.Value = uint32 this.value
     member internal this.Packed = this.value
@@ -18,16 +19,30 @@ type Window =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        Window ((epoch <<< 32) ||| uint64 value)
+        new Window ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally; repeated disposal is safe and makes later
+    /// calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            this.value <- 0UL
+            if current then
+                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Window packed (uint32 packed)
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
 
+/// A widget handle. Dispose destroys the widget and its subtree; use it only for a root widget returned by a creator, not for a borrowed child.
 [<Struct>]
 type Widget =
-    val private value : uint64
+    val mutable private value : uint64
     internal new(value: uint64) = { value = value }
     member this.Value = uint32 this.value
     member internal this.Packed = this.value
@@ -37,16 +52,30 @@ type Widget =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        Widget ((epoch <<< 32) ||| uint64 value)
+        new Widget ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally; repeated disposal is safe and makes later
+    /// calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            this.value <- 0UL
+            if current then
+                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Widget packed (uint32 packed)
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
 
+/// A font resource. Dispose destroys a font created by Resources.fontCreate*; the default and borrowed fonts must not be disposed.
 [<Struct>]
 type Font =
-    val private value : uint64
+    val mutable private value : uint64
     internal new(value: uint64) = { value = value }
     member this.Value = uint32 this.value
     member internal this.Packed = this.value
@@ -56,16 +85,30 @@ type Font =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        Font ((epoch <<< 32) ||| uint64 value)
+        new Font ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally; repeated disposal is safe and makes later
+    /// calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            this.value <- 0UL
+            if current then
+                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Font packed (uint32 packed)
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
 
+/// A texture resource. Dispose destroys a texture created by Resources.textureCreate*; borrowed textures must not be disposed.
 [<Struct>]
 type Texture =
-    val private value : uint64
+    val mutable private value : uint64
     internal new(value: uint64) = { value = value }
     member this.Value = uint32 this.value
     member internal this.Packed = this.value
@@ -75,16 +118,30 @@ type Texture =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        Texture ((epoch <<< 32) ||| uint64 value)
+        new Texture ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally; repeated disposal is safe and makes later
+    /// calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            this.value <- 0UL
+            if current then
+                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Texture packed (uint32 packed)
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
 
+/// An XML document. Dispose destroys a document returned by Xml.documentCreate; nodes and widgets obtained from it are borrowed.
 [<Struct>]
 type Document =
-    val private value : uint64
+    val mutable private value : uint64
     internal new(value: uint64) = { value = value }
     member this.Value = uint32 this.value
     member internal this.Packed = this.value
@@ -94,13 +151,27 @@ type Document =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        Document ((epoch <<< 32) ||| uint64 value)
+        new Document ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally; repeated disposal is safe and makes later
+    /// calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            this.value <- 0UL
+            if current then
+                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Document packed (uint32 packed)
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
 
+/// A borrowed XML node owned by its document; it is not disposed directly.
 [<Struct>]
 type XmlNode =
     val private value : uint64
@@ -113,16 +184,18 @@ type XmlNode =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        XmlNode ((epoch <<< 32) ||| uint64 value)
+        new XmlNode ((epoch <<< 32) ||| uint64 value)
 
+/// A shader resource. Dispose destroys a shader created by Shader.create*.
 [<Struct>]
 type Shader =
-    val private value : uint64
+    val mutable private value : uint64
     internal new(value: uint64) = { value = value }
     member this.Value = uint32 this.value
     member internal this.Packed = this.value
@@ -132,16 +205,30 @@ type Shader =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        Shader ((epoch <<< 32) ||| uint64 value)
+        new Shader ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally; repeated disposal is safe and makes later
+    /// calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            this.value <- 0UL
+            if current then
+                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Shader packed (uint32 packed)
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
 
+/// An opaque resource handle (tray or PDF document). Dispose destroys resources created by Shell.trayCreate and Pdf.pdfDocumentCreate; handles from elsewhere are borrowed.
 [<Struct>]
 type Resource =
-    val private value : uint64
+    val mutable private value : uint64
     internal new(value: uint64) = { value = value }
     member this.Value = uint32 this.value
     member internal this.Packed = this.value
@@ -151,16 +238,30 @@ type Resource =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        Resource ((epoch <<< 32) ||| uint64 value)
+        new Resource ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally; repeated disposal is safe and makes later
+    /// calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            this.value <- 0UL
+            if current then
+                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Resource packed (uint32 packed)
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
 
+/// An owned timer. Dispose stops and destroys it, like Core.timerStop.
 [<Struct>]
 type Timer =
-    val private value : uint64
+    val mutable private value : uint64
     internal new(value: uint64) = { value = value }
     member this.Value = uint32 this.value
     member internal this.Packed = this.value
@@ -170,12 +271,25 @@ type Timer =
         epoch <> 0u
         && epoch = Raven.Runtime.currentSessionEpoch()
         && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
     /// The typed handle for a raw id returned by Raven.Raw. The
     /// handle belongs to the current session; an uninitialized
     /// session or an invalid id gives an invalid handle.
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
-        Timer ((epoch <<< 32) ||| uint64 value)
+        new Timer ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally; repeated disposal is safe and makes later
+    /// calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            this.value <- 0UL
+            if current then
+                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Timer packed (uint32 packed)
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
 
 /// A window or a widget, for the APIs that accept either.
 type Target =

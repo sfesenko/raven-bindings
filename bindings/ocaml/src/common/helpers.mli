@@ -47,12 +47,48 @@ val with_c_strings : string array -> (char ptr ptr -> 'a) -> 'a
     for a [const float*] argument. *)
 val with_floats : float array -> (float ptr -> 'a) -> 'a
 
+(** Scoped retention of OCaml values behind raw C pointers. *)
+module Callback : sig
+  type retained
+
+  (** Keeps [value] reachable until {!release}; the token is idempotent. *)
+  val retain : 'a -> retained
+
+  (** Drops the retention. Calling it twice is a no-op. *)
+  val release : retained -> unit
+
+  (** Drops every token. For shutdown and tests. *)
+  val release_all : unit -> unit
+
+  (** Number of retained values; for tests. *)
+  val retained_count : unit -> int
+
+  (** [with_retained value f] retains [value] while [f value] runs and releases
+      it on return or exception. *)
+  val with_retained : 'a -> ('a -> 'b) -> 'b
+
+  (** [with_funptr function_type function_ f] creates a raw function pointer
+      for [function_], keeps its closure reachable while [f pointer] runs and
+      frees it on return or exception. The pointer must not be used after [f]
+      returns; retain the closure longer with {!retain} if Raven keeps a copy. *)
+  val with_funptr :
+    ?runtime_lock:bool -> ?thread_registration:bool ->
+    ('a -> 'b) fn -> ('a -> 'b) -> (('a -> 'b) static_funptr -> 'c) -> 'c
+end
+
+(** [with_funptr function_type function_ f] is {!Callback.with_funptr}. *)
+val with_funptr :
+  ?runtime_lock:bool -> ?thread_registration:bool ->
+  ('a -> 'b) fn -> ('a -> 'b) -> (('a -> 'b) static_funptr -> 'c) -> 'c
+
 (** [funptr function_type function_] makes a raw C function pointer that calls
-    [function_] and stays valid for the lifetime of the process: for the
-    [RAllocator] and [RHostPlatformDesc] fields, which keep the pointer and not
-    the closure behind it. The closure takes the OCaml runtime lock and
-    registers its thread when Raven calls it (pass [~runtime_lock:false] when
-    OCaml calls the pointer itself, since the lock is then already held). *)
+    [function_]. The returned value owns the dynamic callback: keep the
+    [static_funptr] value reachable while Raven may call through it (dropping
+    it frees the callback); for a callback stored in a structure that outlives
+    one call, use {!Callback.with_funptr} or retain the value explicitly with
+    {!Callback.retain}. The closure takes the OCaml runtime lock and registers
+    its thread when Raven calls it (pass [~runtime_lock:false] when OCaml calls
+    the pointer itself, since the lock is then already held). *)
 val funptr :
   ?runtime_lock:bool -> ?thread_registration:bool ->
   ('a -> 'b) fn -> ('a -> 'b) -> ('a -> 'b) static_funptr

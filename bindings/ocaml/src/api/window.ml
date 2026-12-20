@@ -23,11 +23,63 @@ let create_from_xml_file path =
 let size window =
   get_size window
 
+(* Native window/content replacement destroys widgets. Collect the subtree
+   before the call so every destroyed handle is marked inert client-side and
+   its event entries are forgotten by key. *)
+let rec collect_widget_tree widget =
+  let count = Widget.get_child_count widget in
+  let rec children index acc =
+    if index >= count then acc
+    else
+      match Widget.get_child widget index with
+      | None -> children (index + 1) acc
+      | Some child -> children (index + 1) (collect_widget_tree child @ acc)
+  in
+  widget :: children 0 []
+
+let forget_widget_tree widgets =
+  List.iter Internal.after_widget_destroy widgets
+
+let destroy window =
+  if Internal.is_valid_window window then begin
+    let content =
+      match get_content window with
+      | Some widget -> collect_widget_tree widget
+      | None -> []
+    in
+    Raw_window.rwindow_destroy (Internal.window_raw_rid window);
+    Internal.after_window_destroy window;
+    forget_widget_tree content
+  end
+
+let set_content ~window ~widget =
+  if Internal.is_valid_window window && Internal.is_valid_widget widget then begin
+    let previous =
+      match get_content window with
+      | Some old when not (Widget.equal old widget) -> collect_widget_tree old
+      | _ -> []
+    in
+    Raw_window.rwindow_set_content
+      ~window:(Internal.window_raw_rid window)
+      ~widget:(Internal.widget_raw_rid widget);
+    forget_widget_tree previous
+  end
+
 let clear_content window =
-  if Internal.is_valid_window window then
+  if Internal.is_valid_window window then begin
+    let previous =
+      match get_content window with
+      | Some widget -> collect_widget_tree widget
+      | None -> []
+    in
     Raw_window.rwindow_set_content
       ~window:(Internal.window_to_rid window)
-      ~widget:Raven_common.Types.r_invalid_id
+      ~widget:Raven_common.Types.r_invalid_id;
+    forget_widget_tree previous
+  end
+
+(** Alias of [destroy], returning [unit]; safe to call more than once. *)
+let dispose window = destroy window
 
 type frame_stats = {
   layout_ms : float;

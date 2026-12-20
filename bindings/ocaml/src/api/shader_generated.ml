@@ -16,7 +16,10 @@ let create_from_file path flags =
 let destroy shader =
   if not ((Internal.is_valid_shader shader)) then ()
   else
-    Raw_shader.rshader_destroy (Internal.shader_raw_rid shader)
+    begin
+      Raw_shader.rshader_destroy (Internal.shader_raw_rid shader);
+      Internal.mark_shader_destroyed shader
+    end
 
 let is_valid shader =
   if not ((Internal.is_valid_shader shader)) then false

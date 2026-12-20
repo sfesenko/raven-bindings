@@ -8,6 +8,11 @@ local M = {}
 M.active = nil
 M.next_epoch = 0
 
+
+-- No App or wrapper table installs a __gc finalizer: LuaJIT does not run table
+-- finalizers by default, and M.active roots the running App so an App
+-- finalizer could never run while it still owned native state. Cleanup is
+-- explicit and deterministic: :destroy(), :close(), and run()/shutdown().
 -- The classes depend only on the raw module (a singleton), never on the app, so
 -- build them once and share them across every App instance.
 local shared_classes
@@ -150,6 +155,7 @@ function App:step(timeout)
 	if self._closed then return false end
 	self:_drain_callbacks()
 	local running = self._raw.Rwait_frame(timeout or 0) ~= 0
+	runtime.prune_dead(self)
 	self:_drain_error()
 	return running
 end

@@ -7,3 +7,7 @@ val equal : Types.widget -> Types.widget -> bool
 
 (** Hash of a widget handle (session included). *)
 val hash : Types.widget -> int
+
+(** [dispose widget] is [destroy widget], for symmetry with the other owning
+    handles. Calling it twice is safe. *)
+val dispose : Types.widget -> unit

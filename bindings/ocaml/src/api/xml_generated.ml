@@ -78,7 +78,10 @@ let document_load path =
 let document_destroy document =
   if not ((Internal.is_valid_document document)) then ()
   else
-    Raw_xml.rxml_document_destroy (Internal.document_raw_rid document)
+    begin
+      Raw_xml.rxml_document_destroy (Internal.document_raw_rid document);
+      Internal.mark_document_destroyed document
+    end
 
 let document_is_valid document =
   if not ((Internal.is_valid_document document)) then false

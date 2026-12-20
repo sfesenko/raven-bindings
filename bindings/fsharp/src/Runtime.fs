@@ -6,9 +6,12 @@ namespace Raven
 /// callbacks alive. Internal: the public API is Raven.*.
 module internal Runtime =
     open System
+    open System.Collections.Concurrent
+    open System.Collections.Generic
     open System.IO
     open System.Reflection
     open System.Runtime.InteropServices
+    open System.Threading
 
     /// Runs a callback body; an exception is reported instead of unwinding
     /// into Raven's C frames.
@@ -52,21 +55,182 @@ module internal Runtime =
             try body (handle.AddrOfPinnedObject()) (unativeint bytes.Length)
             finally handle.Free ()
 
+    type HandleKind =
+        | Window = 0
+        | Widget = 1
+        | Font = 2
+        | Texture = 3
+        | Document = 4
+        | Shader = 5
+        | Resource = 6
+        | Timer = 7
+
+    let private destroyActions : (uint64 -> uint32 -> unit) option[] =
+        Array.create 16 None
+    let private resourceDestroyers = Dictionary<uint64, unit -> unit>()
+    let private resourceLock = obj()
+    let private handleCleanups = Dictionary<uint64, ResizeArray<IDisposable>>()
+    let private handleLock = obj()
+    let private handleDestroyListeners = ResizeArray<uint64 -> unit>()
+
+    // Exact set of handles disposed/destroyed in this session. Handles carry
+    // the generation of the native pool slot, so a retired handle is never
+    // issued again; tracking the packed handle lets every stale struct copy
+    // fail IsCurrent without a native validity call or hash collisions. The
+    // set is cleared at shutdown/session change, so it stays bounded by the
+    // handles destroyed in the current session.
+    let private disposedHandles = ConcurrentDictionary<uint64, byte>()
+
+    let isHandleDestroyed (packed: uint64) =
+        packed <> 0UL && disposedHandles.ContainsKey packed
+
+    let markHandleDestroyed (packed: uint64) =
+        if packed <> 0UL then
+            disposedHandles.TryAdd(packed, 0uy) |> ignore
+
+    let private clearDisposedHandles () = disposedHandles.Clear()
+
+    let registerDestroy (kind: HandleKind) (action: uint64 -> uint32 -> unit) =
+        destroyActions[int kind] <- Some action
+
+    /// Registers the native destroy action of a Resource. Resource handles
+    /// cover more than one native type (tray, PDF document), so the creator
+    /// supplies the matching destroy function for its handle.
+    let registerResourceDestroy (packed: uint64) (destroy: unit -> unit) =
+        lock resourceLock (fun () -> resourceDestroyers[packed] <- destroy)
+
+    /// A callback pruner for a destroyed handle. Listeners are registered
+    /// once by the token modules and run before the tracked subscriptions.
+    let addHandleDestroyListener (listener: uint64 -> unit) =
+        handleDestroyListeners.Add listener
+
+    let trackHandleSubscription (packed: uint64) (subscription: IDisposable) =
+        if packed <> 0UL then
+            lock handleLock (fun () ->
+                match handleCleanups.TryGetValue packed with
+                | true, list -> list.Add subscription
+                | _ ->
+                    let list = ResizeArray<IDisposable>()
+                    list.Add subscription
+                    handleCleanups[packed] <- list)
+
+    let untrackHandleSubscription (packed: uint64) (subscription: IDisposable) =
+        if packed <> 0UL then
+            lock handleLock (fun () ->
+                match handleCleanups.TryGetValue packed with
+                | true, list ->
+                    list.Remove subscription |> ignore
+                    if list.Count = 0 then handleCleanups.Remove packed |> ignore
+                | _ -> ())
+
+    /// Invalidates the managed registrations of a destroyed handle. The token
+    /// pruners run first so disposing their subscriptions does not call into
+    /// Raven for a handle that is already gone.
+    let notifyHandleDestroyed (packed: uint64) =
+        if packed <> 0UL then
+            markHandleDestroyed packed
+            for listener in handleDestroyListeners.ToArray() do
+                try listener packed
+                with error ->
+                    Console.Error.WriteLine(
+                        sprintf "raven: handle destroy pruner: %s" error.Message)
+            let subscriptions =
+                lock handleLock (fun () ->
+                    match handleCleanups.TryGetValue packed with
+                    | true, list ->
+                        handleCleanups.Remove packed |> ignore
+                        list.ToArray()
+                    | _ -> [||])
+            for subscription in subscriptions do
+                try subscription.Dispose()
+                with error ->
+                    Console.Error.WriteLine(
+                        sprintf "raven: handle subscription cleanup: %s" error.Message)
+
+    /// Destroys one typed handle through the registered native destroy action
+    /// and prunes every managed callback/subscription retained for it.
+    let destroyHandle (kind: HandleKind) (packed: uint64) (raw: uint32) =
+        try
+            if kind = HandleKind.Resource then
+                let action =
+                    lock resourceLock (fun () ->
+                        match resourceDestroyers.TryGetValue packed with
+                        | true, action ->
+                            resourceDestroyers.Remove packed |> ignore
+                            Some action
+                        | _ -> None)
+                match action with
+                | Some action -> action ()
+                | None -> ()
+            else
+                match destroyActions[int kind] with
+                | Some action -> action packed raw
+                | None -> ()
+        finally
+            notifyHandleDestroyed packed
+
+    let private cleanupKeys = HashSet<string>()
+    let private cleanups = ResizeArray<string * (unit -> unit)>()
+    let mutable private anonymousCleanup = 0
+
+    /// Registers one cleanup under [key]. Repeating the registration is a
+    /// no-op, so module initialization and init/shutdown cycles cannot grow
+    /// the cleanup set or register a callback twice.
+    let addCleanupOnce (key: string) (cleanup: unit -> unit) =
+        if cleanupKeys.Add key then cleanups.Add(key, cleanup)
+
+    /// Compatibility registration for one-off cleanups: the same delegate
+    /// object is not added twice. Callers in the binding use addCleanupOnce.
+    let addCleanup (cleanup: unit -> unit) =
+        let exists =
+            cleanups |> Seq.exists (fun (_, current) -> obj.ReferenceEquals(current, cleanup))
+        if not exists then
+            anonymousCleanup <- anonymousCleanup + 1
+            cleanups.Add(sprintf "anonymous-%d" anonymousCleanup, cleanup)
+
+    /// Number of registered cleanups (tests only).
+    let cleanupCount () = cleanups.Count
+
+    /// Number of handles with tracked subscriptions (tests only).
+    let trackedHandleCleanupCount () = lock handleLock (fun () -> handleCleanups.Count)
+
+    /// Number of subscriptions tracked for live handles (tests only).
+    let trackedHandleSubscriptionCount () =
+        lock handleLock (fun () ->
+            let mutable count = 0
+            for list in handleCleanups.Values do
+                count <- count + list.Count
+            count)
+
     let mutable private nextSessionEpoch = 0u
     let mutable private sessionEpoch = 0u
+    let mutable private uiThreadId = -1
+
+    /// Remembers the thread that called Core.init as the UI thread.
+    let bindUiThread () = uiThreadId <- Thread.CurrentThread.ManagedThreadId
+
+    let isUiThread () = uiThreadId = Thread.CurrentThread.ManagedThreadId
 
     /// Starts a new session and returns the epoch stamped into every typed
     /// handle created from now on. Epoch 0 means "not in a session".
     let beginSession () =
         if nextSessionEpoch = UInt32.MaxValue then nextSessionEpoch <- 1u
         else nextSessionEpoch <- nextSessionEpoch + 1u
+        clearDisposedHandles ()
         sessionEpoch <- nextSessionEpoch
 
     /// Ends the current session: every handle stamped with its epoch becomes
     /// invalid immediately, before the next init starts another epoch.
-    let endSession () = sessionEpoch <- 0u
+    let endSession () =
+        sessionEpoch <- 0u
+        uiThreadId <- -1
+        clearDisposedHandles ()
+        lock handleLock (fun () -> handleCleanups.Clear())
+        lock resourceLock (fun () -> resourceDestroyers.Clear())
 
     let currentSessionEpoch () = sessionEpoch
+
+    let isSessionActive () = sessionEpoch <> 0u
 
     let isSessionEpoch (epoch: uint32) =
         epoch <> 0u && epoch = sessionEpoch
@@ -105,17 +269,12 @@ module internal Runtime =
         else
             0n
 
-    let mutable private cleanups : (unit -> unit) list = []
-
-    /// Registers a function that releases what the binding retains for
-    /// Raven (delegates, subscriptions); Core.shutdown runs it.
-    let addCleanup (cleanup: unit -> unit) = cleanups <- cleanup :: cleanups
-
-    /// Runs the cleanup functions registered with addCleanup. Repeatable:
-    /// every registered function runs on each Core.shutdown; the list is
-    /// kept so init/shutdown cycles keep working (addCleanup registers once).
+    /// Runs every cleanup registered with addCleanup/addCleanupOnce. The
+    /// list is kept and run on every Core.shutdown; a failing cleanup is
+    /// reported and never prevents the others from running.
     let runCleanups () =
-        for cleanup in cleanups do cleanup ()
+        for _key, cleanup in cleanups.ToArray() do
+            protect "cleanup" cleanup
 
     let mutable private installed = false
 

@@ -10,7 +10,10 @@ let create type_ =
 let destroy widget =
   if not ((Internal.is_valid_widget widget)) then ()
   else
-    Raw_widget.rwidget_destroy (Internal.widget_raw_rid widget)
+    begin
+      Raw_widget.rwidget_destroy (Internal.widget_raw_rid widget);
+      Internal.after_widget_destroy widget
+    end
 
 let is_valid widget =
   if not ((Internal.is_valid_widget widget)) then false
@@ -47,7 +50,10 @@ let remove_child ~parent ~child =
 let clear_children parent =
   if not ((Internal.is_valid_widget parent)) then ()
   else
-    Raw_widget.rwidget_clear_children (Internal.widget_raw_rid parent)
+    begin
+      Raw_widget.rwidget_clear_children (Internal.widget_raw_rid parent);
+      Internal.after_destroy ()
+    end
 
 let get_parent widget =
   if not ((Internal.is_valid_widget widget)) then None

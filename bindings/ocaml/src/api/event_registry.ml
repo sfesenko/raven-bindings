@@ -30,6 +30,50 @@ let mutex = Mutex.create ()
 let table : (key, entry) Hashtbl.t = Hashtbl.create 64
 let retired : (int, entry) Hashtbl.t = Hashtbl.create 16
 
+(* Secondary index from a widget/window rid to its keys, so forgetting one
+   destroyed object does not scan (or natively validate) the whole table. *)
+type object_key =
+  | Object_widget of Raven_common.Types.rid
+  | Object_window of Raven_common.Types.rid
+
+let object_of_key = function
+  | Widget (rid, _) -> Some (Object_widget rid)
+  | Window (rid, _) -> Some (Object_window rid)
+  | Global _ -> None
+
+let by_object : (object_key, key list) Hashtbl.t = Hashtbl.create 16
+
+let index_add_locked key =
+  match object_of_key key with
+  | None -> ()
+  | Some object_key ->
+      let keys = Option.value ~default:[] (Hashtbl.find_opt by_object object_key) in
+      if not (List.mem key keys) then
+        Hashtbl.replace by_object object_key (key :: keys)
+
+let index_remove_locked key =
+  match object_of_key key with
+  | None -> ()
+  | Some object_key ->
+      (match Hashtbl.find_opt by_object object_key with
+       | None -> ()
+       | Some keys ->
+           let remaining = List.filter (fun existing -> existing <> key) keys in
+           if remaining = [] then Hashtbl.remove by_object object_key
+           else Hashtbl.replace by_object object_key remaining)
+
+let remove_entry_locked key =
+  match Hashtbl.find_opt table key with
+  | None -> ()
+  | Some entry ->
+      (* The object is gone: release the handler slot so a subscription that
+         still holds the entry does not keep the handler closure alive. *)
+      Atomic.set entry.slot.handler None;
+      Hashtbl.remove table key;
+      index_remove_locked key;
+      if Atomic.get entry.slot.active > 0 then
+        Hashtbl.replace retired entry.id entry
+
 let next_token = ref 0
 let next_entry_id = ref 0
 
@@ -85,6 +129,7 @@ let rebind ?widget_type key ~make_callback ~install handler =
                   install;
                 } in
                 Hashtbl.replace table key entry;
+                index_add_locked key;
                 entry
           in
           incr next_token;
@@ -127,17 +172,22 @@ let prune () =
   if stale <> [] then
     with_lock (fun () ->
         sweep_retired_locked ();
-        List.iter (fun key ->
-            match Hashtbl.find_opt table key with
-            | Some entry ->
-                (* The object is gone: release the handler slot so a
-                   subscription that still holds the entry does not keep
-                   the handler closure alive. *)
-                Atomic.set entry.slot.handler None;
-                Hashtbl.remove table key;
-                if Atomic.get entry.slot.active > 0 then
-                  Hashtbl.replace retired entry.id entry
-            | None -> ()) stale)
+        List.iter remove_entry_locked stale)
+
+(* Forgets the entries of one explicitly destroyed object without scanning
+   unrelated keys or calling Raven's validity checks. The caller marks the
+   handle destroyed first; a callback already in flight stays reachable. *)
+let forget_object object_key =
+  with_lock (fun () ->
+      sweep_retired_locked ();
+      match Hashtbl.find_opt by_object object_key with
+      | None -> ()
+      | Some keys ->
+          Hashtbl.remove by_object object_key;
+          List.iter remove_entry_locked keys)
+
+let forget_widget rid = forget_object (Object_widget rid)
+let forget_window rid = forget_object (Object_window rid)
 
 let clear () =
   with_lock (fun () ->
@@ -149,7 +199,8 @@ let clear () =
           Atomic.set entry.slot.handler None;
           if Atomic.get entry.slot.active > 0 then
             Hashtbl.replace retired entry.id entry) table;
-      Hashtbl.reset table)
+      Hashtbl.reset table;
+      Hashtbl.reset by_object)
 
 let count () = with_lock (fun () -> Hashtbl.length table)
 

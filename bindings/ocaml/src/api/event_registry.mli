@@ -42,6 +42,14 @@ val rebind :
     rest of the widget tree, so the validity checks cannot race a destroy. *)
 val prune : unit -> unit
 
+(** Drops the entries of one widget that was just destroyed, without scanning
+    or natively validating unrelated entries. Active callbacks are retired, not
+    freed under themselves. *)
+val forget_widget : Raven_common.Types.rid -> unit
+
+(** [forget_window rid] is {!forget_widget} for a window's keys. *)
+val forget_window : Raven_common.Types.rid -> unit
+
 (** Forgets every callback. Call after [Rshutdown]. *)
 val clear : unit -> unit
 

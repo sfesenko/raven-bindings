@@ -167,14 +167,19 @@ flight when its subscription is disposed; it is safe, but it can run once
 after `Subscription.dispose` returns. Touch, pen, gesture, drop, input and
 viewport-draw callbacks remain raw.
 
-The binding prunes the entries of destroyed widgets and windows every 60
-frames, while `Core.draw_frame`, `Core.wait_frame`, `Core.poll_events` or
-`Core.wait_events` runs. A loop that drives frames through the raw API
-(`Raw.Core.rdraw_frame`, `Raw.Core.rwait_frame`, `Raw.Core.rpoll_events`,
-`Raw.Core.rwait_events`, `Testing.test_pump`) skips that pruning; the
-entries then stay until `Core.shutdown`. They are inert: within a session a
-Rid carries a generation, so a reused slot never matches the old key, but
-handles must not cross a shutdown/init boundary.
+The generated `destroy`/`dispose` wrappers for widgets and windows prune the
+registry entries of the destroyed object (and its descendants) immediately;
+`Widget.destroy`, `Window.destroy`, `Widget.dispose`, `Window.dispose`,
+`Window.clear_content`, tree item/clear calls and resource `*_dispose` helpers
+all return `unit` and are safe to call again. The 60-frame sweep remains a
+backstop for objects destroyed through the raw API: it runs while
+`Core.draw_frame`, `Core.wait_frame`, `Core.poll_events` or `Core.wait_events`
+runs. A loop that drives frames through the raw API (`Raw.Core.rdraw_frame`,
+`Raw.Core.rwait_frame`, `Raw.Core.rpoll_events`, `Raw.Core.rwait_events`,
+`Testing.test_pump`) skips that sweep; the entries then stay until
+`Core.shutdown`. They are inert: within a session a Rid carries a generation,
+so a reused slot never matches the old key, but handles must not cross a
+shutdown/init boundary.
 After a live reload, widgets that had to be built again have new handles: a
 subscription to an old handle becomes inert once its entry is pruned. Re-find
 the widget through a `Widget_ref` and subscribe to the new handle.
@@ -236,8 +241,10 @@ or structures.
 
 `Raven.Raw.Types` holds the Ctypes types, constants and structure
 descriptions. `Raven.Raw.Helpers` holds `text`, `text_typ`, `text_of_opt`,
-`bool_typ`, `bits_typ`, `protect`, the `with_c_string` family, `make_zeroed`
-and `funptr`.
+`bool_typ`, `bits_typ`, `protect`, the `with_c_string` family, `make_zeroed`,
+`funptr`, `with_funptr` and `Callback.with_retained`/`Callback.retain` for
+scoped retention of raw callback closures (dropping a `funptr` value frees its
+callback; prefer the scoped helpers when C keeps a pointer beyond one call).
 `Raven.Raw.Handle` converts between the typed handles of `Raven` and the raw
 `rid`s, so an object made by `Raven` can be passed to a raw call and
 a raw result can be used by the typed API:

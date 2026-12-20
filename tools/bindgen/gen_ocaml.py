@@ -1599,7 +1599,10 @@ def emit_stub_generator():
 
 # Modules whose idiomatic surface has hand-written values in
 # src/api/<module>.ml, beyond the generated wrappers.
-HANDWRITTEN_MODULES = {"core", "window", "widget", "xml", "testing"}
+HANDWRITTEN_MODULES = {
+    "core", "window", "widget", "xml", "testing",
+    "resources", "shader", "shell", "controls",
+}
 
 
 def capitalized(file):
@@ -1702,6 +1705,25 @@ IDIOMATIC_SKIP = {
     # A node became either a window or a widget: hand-written in xml.ml so it
     # can return the tagged Types.target.
     "Rxml_node_get_widget",
+}
+
+# The functions that destroy a typed handle. Their generated wrappers mark
+# the handle destroyed in the client-side set (so later calls are inert without
+# a native call) and prune the matching event-registry entries. Keeping the
+# hook here makes destroy ownership part of the typed layer, not each caller.
+DESTROY_HOOKS = {
+    "Rwidget_destroy": ["Internal.after_widget_destroy widget"],
+    "Rtree_item_destroy": ["Internal.after_widget_destroy item"],
+    "Rwindow_destroy": ["Internal.after_window_destroy window"],
+    "Rwidget_clear_children": ["Internal.after_destroy ()"],
+    "Rwindow_set_content": ["Internal.after_destroy ()"],
+    "Rtree_view_clear_items": ["Internal.after_destroy ()"],
+    "Rfont_destroy": ["Internal.mark_font_destroyed font"],
+    "Rtexture_destroy": ["Internal.mark_texture_destroyed texture"],
+    "Rshader_destroy": ["Internal.mark_shader_destroyed shader"],
+    "Rtray_destroy": ["Internal.mark_resource_destroyed tray"],
+    "Rpdf_document_delete": ["Internal.mark_resource_destroyed document"],
+    "Rxml_document_destroy": ["Internal.mark_document_destroyed document"],
 }
 
 # The functions whose Rid return uses R_INVALID_ID for absence, and the
@@ -2137,6 +2159,7 @@ def idiomatic_function(api, file, f):
         "create": create,
         "optional": optional,
         "handle": return_handle(f),
+        "after_call": DESTROY_HOOKS.get(f.name),
         "doc": f.doc,
     }
 
@@ -2156,7 +2179,18 @@ def render_idiomatic(api, f, wrapper):
         call += " ()"
     body = []
     results = wrapper["results"]
-    if not results:
+    after_call = wrapper.get("after_call")
+    if after_call is not None:
+        if results:
+            raise AssertionError(
+                "%s: destroy hook needs a unit-returning wrapper" % f.name)
+        body.append("  begin")
+        body.append("    " + call + ";")
+        for index, hook in enumerate(after_call):
+            suffix = ";" if index + 1 < len(after_call) else ""
+            body.append("    " + hook + suffix)
+        body.append("  end")
+    elif not results:
         body.append("  " + call)
     else:
         conversions = wrapper["conversions"]

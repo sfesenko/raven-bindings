@@ -124,6 +124,47 @@ match Core.init { Core.defaultInitDesc with Backend = Backend.Null; Headless = t
     Core.shutdown ()
 ```
 
+## Ownership and disposal
+
+The owning typed handles implement `IDisposable`: `Window`, `Widget`, `Font`,
+`Texture`, `Document`, `Shader`, `Resource` and `Timer`. Disposing or calling
+the matching `destroy` function destroys the native object once and invalidates
+that handle locally; repeating it is safe and later calls on the disposed handle
+are inert (they take the empty/no-op path without calling Raven).
+
+Ownership follows the factory:
+
+- Owned by the caller: `Window.create*`, `Widget.create*`, the controls'
+  `create` functions, `Resources.fontCreate*` / `textureCreate*`,
+  `Shader.create*`, `Xml.documentCreate`, `Shell.trayCreate`,
+  `Pdf.pdfDocumentCreate` and `Core.timerStart`. Dispose them, or call the
+  specific destroy function, when done.
+- Borrowed: handles returned by lookups such as `Widget.find`,
+  `Window.getContent`, `Widget.getChild` / `getParent` / `getWindow`,
+  `Xml.nodeGetWidget`, and the built-in fonts (`Resources.fontGetDefault`,
+  `fontGetMonospace`). Do not dispose borrowed handles; their owner does.
+- Parenting transfers ownership to the parent: `Widget.addChild` and
+  `Window.setContent` (and the XML builders) own the child until it is removed
+  or the parent is destroyed. `Widget.removeChild` gives ownership back to the
+  caller. Disposing a root widget destroys its subtree; a `Window.destroy` also
+  prunes the event subscriptions of its widgets.
+
+`Widget` and the other handles are unboxed structs and have no finalizers;
+dispose through the variable (`window.Dispose()`) or `Window.destroy window`.
+`Resource` is an opaque handle for trays and PDF documents; handles created by
+those factories remember their matching destroy function, handles obtained
+elsewhere are borrowed.
+
+Destroying a widget, window or resource prunes its event tokens and releases
+the subscriptions kept for it. Replacing a window's content or island, clearing
+children, replacing a single-child widget, clearing tree items, closing a window
+(including the native close path) and destroying an owner window also prune the
+handles they destroy. Re-binding an event releases the subscription it replaces,
+so repeated subscriptions do not accumulate. `Core.shutdown` also completes or
+fails pending `DeviceFiles` requests and releases their pins, and clears all
+retained callbacks. A `DeviceFiles` request must be started on the UI thread
+while Raven is initialized.
+
 ## Typed events
 
 Widget callbacks are top-level `on<Event>` functions that return an

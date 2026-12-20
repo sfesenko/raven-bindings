@@ -20,10 +20,15 @@ class FsharpHandleTest(unittest.TestCase):
 
     def test_handles_are_packed_uint64_with_session_epoch(self):
         text = gen_fsharp.emit_types(self.api)
+        self.assertIn("val mutable private value : uint64", text)
         self.assertIn("val private value : uint64", text)
         self.assertIn("member internal this.IsCurrent =", text)
         self.assertIn("Raven.Runtime.currentSessionEpoch()", text)
         self.assertIn("static member FromRaw(value: uint32) =", text)
+        self.assertIn("member this.Dispose() =", text)
+        self.assertIn("interface IDisposable with", text)
+        self.assertIn("Raven.Runtime.destroyHandle", text)
+        self.assertIn("Raven.Runtime.isHandleDestroyed this.value", text)
 
     def test_wrapper_checks_handle_before_calling_c(self):
         f = self.by_name["Rwindow_set_size"]
@@ -42,6 +47,14 @@ class FsharpHandleTest(unittest.TestCase):
         self.assertIn("Dictionary<struct (uint64 * string), obj>()", text)
         self.assertIn("if not button.IsCurrent then", text)
         self.assertIn("Raven.Types.Widget.FromRaw", text)
+        self.assertIn("Subscription.CreateForHandle(button.Packed", text)
+        self.assertIn("addHandleDestroyListener", text)
+        self.assertIn("let prune (packed: uint64)", text)
+        self.assertIn("addCleanupOnce", text)
+        self.assertIn("let attach (widget: Raven.Types.Widget)", text)
+        self.assertIn("handleKeys", text)
+        self.assertIn("Raven.DestroyImpl.pruneWindowTree window", text)
+        self.assertIn("Raven.DestroyImpl.restoreWindowCloseCallback window", text)
 
 
 if __name__ == "__main__":

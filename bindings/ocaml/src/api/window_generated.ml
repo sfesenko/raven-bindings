@@ -4,7 +4,10 @@
 let destroy window =
   if not ((Internal.is_valid_window window)) then ()
   else
-    Raw_window.rwindow_destroy (Internal.window_raw_rid window)
+    begin
+      Raw_window.rwindow_destroy (Internal.window_raw_rid window);
+      Internal.after_window_destroy window
+    end
 
 let is_valid window =
   if not ((Internal.is_valid_window window)) then false
@@ -14,7 +17,10 @@ let is_valid window =
 let set_content ~window ~widget =
   if not ((Internal.is_valid_window window) && (Internal.is_valid_widget widget)) then ()
   else
-    Raw_window.rwindow_set_content ~window:(Internal.window_raw_rid window) ~widget:(Internal.widget_raw_rid widget)
+    begin
+      Raw_window.rwindow_set_content ~window:(Internal.window_raw_rid window) ~widget:(Internal.widget_raw_rid widget);
+      Internal.after_destroy ()
+    end
 
 let get_content window =
   if not ((Internal.is_valid_window window)) then None

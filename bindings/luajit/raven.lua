@@ -4,6 +4,11 @@
 -- App, Window and Widget objects, properties and callbacks. The raw names are
 -- still reachable here (raven.Rinit, raven.Rwindow_create_from_xml...), and
 -- through raven.raw.
+--
+-- Neither wrapper objects nor the App state table install a __gc finalizer:
+-- destroy widgets with :destroy() (windows with :close()/:destroy()) and end
+-- the session with App:shutdown() (App:run() does it) so native widgets and
+-- queued callback releases are reclaimed deterministically.
 ---@class Raven
 ---@field raw table
 ---@field ffi table

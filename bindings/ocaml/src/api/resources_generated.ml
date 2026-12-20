@@ -16,7 +16,10 @@ let font_create_from_file path =
 let font_destroy font =
   if not ((Internal.is_valid_font font)) then ()
   else
-    Raw_resources.rfont_destroy (Internal.font_raw_rid font)
+    begin
+      Raw_resources.rfont_destroy (Internal.font_raw_rid font);
+      Internal.mark_font_destroyed font
+    end
 
 let font_is_valid font =
   if not ((Internal.is_valid_font font)) then false
@@ -116,7 +119,10 @@ let texture_wait texture =
 let texture_destroy texture =
   if not ((Internal.is_valid_texture texture)) then ()
   else
-    Raw_resources.rtexture_destroy (Internal.texture_raw_rid texture)
+    begin
+      Raw_resources.rtexture_destroy (Internal.texture_raw_rid texture);
+      Internal.mark_texture_destroyed texture
+    end
 
 let texture_is_valid texture =
   if not ((Internal.is_valid_texture texture)) then false

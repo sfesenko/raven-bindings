@@ -248,7 +248,10 @@ let tray_create () =
 let tray_destroy tray =
   if not ((Internal.is_valid_resource tray)) then ()
   else
-    Raw_shell.rtray_destroy (Internal.resource_raw_rid tray)
+    begin
+      Raw_shell.rtray_destroy (Internal.resource_raw_rid tray);
+      Internal.mark_resource_destroyed tray
+    end
 
 let tray_is_valid tray =
   if not ((Internal.is_valid_resource tray)) then false

@@ -93,27 +93,101 @@ let with_floats values function_ =
   Array.iteri (fun index value -> CArray.set buffer index value) values;
   function_ (CArray.start buffer)
 
-(* A structure field of a callback type (RAllocator, RHostPlatformDesc) keeps
-   the raw pointer only: the closure behind it must outlive the structure, so
-   it is retained for the lifetime of the process. Use Foreign.funptr with
-   Ctypes.setf instead when the closure has a shorter life. *)
-let retained_functions : Obj.t list ref = ref []
-let retained_mutex = Mutex.create ()
+(* Scoped retention for raw values whose C representation keeps only a raw
+   pointer (dynamic function pointers, structure callback fields). Retaining a
+   value keeps it reachable while the token lives; [with_retained] releases on
+   return or exception, so repeated creation does not grow the table forever. *)
+module Callback = struct
+  type retained = {
+    id : int;
+    released : bool Atomic.t;
+  }
 
-let retain handle =
-  Mutex.lock retained_mutex;
-  Fun.protect
-    ~finally:(fun () -> Mutex.unlock retained_mutex)
-    (fun () ->
-      retained_functions := Obj.repr handle :: !retained_functions)
+  let table : (int, Obj.t) Hashtbl.t = Hashtbl.create 16
+  let mutex = Mutex.create ()
+  let next_id = ref 0
 
+  let with_lock function_ =
+    Mutex.lock mutex;
+    Fun.protect ~finally:(fun () -> Mutex.unlock mutex) function_
+
+  let retain value =
+    let id =
+      with_lock (fun () ->
+          incr next_id;
+          let id = !next_id in
+          Hashtbl.replace table id (Obj.repr value);
+          id)
+    in
+    { id; released = Atomic.make false }
+
+  let release token =
+    if Atomic.compare_and_set token.released false true then
+      with_lock (fun () -> Hashtbl.remove table token.id)
+
+  let release_all () =
+    with_lock (fun () -> Hashtbl.reset table)
+
+  let retained_count () = with_lock (fun () -> Hashtbl.length table)
+
+  let with_retained value function_ =
+    let token = retain value in
+    Fun.protect
+      ~finally:(fun () -> release token)
+      (fun () -> function_ value)
+
+  (* Creates a dynamic function pointer whose closure is rooted for the
+     duration of [function__] and freed afterwards. Use this instead of
+     [Helpers.funptr] when the structure or callback is scoped. *)
+  let with_funptr :
+      type a b c. ?runtime_lock:bool -> ?thread_registration:bool ->
+      (a -> b) fn -> (a -> b) ->
+      ((a -> b) static_funptr -> c) -> c =
+   fun ?(runtime_lock = true) ?(thread_registration = true)
+      function_type function_ function__ ->
+    let (module Dynamic : Foreign.Funptr with type fn = a -> b) =
+      Foreign.dynamic_funptr ~runtime_lock ~thread_registration function_type
+    in
+    Dynamic.with_fun function_ (fun handle ->
+        function__
+          (coerce Dynamic.t (static_funptr function_type) handle))
+end
+
+(* A raw function pointer like [Foreign.funptr], but with explicit lifetime:
+   the closure behind the pointer stays reachable while [function__] runs and
+   is freed on return or exception. Keep the pointer in the continuation, or
+   retain it explicitly with [Callback.retain] when Rust/Raven keeps a copy. *)
+let with_funptr :
+    type a b c. ?runtime_lock:bool -> ?thread_registration:bool ->
+    (a -> b) fn -> (a -> b) -> ((a -> b) static_funptr -> c) -> c =
+ fun ?runtime_lock ?thread_registration function_type function_ function__ ->
+  Callback.with_funptr ?runtime_lock ?thread_registration function_type
+    function_ function__
+
+(* Compatibility helper: the returned pointer owns the dynamic callback. The
+   OCaml value must stay reachable while Raven can call through the pointer;
+   dropping the value frees the callback. Prefer [with_funptr] or
+   [Callback.with_retained] for a scoped lifetime. *)
 let funptr :
     type a b. ?runtime_lock:bool -> ?thread_registration:bool ->
     (a -> b) fn -> (a -> b) -> (a -> b) static_funptr =
  fun ?(runtime_lock = true) ?(thread_registration = true) function_type function_ ->
-  let (module Callback : Foreign.Funptr with type fn = a -> b) =
+  let (module Dynamic : Foreign.Funptr with type fn = a -> b) =
     Foreign.dynamic_funptr ~runtime_lock ~thread_registration function_type
   in
-  let handle = Callback.of_fun function_ in
-  retain handle;
-  coerce Callback.t (static_funptr function_type) handle
+  let handle = Dynamic.of_fun function_ in
+  let original =
+    coerce Dynamic.t (static_funptr function_type) handle
+  in
+  (* Return a fresh pointer value that does not share the block stored inside
+     [handle], so the finaliser can capture [handle] (to call the supported
+     [Dynamic.free]) without creating a self-reference that would keep the
+     pointer alive. The finaliser frees the ctypes handle explicitly. *)
+  let pointer =
+    let as_pointer =
+      coerce (static_funptr function_type) (ptr void) original
+    in
+    coerce (ptr void) (static_funptr function_type) as_pointer
+  in
+  Gc.finalise (fun _ -> Dynamic.free handle) pointer;
+  pointer

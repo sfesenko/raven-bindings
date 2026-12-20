@@ -1,7 +1,8 @@
 (** The immediate-mode painter handed to a custom widget. A [t] is valid only
     while the paint callback runs; do not store it or use it from another
-    thread. The spring primitive ([Rdraw_spring]) needs a Spring handle and is
-    not wrapped. *)
+    thread. Escaping the callback is caught by a debug assertion on every
+    public operation (compiled out with [-noassert]). The spring primitive
+    ([Rdraw_spring]) needs a Spring handle and is not wrapped. *)
 
 type t
 

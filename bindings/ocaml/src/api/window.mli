@@ -32,3 +32,7 @@ type frame_stats = {
 
 (** What the last frame of the window cost. *)
 val frame_stats : Types.window -> frame_stats
+
+(** [dispose window] is [destroy window], for symmetry with the other owning
+    handles. Calling it twice is safe. *)
+val dispose : Types.window -> unit

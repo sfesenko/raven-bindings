@@ -24,3 +24,6 @@ let node_get_widget node =
       Some (Types.Window_target (Internal.window_of_rid rid))
     else
       Some (Types.Widget_target (Internal.widget_of_rid rid))
+
+(** Alias of [document_destroy], returning [unit]. *)
+let document_dispose document = document_destroy document

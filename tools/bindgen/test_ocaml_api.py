@@ -99,6 +99,37 @@ class OcamlApiTablesTest(unittest.TestCase):
             self.assertIn("val equal_%s :" % handle, interface)
             self.assertIn("val hash_%s :" % handle, interface)
 
+    def test_destroy_wrappers_mark_and_prune(self):
+        expected = {
+            "Rwidget_destroy": ["Internal.after_widget_destroy widget"],
+            "Rtree_item_destroy": ["Internal.after_widget_destroy item"],
+            "Rwindow_destroy": ["Internal.after_window_destroy window"],
+            "Rfont_destroy": ["Internal.mark_font_destroyed font"],
+            "Rtexture_destroy": ["Internal.mark_texture_destroyed texture"],
+            "Rshader_destroy": ["Internal.mark_shader_destroyed shader"],
+            "Rtray_destroy": ["Internal.mark_resource_destroyed tray"],
+            "Rpdf_document_delete": [
+                "Internal.mark_resource_destroyed document",
+            ],
+            "Rxml_document_destroy": [
+                "Internal.mark_document_destroyed document",
+            ],
+        }
+        for name, hooks in expected.items():
+            f = self.function(name)
+            wrapper = None
+            for file, _module, functions in gen_ocaml.grouped_functions(self.api):
+                if any(item.name == name for item in functions):
+                    wrapper = gen_ocaml.idiomatic_function(self.api, file, f)
+                    break
+            self.assertIsNotNone(wrapper, name)
+            self.assertEqual(wrapper["after_call"], hooks, name)
+            text = "\n".join(gen_ocaml.render_idiomatic(
+                self.api, f, wrapper))
+            self.assertLess(text.index("Raw_"), text.index(hooks[0]))
+            for hook in hooks:
+                self.assertIn(hook, text)
+
     def test_missing_nullable_table_entry_is_rejected(self):
         entry = ("Rtree_view_set_drag_type", "type")
         gen_ocaml.NULLABLE_CSTR_ARGS.remove(entry)

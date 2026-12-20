@@ -115,5 +115,10 @@ let timer_start seconds ~repeating handler =
       Error (Error.last_or ("Core.timer_start: " ^ message))
 
 let timer_stop timer =
-  if Internal.is_valid_timer timer then
-    Raw_core.timer_stop (Internal.timer_to_rid timer)
+  if Internal.is_valid_timer timer then begin
+    Raw_core.timer_stop (Internal.timer_to_rid timer);
+    Internal.mark_timer_destroyed timer
+  end
+
+(** Alias of [timer_stop], returning [unit]; safe to call more than once. *)
+let dispose_timer timer = timer_stop timer

@@ -239,6 +239,7 @@ module Window =
     let hide = WindowImpl.hide
     let setContent = WindowImpl.setContent
     let setContinuousRedraw = WindowImpl.setContinuousRedraw
+    let setOwner = WindowImpl.setOwner
     let setTitle = WindowImpl.setTitle
     let show = WindowImpl.show
     let size = WindowImpl.size
@@ -478,22 +479,6 @@ module Window =
             false
         else
             let raw_value = R.Rwindow_set_topmost(window.Value, (if topmost then 1 else 0))
-            (raw_value <> 0)
-
-    /// Gives the window an owner (a tool window or an inspector of the
-    /// main window): it stays above its owner, has no button of its own in the
-    /// taskbar, is minimized and restored with it (where the window system
-    /// does it: Windows, X11), and is destroyed with it (everywhere: Raven
-    /// destroys the windows a window owns before the window). R_INVALID_ID
-    /// gives the window back its independence.
-    /// Returns: R_FALSE when the window system cannot keep the window with its
-    /// owner (it is still destroyed with it), or when the owner is not valid
-    /// or is owned by the window (nothing is changed then).
-    let setOwner (window: Raven.Types.Window) (owner: Raven.Types.Window option) : bool =
-        if not ((window.IsCurrent) && ((match owner with None -> true | Some value -> value.IsCurrent))) then
-            false
-        else
-            let raw_value = R.Rwindow_set_owner(window.Value, (match owner with Some value -> value.Value | None -> R.R_INVALID_ID))
             (raw_value <> 0)
 
     /// Returns: The owner of the window (Rwindow_set_owner), or R_INVALID_ID.
@@ -1654,12 +1639,15 @@ module Resources =
 
 
 module Widget =
+    let addChild = WidgetImpl.addChild
+    let clearChildren = WidgetImpl.clearChildren
     let create = WidgetImpl.create
     let destroy = WidgetImpl.destroy
     let equal = WidgetImpl.equal
     let exists = WidgetImpl.exists
     let find = WidgetImpl.find
     let getType = WidgetImpl.getType
+    let insertChild = WidgetImpl.insertChild
     let isEnabled = WidgetImpl.isEnabled
     let isValid = WidgetImpl.isValid
     let parent = WidgetImpl.parent
@@ -1672,44 +1660,12 @@ module Widget =
     let setTooltip = WidgetImpl.setTooltip
     let setVisibility = WidgetImpl.setVisibility
 
-    /// Appends a child to a panel. The parent takes ownership.
-    /// A widget that already has a parent is moved.
-    /// Returns: `child`, so calls can be nested:
-    ///         Rid ok = Rwidget_add_child(row, Rbutton_create("OK"));
-    ///         R_INVALID_ID when the child replaced in a single-child container
-    ///         had a destroy callback that destroyed the container or `child`;
-    ///         `child`, when it is still there, is then not added.
-    let addChild (parent: Raven.Types.Widget) (child: Raven.Types.Widget) : Result<Raven.Types.Widget, RavenError> =
-        if not ((parent.IsCurrent) && (child.IsCurrent)) then
-            Error (Raven.Error.invalidHandle "Rwidget_add_child")
-        else
-            let raw_value = R.Rwidget_add_child(parent.Value, child.Value)
-            if raw_value = R.R_INVALID_ID then
-                Error (Raven.Error.lastOr "Rwidget_add_child")
-            else Ok (Raven.Types.Widget.FromRaw raw_value)
-
-    let insertChild (parent: Raven.Types.Widget) (child: Raven.Types.Widget) (index: int) : Result<Raven.Types.Widget, RavenError> =
-        if not ((parent.IsCurrent) && (child.IsCurrent)) then
-            Error (Raven.Error.invalidHandle "Rwidget_insert_child")
-        else
-            let raw_value = R.Rwidget_insert_child(parent.Value, child.Value, index)
-            if raw_value = R.R_INVALID_ID then
-                Error (Raven.Error.lastOr "Rwidget_insert_child")
-            else Ok (Raven.Types.Widget.FromRaw raw_value)
-
     /// Detaches a child without deleting it. The caller owns it again.
     let removeChild (parent: Raven.Types.Widget) (child: Raven.Types.Widget) : unit =
         if not ((parent.IsCurrent) && (child.IsCurrent)) then
             ()
         else
             R.Rwidget_remove_child(parent.Value, child.Value)
-
-    /// Deletes every child of a panel.
-    let clearChildren (parent: Raven.Types.Widget) : unit =
-        if not ((parent.IsCurrent)) then
-            ()
-        else
-            R.Rwidget_clear_children(parent.Value)
 
     let getParent (widget: Raven.Types.Widget) : Raven.Types.Widget voption =
         if not ((widget.IsCurrent)) then
@@ -2586,6 +2542,7 @@ module Controls =
     let toastClear = ControlsImpl.toastClear
     let toastShow = ControlsImpl.toastShow
     let treeItemGetText = ControlsImpl.treeItemGetText
+    let treeViewClearItems = ControlsImpl.treeViewClearItems
     let treeViewGetSelectedItem = ControlsImpl.treeViewGetSelectedItem
 
     /// R_INVALID_ID uses the theme font.
@@ -3311,12 +3268,7 @@ module Controls =
             ()
         else
             R.Rtree_item_destroy(item.Value)
-
-    let treeViewClearItems (tree_view: Raven.Types.Widget) : unit =
-        if not ((tree_view.IsCurrent)) then
-            ()
-        else
-            R.Rtree_view_clear_items(tree_view.Value)
+            Runtime.notifyHandleDestroyed item.Packed
 
     let treeItemIsValid (item: Raven.Types.Widget) : bool =
         if not ((item.IsCurrent)) then
@@ -5735,13 +5687,16 @@ module Controls =
         let raw_value = R.Rpdf_document_create()
         if raw_value = R.R_INVALID_ID then
             Error (Raven.Error.lastOr "Rpdf_document_create")
-        else Ok (Raven.Types.Resource.FromRaw raw_value)
+        else
+            let handle = Raven.Types.Resource.FromRaw raw_value
+            Runtime.registerResourceDestroy handle.Packed (fun () -> R.Rpdf_document_delete raw_value)
+            Ok handle
 
     let pdfDocumentDelete (document: Raven.Types.Resource) : unit =
         if not ((document.IsCurrent)) then
             ()
         else
-            R.Rpdf_document_delete(document.Value)
+            Runtime.destroyHandle Runtime.HandleKind.Resource document.Packed document.Value
 
     /// The information of the document, shown by readers (the title in their window).
     let pdfDocumentSetTitle (document: Raven.Types.Resource) (title: string) : unit =
@@ -6561,6 +6516,9 @@ module TextEditor =
 
 
 module Shell =
+    let windowClosePopups = ShellImpl.windowClosePopups
+    let windowSetIsland = ShellImpl.windowSetIsland
+
     /// title Text shown in the bar; NULL shows the title of the window.
     let headerBarCreate (title: string option) : Result<Raven.Types.Widget, RavenError> =
         let raw_value = R.Rheader_bar_create(Option.toObj title)
@@ -6888,16 +6846,6 @@ module Shell =
             let raw_value = R.Risland_is_in_notch(island.Value)
             (raw_value <> 0)
 
-    /// Shows a widget (usually an island) floating at the top of a
-    /// window, in the middle, above its content. The window takes ownership;
-    /// the previous one is deleted. R_INVALID_ID removes it. The padding of
-    /// its slot (Rslot_set_padding) is its distance from the top edge.
-    let windowSetIsland (window: Raven.Types.Window) (widget: Raven.Types.Widget option) : unit =
-        if not ((window.IsCurrent) && ((match widget with None -> true | Some value -> value.IsCurrent))) then
-            ()
-        else
-            R.Rwindow_set_island(window.Value, (match widget with Some value -> value.Value | None -> R.R_INVALID_ID))
-
     let windowGetIsland (window: Raven.Types.Window) : Raven.Types.Widget voption =
         if not ((window.IsCurrent)) then
             ValueNone
@@ -6967,13 +6915,16 @@ module Shell =
         let raw_value = R.Rtray_create()
         if raw_value = R.R_INVALID_ID then
             Error (Raven.Error.lastOr "Rtray_create")
-        else Ok (Raven.Types.Resource.FromRaw raw_value)
+        else
+            let handle = Raven.Types.Resource.FromRaw raw_value
+            Runtime.registerResourceDestroy handle.Packed (fun () -> R.Rtray_destroy raw_value)
+            Ok handle
 
     let trayDestroy (tray: Raven.Types.Resource) : unit =
         if not ((tray.IsCurrent)) then
             ()
         else
-            R.Rtray_destroy(tray.Value)
+            Runtime.destroyHandle Runtime.HandleKind.Resource tray.Packed tray.Value
 
     let trayIsValid (tray: Raven.Types.Resource) : bool =
         if not ((tray.IsCurrent)) then
@@ -9090,7 +9041,7 @@ module Shader =
         if not ((shader.IsCurrent)) then
             ()
         else
-            R.Rshader_destroy(shader.Value)
+            Runtime.destroyHandle Runtime.HandleKind.Shader shader.Packed shader.Value
 
     let isValid (shader: Raven.Types.Shader) : bool =
         if not ((shader.IsCurrent)) then
@@ -9267,7 +9218,7 @@ module Xml =
         if not ((document.IsCurrent)) then
             ()
         else
-            R.Rxml_document_destroy(document.Value)
+            Runtime.destroyHandle Runtime.HandleKind.Document document.Packed document.Value
 
     let documentIsValid (document: Raven.Types.Document) : bool =
         if not ((document.IsCurrent)) then
