@@ -6,15 +6,39 @@ type key =
 type slot = {
   handler : Obj.t option Atomic.t;
   active : int Atomic.t;
+  (* Set under the registry mutex before an entry is removed. The removal
+     order is: clear [handler], set [closed], then read [active]. *)
+  closed : bool Atomic.t;
 }
 
 let get slot = Atomic.get slot.handler
 
+let mutex = Mutex.create ()
+
+let with_lock function_ =
+  Mutex.lock mutex;
+  Fun.protect ~finally:(fun () -> Mutex.unlock mutex) function_
+
+(* Lock-free active pin. The callback increments [active], then checks
+   [closed]. Removal clears [handler], sets [closed], then reads [active]
+   (under [mutex], which only serializes removals). With sequentially
+   consistent atomics:
+   - if the callback sees [closed = false], it pinned before removal
+     published [closed], so the removal sees [active > 0] and retires the
+     entry for the callback's duration;
+   - if it sees [closed = true], [handler] was already cleared, so the
+     callback body observes [None] and does not touch the user handler.
+   The mutex is therefore never taken on the event dispatch path, including
+   [Events.Core.on_frame]. *)
 let with_active slot function_ =
   ignore (Atomic.fetch_and_add slot.active 1);
-  Fun.protect
-    ~finally:(fun () -> ignore (Atomic.fetch_and_add slot.active (-1)))
-    function_
+  if Atomic.get slot.closed then begin
+    ignore (Atomic.fetch_and_add slot.active (-1));
+    function_ ()
+  end else
+    Fun.protect
+      ~finally:(fun () -> ignore (Atomic.fetch_and_add slot.active (-1)))
+      function_
 
 type entry = {
   id : int;
@@ -24,8 +48,6 @@ type entry = {
   callback : Obj.t;
   install : Obj.t -> unit;
 }
-
-let mutex = Mutex.create ()
 
 let table : (key, entry) Hashtbl.t = Hashtbl.create 64
 let retired : (int, entry) Hashtbl.t = Hashtbl.create 16
@@ -67,8 +89,11 @@ let remove_entry_locked key =
   | None -> ()
   | Some entry ->
       (* The object is gone: release the handler slot so a subscription that
-         still holds the entry does not keep the handler closure alive. *)
+         still holds the entry does not keep the handler closure alive. The
+         order (handler, then closed, then active) is what makes the
+         lock-free pin in [with_active] safe. *)
       Atomic.set entry.slot.handler None;
+      Atomic.set entry.slot.closed true;
       Hashtbl.remove table key;
       index_remove_locked key;
       if Atomic.get entry.slot.active > 0 then
@@ -76,10 +101,6 @@ let remove_entry_locked key =
 
 let next_token = ref 0
 let next_entry_id = ref 0
-
-let with_lock function_ =
-  Mutex.lock mutex;
-  Fun.protect ~finally:(fun () -> Mutex.unlock mutex) function_
 
 let sweep_retired_locked () =
   Hashtbl.filter_map_inplace
@@ -117,7 +138,8 @@ let rebind ?widget_type key ~make_callback ~install handler =
             | Some entry -> entry
             | None ->
                 let slot =
-                  { handler = Atomic.make None; active = Atomic.make 0 }
+                  { handler = Atomic.make None; active = Atomic.make 0;
+                    closed = Atomic.make false }
                 in
                 incr next_entry_id;
                 let entry = {
@@ -162,17 +184,27 @@ let rebind ?widget_type key ~make_callback ~install handler =
 let prune () =
   (* Raven's validity lookups are pure today, but they are still foreign
      calls: keep them out of the lock so a future error report cannot call
-     back into this module while it is held. *)
-  let keys =
+     back into this module while it is held. Snapshot the entry id too so a
+     replacement installed while the checks run is not removed as stale. *)
+  let entries =
     with_lock (fun () ->
         sweep_retired_locked ();
-        Hashtbl.fold (fun key _ keys -> key :: keys) table [])
+        Hashtbl.fold
+          (fun key entry entries -> (key, entry.id) :: entries)
+          table [])
   in
-  let stale = List.filter (fun key -> not (valid_key key)) keys in
+  let stale =
+    List.filter (fun (key, _id) -> not (valid_key key)) entries
+  in
   if stale <> [] then
     with_lock (fun () ->
         sweep_retired_locked ();
-        List.iter remove_entry_locked stale)
+        List.iter
+          (fun (key, id) ->
+             match Hashtbl.find_opt table key with
+             | Some entry when entry.id = id -> remove_entry_locked key
+             | _ -> ())
+          stale)
 
 (* Forgets the entries of one explicitly destroyed object without scanning
    unrelated keys or calling Raven's validity checks. The caller marks the
@@ -193,10 +225,13 @@ let clear () =
   with_lock (fun () ->
       sweep_retired_locked ();
       Hashtbl.iter
-        (fun _ entry -> Atomic.set entry.slot.handler None)
+        (fun _ entry ->
+           Atomic.set entry.slot.handler None;
+           Atomic.set entry.slot.closed true)
         retired;
       Hashtbl.iter (fun _ entry ->
           Atomic.set entry.slot.handler None;
+          Atomic.set entry.slot.closed true;
           if Atomic.get entry.slot.active > 0 then
             Hashtbl.replace retired entry.id entry) table;
       Hashtbl.reset table;

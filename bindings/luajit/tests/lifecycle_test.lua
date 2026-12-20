@@ -90,6 +90,8 @@ return function(h)
 		local native_callback
 		local fake_raw = {
 			R_INVALID_ID = 0xFFFFFFFF,
+			Ris_initialized = function() return 1 end,
+			Ris_ui_thread = function() return 1 end,
 			Rwidget_is_valid = function() return alive and 1 or 0 end,
 			Rwindow_is_valid = function() return 0 end,
 			Rwidget_get_type = function() return 1 end,

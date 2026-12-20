@@ -53,8 +53,41 @@ class FsharpHandleTest(unittest.TestCase):
         self.assertIn("addCleanupOnce", text)
         self.assertIn("let attach (widget: Raven.Types.Widget)", text)
         self.assertIn("handleKeys", text)
+        self.assertIn("let isCurrent (widget: Raven.Types.Widget)", text)
+        self.assertIn("let remove (widget: Raven.Types.Widget)", text)
+        self.assertIn("lock gate", text)
+        self.assertIn("Raven.Runtime.assertUiThread", text)
         self.assertIn("Raven.DestroyImpl.pruneWindowTree window", text)
         self.assertIn("Raven.DestroyImpl.restoreWindowCloseCallback window", text)
+        native = text.index("Raven.Raw.Rbutton_set_clicked_callback(button.Value, callback")
+        rebind = text.index("EventTokens.rebind button \"clicked\" token")
+        current = text.index("EventTokens.isCurrent button \"clicked\" token")
+        remove = text.index("EventTokens.remove button \"clicked\" token")
+        self.assertLess(native, rebind)
+        self.assertLess(current, remove)
+
+
+    def test_events_assert_ui_thread_before_native_setter(self):
+        text = gen_fsharp.emit_events(self.api)
+        cases = [
+            ("Raven.Runtime.assertUiThread \"Button.onClicked\"",
+             "Raven.Raw.Rbutton_set_clicked_callback(button.Value, callback"),
+            ("Raven.Runtime.assertUiThread \"WindowEvents.onResize\"",
+             "Raven.Raw.Rwindow_set_resize_callback(window.Value, callback"),
+            ("Raven.Runtime.assertUiThread \"TrayEvents.onClicked\"",
+             "Raven.Raw.Rtray_set_clicked_callback(tray.Value, callback"),
+            ("Raven.Runtime.assertUiThread \"CoreEvents.onDeviceReset\"",
+             "Raven.Raw.Rset_device_reset_callback(callback"),
+        ]
+        for guard, native in cases:
+            with self.subTest(native=native):
+                self.assertIn(guard, text)
+                self.assertLess(text.index(guard), text.index(native))
+        button_guard = text.index("Raven.Runtime.assertUiThread \"Button.onClicked\"")
+        button_invalid = text.index("if not button.IsCurrent then", button_guard)
+        button_native = text.index("Raven.Raw.Rbutton_set_clicked_callback(button.Value, callback")
+        self.assertLess(button_guard, button_invalid)
+        self.assertLess(button_guard, button_native)
 
 
 if __name__ == "__main__":

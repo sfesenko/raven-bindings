@@ -165,6 +165,23 @@ fails pending `DeviceFiles` requests and releases their pins, and clears all
 retained callbacks. A `DeviceFiles` request must be started on the UI thread
 while Raven is initialized.
 
+## Threads and disposal
+
+`Core.init` records the calling thread as the UI thread. Registration and
+mutation boundaries (`Action.bind*`, `Action.setDefaultHandler`,
+`Core.timerStart`, `Error.setCallback`, `Subscription.Create` and every typed
+`on...`/`onPaint`/`onMeasure` registration) validate initialized/UI-thread state
+before touching native state; calling them from a worker thread or before init
+raises `InvalidOperationException` without creating a live-looking
+subscription. Per-setter and frame paths do not check or lock;
+
+Disposing a subscription or calling `Action.unbind` from a worker thread posts
+the unbind through Raven's task queue (`Rtask_post`) while the old delegate
+stays rooted until the UI frame runs it. `Core.shutdown` is refused off the UI
+thread or before init, leaving native and managed state intact. In Elmish,
+`Dispatch` is the only supported cross-thread entry point: it enqueues the
+message and wakes the loop for the next UI-thread step.
+
 ## Typed events
 
 Widget callbacks are top-level `on<Event>` functions that return an

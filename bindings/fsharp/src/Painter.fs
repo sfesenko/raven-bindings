@@ -95,6 +95,7 @@ module private CustomTokens =
     let private tokens = Dictionary<struct (uint64 * string), obj>()
     let private subscriptions = Dictionary<struct (uint64 * string), IDisposable>()
     let private handleKeys = Dictionary<uint64, ResizeArray<string>>()
+    let private gate = obj()
 
     let private release (subscription: IDisposable) =
         try subscription.Dispose ()
@@ -118,67 +119,83 @@ module private CustomTokens =
         | _ -> ()
 
     let rebind (widget: Widget) (event: string) (token: obj) =
-        let key = struct (widget.Packed, event)
         let previous =
-            match subscriptions.TryGetValue key with
-            | true, old ->
-                subscriptions.Remove key |> ignore
-                Some old
-            | _ -> None
-        tokens[key] <- token
-        remember widget.Packed event
+            lock gate (fun () ->
+                let key = struct (widget.Packed, event)
+                let previous =
+                    match subscriptions.TryGetValue key with
+                    | true, old ->
+                        subscriptions.Remove key |> ignore
+                        Some old
+                    | _ -> None
+                tokens[key] <- token
+                remember widget.Packed event
+                previous)
         match previous with
         | Some old -> release old
         | None -> ()
 
     let attach (widget: Widget) (event: string) (token: obj)
             (subscription: IDisposable) =
-        let key = struct (widget.Packed, event)
-        match tokens.TryGetValue key with
-        | true, current when obj.ReferenceEquals(current, token) ->
-            match subscriptions.TryGetValue key with
-            | true, old when not (obj.ReferenceEquals(box old, box subscription)) ->
-                subscriptions.Remove key |> ignore
-                release old
-            | _ -> ()
-            subscriptions[key] <- subscription
-        | _ -> release subscription
+        let stale = ResizeArray<IDisposable>()
+        lock gate (fun () ->
+            let key = struct (widget.Packed, event)
+            match tokens.TryGetValue key with
+            | true, current when obj.ReferenceEquals(current, token) ->
+                match subscriptions.TryGetValue key with
+                | true, old when not (obj.ReferenceEquals(box old, box subscription)) ->
+                    subscriptions.Remove key |> ignore
+                    stale.Add old
+                | _ -> ()
+                subscriptions[key] <- subscription
+            | _ -> stale.Add subscription)
+        for old in stale do release old
 
-    let unbind (widget: Widget) (event: string) (token: obj) =
-        let key = struct (widget.Packed, event)
-        match tokens.TryGetValue key with
-        | true, current when obj.ReferenceEquals(current, token) ->
-            tokens.Remove key |> ignore
-            subscriptions.Remove key |> ignore
-            forget widget.Packed event
-            true
-        | _ -> false
+    let isCurrent (widget: Widget) (event: string) (token: obj) =
+        lock gate (fun () ->
+            let key = struct (widget.Packed, event)
+            match tokens.TryGetValue key with
+            | true, current -> obj.ReferenceEquals(current, token)
+            | _ -> false)
+
+    let remove (widget: Widget) (event: string) (token: obj) =
+        lock gate (fun () ->
+            let key = struct (widget.Packed, event)
+            match tokens.TryGetValue key with
+            | true, current when obj.ReferenceEquals(current, token) ->
+                tokens.Remove key |> ignore
+                subscriptions.Remove key |> ignore
+                forget widget.Packed event
+                true
+            | _ -> false)
 
     let prune (packed: uint64) =
-        let events =
-            match handleKeys.TryGetValue packed with
-            | true, keys ->
-                handleKeys.Remove packed |> ignore
-                keys.ToArray()
-            | _ -> [||]
         let stale = ResizeArray<IDisposable>()
-        for event in events do
-            let key = struct (packed, event)
-            tokens.Remove key |> ignore
-            match subscriptions.TryGetValue key with
-            | true, subscription ->
-                subscriptions.Remove key |> ignore
-                stale.Add subscription
-            | _ -> ()
+        lock gate (fun () ->
+            let events =
+                match handleKeys.TryGetValue packed with
+                | true, keys ->
+                    handleKeys.Remove packed |> ignore
+                    keys.ToArray()
+                | _ -> [||]
+            for event in events do
+                let key = struct (packed, event)
+                tokens.Remove key |> ignore
+                match subscriptions.TryGetValue key with
+                | true, subscription ->
+                    subscriptions.Remove key |> ignore
+                    stale.Add subscription
+                | _ -> ())
         for subscription in stale do release subscription
 
-    let count () = tokens.Count
+    let count () = lock gate (fun () -> tokens.Count)
 
     do Runtime.addHandleDestroyListener (fun packed -> prune packed)
     do Runtime.addCleanupOnce "custom-tokens" (fun () ->
-        tokens.Clear()
-        subscriptions.Clear()
-        handleKeys.Clear())
+        lock gate (fun () ->
+            tokens.Clear()
+            subscriptions.Clear()
+            handleKeys.Clear()))
 
 /// Paint and measure callbacks of a WidgetType.Custom widget.
 ///
@@ -189,6 +206,7 @@ module Custom =
 
     /// Called to paint the widget, with its width and height.
     let onPaint (widget: Widget) (handler: Painter -> float32 -> float32 -> unit) : IDisposable =
+        Runtime.assertUiThread "Custom.onPaint"
         if not widget.IsCurrent then
             Subscription.Create(null, fun () -> ()) :> IDisposable
         else
@@ -197,18 +215,23 @@ module Custom =
                     Runtime.protect "custom paint" (fun () ->
                         handler (Painter painter) (width) (height)))
             let token = callback :> obj
-            CustomTokens.rebind widget "paint" token
+            // Keep the old subscription rooted until the native replacement
+            // returns, then swap the managed token and release the old one.
             Raw.Rcustom_set_paint_callback(widget.Value, callback, 0n)
+            CustomTokens.rebind widget "paint" token
             let subscription =
                 Subscription.CreateForHandle(widget.Packed, token, fun () ->
-                    if CustomTokens.unbind widget "paint" token && widget.IsCurrent then
-                        Raw.Rcustom_set_paint_callback(widget.Value, null, 0n))
+                    if CustomTokens.isCurrent widget "paint" token then
+                        if widget.IsCurrent then
+                            Raw.Rcustom_set_paint_callback(widget.Value, null, 0n)
+                        CustomTokens.remove widget "paint" token |> ignore)
             CustomTokens.attach widget "paint" token subscription
             subscription :> IDisposable
 
     /// Called to report the desired size of the widget. A throwing handler
     /// leaves the size at 0 x 0.
     let onMeasure (widget: Widget) (handler: unit -> float32 * float32) : IDisposable =
+        Runtime.assertUiThread "Custom.onMeasure"
         if not widget.IsCurrent then
             Subscription.Create(null, fun () -> ()) :> IDisposable
         else
@@ -223,12 +246,14 @@ module Custom =
                         NativePtr.write widthPointer measuredWidth
                         NativePtr.write heightPointer measuredHeight))
             let token = callback :> obj
-            CustomTokens.rebind widget "measure" token
             Raw.Rcustom_set_measure_callback(widget.Value, callback, 0n)
+            CustomTokens.rebind widget "measure" token
             let subscription =
                 Subscription.CreateForHandle(widget.Packed, token, fun () ->
-                    if CustomTokens.unbind widget "measure" token && widget.IsCurrent then
-                        Raw.Rcustom_set_measure_callback(widget.Value, null, 0n))
+                    if CustomTokens.isCurrent widget "measure" token then
+                        if widget.IsCurrent then
+                            Raw.Rcustom_set_measure_callback(widget.Value, null, 0n)
+                        CustomTokens.remove widget "measure" token |> ignore)
             CustomTokens.attach widget "measure" token subscription
             subscription :> IDisposable
 

@@ -2898,6 +2898,319 @@ let main _ =
         check "subscriptions do not leak across init/shutdown"
             (Subscription.ActiveCount () = subscriptionBaseline)
 
+        // Phase 2: UI-thread guards, queued off-thread disposal, native ordering.
+        if initPhase1 () then begin
+            let runWorker (work: unit -> unit) =
+                let mutable caught : exn option = None
+                let thread =
+                    System.Threading.Thread(System.Threading.ThreadStart(fun () ->
+                        try work ()
+                        with error -> caught <- Some error))
+                thread.Start()
+                thread.Join()
+                caught
+            let isInvalidOperation (error: exn option) =
+                match error with
+                | Some (:? InvalidOperationException) -> true
+                | _ -> false
+            let isNoException (error: exn option) =
+                match error with
+                | None -> true
+                | _ -> false
+
+            // Worker Action.bind raises and leaves the existing binding intact.
+            let mutable keptFires = 0
+            let mutable keptSub : IDisposable = null
+            match Action.bind "phase2.worker.bind" (fun _ _ -> keptFires <- keptFires + 1) with
+            | Ok sub -> keptSub <- sub
+            | Error _ -> ()
+            check "phase2 setup action bind" (not (isNull keptSub))
+            let mutable workerBindReturnedOk = false
+            let workerBindError =
+                runWorker (fun () ->
+                    match Action.bind "phase2.worker.bind" (fun _ _ -> ()) with
+                    | Ok sub ->
+                        workerBindReturnedOk <- true
+                        sub.Dispose()
+                    | Error _ -> ())
+            check "worker Action.bind raises InvalidOperationException"
+                (isInvalidOperation workerBindError && not workerBindReturnedOk)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            GC.Collect()
+            Action.fire "phase2.worker.bind"
+            check "existing action delegate survives refused worker bind"
+                (keptFires = 1)
+
+            // Worker generated event registration raises and registers nothing.
+            match Widget.create WidgetType.Button with
+            | Error _ -> check "phase2 event setup" false
+            | Ok button ->
+                let workerEventError =
+                    runWorker (fun () ->
+                        Button.onClicked button (fun () -> ()) |> ignore)
+                check "worker event registration raises InvalidOperationException"
+                    (isInvalidOperation workerEventError)
+                check "refused worker event registration leaves no token"
+                    ((EventTestHooks.widget button "clicked").IsNone)
+                button.Dispose()
+
+            // Worker Subscription.Create raises.
+            let workerCreateError =
+                runWorker (fun () ->
+                    Subscription.Create(obj (), fun () -> ()) |> ignore)
+            check "worker Subscription.Create raises InvalidOperationException"
+                (isInvalidOperation workerCreateError)
+
+            // Worker timerStart raises.
+            let workerTimerError =
+                runWorker (fun () ->
+                    Core.timerStart 10.0 true (fun () -> ()) |> ignore)
+            check "worker timerStart raises InvalidOperationException"
+                (isInvalidOperation workerTimerError)
+
+            // Worker Error.setCallback raises and keeps the previous callback.
+            let mutable errorCallbackFired = 0
+            Error.setCallback (Some (fun _ -> errorCallbackFired <- errorCallbackFired + 1))
+            let workerErrorError =
+                runWorker (fun () -> Error.setCallback None)
+            check "worker Error.setCallback raises InvalidOperationException"
+                (isInvalidOperation workerErrorError)
+            Raven.Raw.Rwindow_set_title(Raven.Raw.R_INVALID_ID, "phase2 error")
+            check "refused worker Error.setCallback keeps previous callback"
+                (errorCallbackFired > 0)
+            Error.setCallback None
+
+            // Off-thread Subscription.Dispose is queued and runs on the next UI frame.
+            let mutable releasedOnUi = 0
+            let queuedSub = Subscription.Create(obj (), fun () -> releasedOnUi <- releasedOnUi + 1)
+            let disposeError = runWorker (fun () -> queuedSub.Dispose())
+            check "off-thread Subscription.Dispose returns cleanly"
+                (isNoException disposeError)
+            check "off-thread Subscription.Dispose waits for UI thread"
+                (releasedOnUi = 0)
+            Core.drawFrame() |> ignore
+            check "queued Subscription.Dispose runs on the UI frame"
+                (releasedOnUi = 1)
+            queuedSub.Dispose()
+            check "queued Subscription.Dispose runs once" (releasedOnUi = 1)
+
+            // Off-thread Action.unbind is queued; the callback stays rooted
+            // and firing until the UI frame runs the queued unbind.
+            let mutable queuedUnbindFires = 0
+            let queuedUnbindSub =
+                match Action.bind "phase2.worker.unbind"
+                        (fun _ _ -> queuedUnbindFires <- queuedUnbindFires + 1) with
+                | Ok sub -> Some sub
+                | Error _ -> None
+            check "phase2 worker unbind setup" queuedUnbindSub.IsSome
+            let unbindWorkerError =
+                runWorker (fun () -> Action.unbind "phase2.worker.unbind")
+            check "off-thread Action.unbind returns cleanly"
+                (isNoException unbindWorkerError)
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            GC.Collect()
+            Action.fire "phase2.worker.unbind"
+            check "queued Action.unbind keeps delegate alive until UI frame"
+                (queuedUnbindFires = 1)
+            Core.drawFrame() |> ignore
+            Action.fire "phase2.worker.unbind"
+            check "queued Action.unbind unbinds on UI frame"
+                (queuedUnbindFires = 1)
+            match queuedUnbindSub with
+            | Some sub -> sub.Dispose()
+            | None -> ()
+
+            // Off-thread action subscription Dispose is queued too.
+            let mutable actionDisposeFires = 0
+            let mutable actionDisposeSub : IDisposable = null
+            match Action.bind "phase2.worker.action.dispose"
+                      (fun _ _ -> actionDisposeFires <- actionDisposeFires + 1) with
+            | Ok sub -> actionDisposeSub <- sub
+            | Error _ -> ()
+            check "phase2 action dispose setup" (not (isNull actionDisposeSub))
+            let offThreadActionDispose =
+                runWorker (fun () -> actionDisposeSub.Dispose())
+            check "off-thread action subscription dispose returns cleanly"
+                (isNoException offThreadActionDispose)
+            Action.fire "phase2.worker.action.dispose"
+            check "queued action dispose keeps binding until UI frame"
+                (actionDisposeFires = 1)
+            Core.drawFrame() |> ignore
+            Action.fire "phase2.worker.action.dispose"
+            check "queued action dispose unbinds on UI frame"
+                (actionDisposeFires = 1)
+
+            // Off-thread generated event subscription Dispose is queued and
+            // the callback stays alive until the UI frame.
+            withMountedWidget WidgetType.Button "phase2.queued.event" (fun button ->
+                let mutable clicks = 0
+                let buttonSub = Button.onClicked button (fun () -> clicks <- clicks + 1)
+                let eventDisposeError = runWorker (fun () -> buttonSub.Dispose())
+                check "off-thread event dispose returns cleanly"
+                    (isNoException eventDisposeError)
+                Testing.testClick button |> ignore
+                check "queued event dispose keeps callback alive until UI frame"
+                    (clicks = 1)
+                Core.drawFrame() |> ignore
+                Testing.testClick button |> ignore
+                check "queued event dispose unsubscribes on UI frame"
+                    (clicks = 1))
+
+            // Worker Core.shutdown is refused before Rshutdown and leaves
+            // native state, subscriptions and delegates intact.
+            let activeBeforeShutdown = Subscription.ActiveCount ()
+            let shutdownWorkerError = runWorker (fun () -> Core.shutdown ())
+            check "worker Core.shutdown returns cleanly"
+                (isNoException shutdownWorkerError)
+            check "worker Core.shutdown leaves Raven initialized"
+                (Core.isInitialized())
+            GC.Collect()
+            GC.WaitForPendingFinalizers()
+            GC.Collect()
+            Action.fire "phase2.worker.bind"
+            check "refused worker shutdown leaves action delegate rooted"
+                (keptFires = 2)
+            check "refused worker shutdown leaves subscriptions intact"
+                (Subscription.ActiveCount () = activeBeforeShutdown)
+            keptSub.Dispose()
+            let beforeDisposed = keptFires
+            Action.fire "phase2.worker.bind"
+            check "action subscription dispose clears binding"
+                (keptFires = beforeDisposed)
+
+            Core.shutdown ()
+            check "UI shutdown still runs after refused worker shutdown"
+                (not (Core.isInitialized()))
+
+            // Uninitialized registration raises; shutdown is a guarded no-op.
+            let uninitializedBindError =
+                try
+                    Action.bind "phase2.uninitialized" (fun _ _ -> ()) |> ignore
+                    None
+                with error -> Some error
+            check "uninitialized Action.bind raises InvalidOperationException"
+                (isInvalidOperation uninitializedBindError)
+            let mutable uninitShutdownThrew = false
+            try Core.shutdown ()
+            with _ -> uninitShutdownThrew <- true
+            check "uninitialized Core.shutdown is a safe no-op"
+                (not uninitShutdownThrew && not (Core.isInitialized()))
+        end
+
+        // Phase 2 review: error callback cleanup and shutdown/post races.
+        if initPhase1 () then begin
+            // Subscription.Dispose racing Core.shutdown while waiting to post.
+            let subBaseline = Subscription.ActiveCount ()
+            use postEntered = new System.Threading.ManualResetEventSlim(false)
+            use postRelease = new System.Threading.ManualResetEventSlim(false)
+            let mutable raceReleaseCalls = 0
+            let raceSub = Subscription.Create(obj (), fun () -> raceReleaseCalls <- raceReleaseCalls + 1)
+            let mutable raceWorkerError : exn option = None
+            let raceWorker =
+                System.Threading.Thread(System.Threading.ThreadStart(fun () ->
+                    try raceSub.Dispose()
+                    with error -> raceWorkerError <- Some error))
+            UiDispatcher.testBeforePost <- fun () ->
+                postEntered.Set()
+                postRelease.Wait 3000 |> ignore
+            try
+                raceWorker.Start()
+                check "shutdown race worker reached the post boundary"
+                    (postEntered.Wait 3000)
+                Core.shutdown ()
+                postRelease.Set()
+                raceWorker.Join()
+            finally
+                UiDispatcher.testBeforePost <- ignore
+                postRelease.Set()
+            check "shutdown race worker dispose returned cleanly"
+                (match raceWorkerError with None -> true | Some _ -> false)
+            check "shutdown race released the subscription exactly once"
+                (raceReleaseCalls = 1)
+            check "shutdown race leaves no posted tasks"
+                (UiDispatcher.count () = 0)
+            check "shutdown race leaves no leaked subscriptions"
+                (Subscription.ActiveCount () = subBaseline)
+        end
+
+        if initPhase1 () then begin
+            // Action.unbind racing Core.shutdown while waiting to post.
+            let subBaseline = Subscription.ActiveCount ()
+            let mutable fired = 0
+            match Action.bind "phase2.race.unbind" (fun _ _ -> fired <- fired + 1) with
+            | Ok _ -> ()
+            | Error _ -> check "shutdown race action bind setup" false
+            use postEntered = new System.Threading.ManualResetEventSlim(false)
+            use postRelease = new System.Threading.ManualResetEventSlim(false)
+            let mutable raceWorkerError : exn option = None
+            let raceWorker =
+                System.Threading.Thread(System.Threading.ThreadStart(fun () ->
+                    try Action.unbind "phase2.race.unbind"
+                    with error -> raceWorkerError <- Some error))
+            ignore (Error.getLast ())
+            UiDispatcher.testBeforePost <- fun () ->
+                postEntered.Set()
+                postRelease.Wait 3000 |> ignore
+            try
+                raceWorker.Start()
+                check "action shutdown race worker reached the post boundary"
+                    (postEntered.Wait 3000)
+                Core.shutdown ()
+                postRelease.Set()
+                raceWorker.Join()
+            finally
+                UiDispatcher.testBeforePost <- ignore
+                postRelease.Set()
+            check "action shutdown race worker unbind returned cleanly"
+                (match raceWorkerError with None -> true | Some _ -> false)
+            check "action shutdown race leaves no posted tasks"
+                (UiDispatcher.count () = 0)
+            check "action shutdown race leaves no leaked subscriptions"
+                (Subscription.ActiveCount () = subBaseline)
+            check "action shutdown race reports no native error after shutdown"
+                ((Error.getLast ()).IsNone)
+            if initPhase1 () then begin
+                Action.fire "phase2.race.unbind"
+                check "queued old-session unbind does not affect a new session"
+                    (fired = 0)
+                Core.shutdown ()
+            end
+        end
+
+        if initPhase1 () then begin
+            // Error callback cleanup clears native pointer before managed ref.
+            let mutable oldErrorCalls = 0
+            Error.setCallback (Some (fun _ -> oldErrorCalls <- oldErrorCalls + 1))
+            Raven.Raw.Rwindow_set_title(Raven.Raw.R_INVALID_ID, "phase2.error.live")
+            check "error callback fires while installed" (oldErrorCalls > 0)
+            let callsBeforeShutdown = oldErrorCalls
+            Core.shutdown ()
+            GC.Collect ()
+            GC.WaitForPendingFinalizers ()
+            GC.Collect ()
+            Raven.Raw.Rwindow_set_title(Raven.Raw.R_INVALID_ID, "phase2.error.after.shutdown")
+            Raven.Raw.Rwindow_create("error.after.shutdown", 10, 10, 0u) |> ignore
+            GC.Collect ()
+            GC.WaitForPendingFinalizers ()
+            GC.Collect ()
+            check "old error callback does not fire after shutdown"
+                (oldErrorCalls = callsBeforeShutdown)
+            if initPhase1 () then begin
+                Raven.Raw.Rwindow_set_title(Raven.Raw.R_INVALID_ID, "phase2.error.after.reinit")
+                check "old error callback stays cleared after re-init"
+                    (oldErrorCalls = callsBeforeShutdown)
+                let mutable newErrorCalls = 0
+                Error.setCallback (Some (fun _ -> newErrorCalls <- newErrorCalls + 1))
+                Raven.Raw.Rwindow_set_title(Raven.Raw.R_INVALID_ID, "phase2.error.new")
+                check "reinstalled error callback fires"
+                    (newErrorCalls > 0 && oldErrorCalls = callsBeforeShutdown)
+                Error.setCallback None
+                Core.shutdown ()
+            end
+        end
+
         if failures = 0 then
             printfn "raven F# tests: ok"
             0

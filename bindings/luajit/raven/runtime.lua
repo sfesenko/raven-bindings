@@ -6,13 +6,47 @@ local M = {}
 
 M.specials = {}
 
--- Reusable out-parameter buffers for the multi-value getters. The UI runs on a
--- single thread and each getter copies the values into a fresh table before
--- returning, so sharing these is safe and avoids a per-call ffi.new.
-local f4 = ffi.new("float[4]")
-local f3 = ffi.new("float[3]")
-local f2 = ffi.new("float[2]")
-local i2 = ffi.new("int[2]")
+-- Per-coroutine nesting depth of native callbacks currently on the stack.
+-- Replacing/unbinding a callback queues it for release; step/run/shutdown must
+-- not free queued callbacks while any callback in this coroutine is active.
+local drain_depths = setmetatable({}, { __mode = "k" })
+local main_thread = {}
+
+local function current_thread()
+	return coroutine.running() or main_thread
+end
+
+function M.enter_callback()
+	local thread = current_thread()
+	drain_depths[thread] = (drain_depths[thread] or 0) + 1
+end
+
+function M.leave_callback()
+	local thread = current_thread()
+	local depth = (drain_depths[thread] or 0) - 1
+	if depth <= 0 then
+		drain_depths[thread] = nil
+	else
+		drain_depths[thread] = depth
+	end
+end
+
+function M.in_callback()
+	return (drain_depths[current_thread()] or 0) > 0
+end
+
+-- Low-frequency boundary check for registration, unbinding and shutdown.
+function M.assert_ui_thread(app, what)
+	what = what or "Raven"
+	local raw = app and app._raw
+	if not raw or app._closed or app._epoch == 0
+			or not raw.Ris_initialized or raw.Ris_initialized() == 0 then
+		error(("%s: Raven is not initialized"):format(what), 3)
+	end
+	if not raw.Ris_ui_thread or raw.Ris_ui_thread() == 0 then
+		error(("%s must be called from the UI thread"):format(what), 3)
+	end
+end
 
 local function off(fn)
 	if jit then jit.off(fn) end
@@ -235,10 +269,12 @@ local function compile_property(raw, name, class, spec)
 			local scalars = get_spec.out
 			local names = get_spec.names or {}
 			local count = #scalars
-			local buffers = {}
-			for index = 1, count do buffers[index] = ffi.new(scalars[index] .. "[1]") end
+			local ctypes = {}
+			for index = 1, count do ctypes[index] = scalars[index] .. "[1]" end
 			get = function(self)
 				M.check(self)
+				local buffers = {}
+				for index = 1, count do buffers[index] = ffi.new(ctypes[index]) end
 				fn(rawget(self, "_id"), unpack(buffers, 1, count))
 				local result = {}
 				for index = 1, count do
@@ -365,6 +401,7 @@ local function compile_event(raw, class, name, spec)
 		M.check(self)
 		local app = rawget(self, "_app")
 		if not app then error("events need an App", 2) end
+		M.assert_ui_thread(app, class.name .. ":" .. method)
 		local id = rawget(self, "_id")
 		local registry = app._callbacks[id]
 
@@ -382,47 +419,84 @@ local function compile_event(raw, class, name, spec)
 		if type(handler) ~= "function" then
 			error(("%s:%s expects a function or nil"):format(class.name, method), 2)
 		end
+
+		local argc = #args
+		local trampoline = function(widget_id, ...)
+			local received = { ... }
+			M.enter_callback()
+			local ok, returned = xpcall(function()
+				local widget = app.wrap and app:wrap(widget_id) or widget_id
+				local inner_ok, result
+				if argc == 0 then
+					inner_ok, result = xpcall(function()
+						return handler(widget)
+					end, debug.traceback)
+				else
+					local callback_args = {}
+					for index = 1, argc do
+						callback_args[index] = convert_event(args[index], received[index])
+					end
+					inner_ok, result = xpcall(function()
+						return handler(widget, unpack(callback_args))
+					end, debug.traceback)
+				end
+				if not inner_ok then
+					if app._report_lua_error then
+						app:_report_lua_error(result)
+					else
+						io.stderr:write("[raven] lua error: ", tostring(result), "\n")
+					end
+					if spec.returns == "allow_close" then return 1 end
+					return
+				end
+				if spec.returns == "allow_close" then
+					return result == false and 0 or 1
+				end
+			end, debug.traceback)
+			if not ok then
+				-- Keep error reporting inside the entered-callback region: the
+				-- error handler may rebind and call step, which must not free
+				-- this callback while C is still executing it.
+				local report_ok, report_err = pcall(function()
+					if app._report_lua_error then
+						app:_report_lua_error(returned)
+					else
+						io.stderr:write("[raven] lua error: ", tostring(returned), "\n")
+					end
+				end)
+				if not report_ok then
+					io.stderr:write("[raven] error handler failed: ", tostring(report_err), "\n")
+				end
+				if spec.returns == "allow_close" then
+					returned = 1
+				else
+					returned = nil
+				end
+			end
+			M.leave_callback()
+			return returned
+		end
+		off(trampoline)
+		local callback = ffi.cast(spec.ctype, trampoline)
+		local previous = registry and registry[name]
+		fn(id, callback, nil)
 		if not registry then
 			registry = {}
 			app._callbacks[id] = registry
 		end
-
-		local argc = #args
-		local trampoline = function(widget_id, ...)
-			local widget = app.wrap and app:wrap(widget_id) or widget_id
-			local ok, result
-			if argc == 0 then
-				ok, result = xpcall(handler, debug.traceback, widget)
-			else
-				local received = { ... }
-				local callback_args = {}
-				for index = 1, argc do
-					callback_args[index] = convert_event(args[index], received[index])
-				end
-				ok, result = xpcall(handler, debug.traceback, widget, unpack(callback_args))
-			end
-			if not ok then
-				if app._report_lua_error then
-					app:_report_lua_error(result)
-				else
-					io.stderr:write("[raven] lua error: ", tostring(result), "\n")
-				end
-				if spec.returns == "allow_close" then return 1 end
-				return
-			end
-			if spec.returns == "allow_close" then
-				return result == false and 0 or 1
-			end
-		end
-		off(trampoline)
-		local callback = ffi.cast(spec.ctype, trampoline)
-		local previous = registry[name]
 		registry[name] = { callback = callback, handler = handler }
 		if previous and previous.callback and app._release then app:_release(previous.callback) end
-		fn(id, callback, nil)
 		return self
 	end
 end
+
+-- Events whose native callbacks run on the render thread (or another worker):
+-- the Lua state and App tables are single-threaded, so these stay raw-only.
+-- The generator should eventually stop emitting them; the runtime rejects them
+-- explicitly until then.
+local RAW_ONLY_EVENTS = {
+	Viewport = { draw = "render-thread" },
+}
 
 local function build_one(specs, raw, classes, name, building)
 	if classes[name] then return classes[name] end
@@ -458,10 +532,20 @@ local function build_one(specs, raw, classes, name, building)
 	for key, method in pairs(spec.methods or {}) do
 		class.methods[key] = compile_method(raw, class, key, method)
 	end
+	local raw_only_events = RAW_ONLY_EVENTS[name]
 	for key, event in pairs(spec.events or {}) do
-		class.events[key] = event
-		local method_name, method = compile_event(raw, class, key, event)
-		class.methods[method_name] = method
+		local method_name = event.method or ("on_" .. key)
+		if raw_only_events and raw_only_events[key] then
+			class.methods[method_name] = function(self)
+				M.check(self)
+				error(("%s:%s is a %s callback and is raw-only; use raven.raw.%s directly")
+					:format(name, method_name, raw_only_events[key], event.fn), 2)
+			end
+		else
+			class.events[key] = event
+			local compiled_name, method = compile_event(raw, class, key, event)
+			class.methods[compiled_name] = method
+		end
 	end
 
 	if type(class.widget_type) == "string" then
@@ -621,17 +705,19 @@ end
 
 M.specials.rect = function(self)
 	local raw = app_of(self)._raw
-	raw.Rwidget_get_rect(rawget(self, "_id"), f4, f4 + 1, f4 + 2, f4 + 3)
+	local buf = ffi.new("float[4]")
+	raw.Rwidget_get_rect(rawget(self, "_id"), buf, buf + 1, buf + 2, buf + 3)
 	return {
-		x = f4[0], y = f4[1], width = f4[2], height = f4[3],
-		f4[0], f4[1], f4[2], f4[3],
+		x = buf[0], y = buf[1], width = buf[2], height = buf[3],
+		buf[0], buf[1], buf[2], buf[3],
 	}
 end
 
 M.specials.desired_size = function(self)
 	local raw = app_of(self)._raw
-	raw.Rwidget_get_desired_size(rawget(self, "_id"), f2, f2 + 1)
-	return { width = f2[0], height = f2[1], f2[0], f2[1] }
+	local buf = ffi.new("float[2]")
+	raw.Rwidget_get_desired_size(rawget(self, "_id"), buf, buf + 1)
+	return { width = buf[0], height = buf[1], buf[0], buf[1] }
 end
 
 M.specials.padding = function(self, value)
@@ -671,8 +757,9 @@ M.specials.window_size = function(self, value, is_set)
 	local raw = app_of(self)._raw
 	local id = rawget(self, "_id")
 	if not is_set then
-		raw.Rwindow_get_size(id, i2, i2 + 1)
-		return { width = i2[0], height = i2[1], i2[0], i2[1] }
+		local buf = ffi.new("int[2]")
+		raw.Rwindow_get_size(id, buf, buf + 1)
+		return { width = buf[0], height = buf[1], buf[0], buf[1] }
 	end
 	local width = value.width or value[1] or value.w
 	local height = value.height or value[2] or value.h
@@ -685,8 +772,9 @@ M.specials.window_position = function(self, value, is_set)
 	local raw = app_of(self)._raw
 	local id = rawget(self, "_id")
 	if not is_set then
-		raw.Rwindow_get_position(id, i2, i2 + 1)
-		return { x = i2[0], y = i2[1], i2[0], i2[1] }
+		local buf = ffi.new("int[2]")
+		raw.Rwindow_get_position(id, buf, buf + 1)
+		return { x = buf[0], y = buf[1], buf[0], buf[1] }
 	end
 	local x = value.x or value[1]
 	local y = value.y or value[2]
@@ -768,10 +856,11 @@ M.specials.slider_range = function(self, value, is_set)
 	local raw = app_of(self)._raw
 	local id = rawget(self, "_id")
 	if not is_set then
-		raw.Rslider_get_range(id, f3, f3 + 1, f3 + 2)
+		local buf = ffi.new("float[3]")
+		raw.Rslider_get_range(id, buf, buf + 1, buf + 2)
 		return {
-			min = f3[0], max = f3[1], step = f3[2],
-			f3[0], f3[1], f3[2],
+			min = buf[0], max = buf[1], step = buf[2],
+			buf[0], buf[1], buf[2],
 		}
 	end
 	local minimum = value.min or value[1]

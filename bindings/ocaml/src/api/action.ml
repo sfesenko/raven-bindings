@@ -7,6 +7,7 @@ let with_lock function_ =
 let tokens : (string, int) Hashtbl.t = Hashtbl.create 16
 let next_token = ref 0
 let default_token = ref 0
+let next_default_token = ref 0
 
 (* Disposals from other threads are posted to the UI thread: Raven's action
    registry refuses calls from other threads, and the subscription must still
@@ -37,6 +38,19 @@ let begin_pending_locked key =
     sweep;
   Hashtbl.replace started_pending key ()
 
+(* The native call runs outside [mutex]: an error callback it triggers may
+   bind/unbind another action. The token map changes only after the native
+   call returns, guarded by the token snapshot (compare-and-set). *)
+let unbind_if_current name token =
+  match with_lock (fun () -> Hashtbl.find_opt tokens name) with
+  | Some current when current = token ->
+      Raw_core.action_unbind name;
+      with_lock (fun () ->
+          match Hashtbl.find_opt tokens name with
+          | Some current when current = token -> Hashtbl.remove tokens name
+          | _ -> ())
+  | _ -> ()
+
 let post_unbind name token =
   if Raw_core.ris_initialized () then begin
     let task =
@@ -44,18 +58,23 @@ let post_unbind name token =
           incr next_pending;
           let key = !next_pending in
           let task (_ : unit Ctypes.ptr) =
-            with_lock (fun () ->
-                begin_pending_locked key;
-                match Hashtbl.find_opt tokens name with
-                | Some current when current = token ->
-                    Hashtbl.remove tokens name;
-                    Raw_core.action_unbind name
-                | _ -> ())
+            with_lock (fun () -> begin_pending_locked key);
+            unbind_if_current name token
           in
           Hashtbl.replace pending key task;
           task)
     in
     post_task task
+  end
+
+let unbind_default_if_current token =
+  if with_lock (fun () -> !default_token) = token then begin
+    Raw_core.action_set_default_handler None;
+    with_lock (fun () ->
+        if !default_token = token then begin
+          incr next_default_token;
+          default_token := !next_default_token
+        end)
   end
 
 let post_default_unbind token =
@@ -65,12 +84,8 @@ let post_default_unbind token =
           incr next_pending;
           let key = !next_pending in
           let task (_ : unit Ctypes.ptr) =
-            with_lock (fun () ->
-                begin_pending_locked key;
-                if !default_token = token then begin
-                  incr default_token;
-                  Raw_core.action_set_default_handler None
-                end)
+            with_lock (fun () -> begin_pending_locked key);
+            unbind_default_if_current token
           in
           Hashtbl.replace pending key task;
           task)
@@ -83,68 +98,65 @@ let on_ui_thread () = Raw_core.ris_ui_thread ()
 let bind name handler =
   if String.trim name = "" then
     Error (Error.invalid_value "Action.bind: empty action name")
-  else if not (on_ui_thread ()) then begin
-    (* Report the wrong thread outside [mutex]: the error callback may call
-       back into this module. *)
+  else if not (on_ui_thread ()) then
+    invalid_arg
+      "Action.bind: must be called on the UI thread after Core.init"
+  else begin
+    (* Snapshot the old token before the FFI call, then compare-and-set after
+       it succeeds: a reentrant error-callback bind of the same name wins
+       (leaving this older subscription stale) instead of being overwritten. *)
+    let old_token, token =
+      with_lock (fun () ->
+          let old_token = Hashtbl.find_opt tokens name in
+          incr next_token;
+          (old_token, !next_token))
+    in
     Raw_core.action_bind name (fun sender action ->
       handler (Internal.widget_of_rid sender) action);
-    Error (Error.last_or "Action.bind")
-  end else
-    (* The token and the native binding change together: two binds of the
-       same name must not install their callbacks in the reverse order of
-       their tokens, or disposing the older subscription would miss. *)
     with_lock (fun () ->
-        incr next_token;
-        let token = !next_token in
-        Hashtbl.replace tokens name token;
-        Raw_core.action_bind name (fun sender action ->
-          handler (Internal.widget_of_rid sender) action);
-        Ok (Subscription.create (fun () ->
-            if not (on_ui_thread ()) then
-              (* Raven refuses to unbind from a worker thread: post the
-                 disposal to the UI thread. *)
-              post_unbind name token
-            else
-              with_lock (fun () ->
-                  match Hashtbl.find_opt tokens name with
-                  | Some current when current = token ->
-                      Hashtbl.remove tokens name;
-                      Raw_core.action_unbind name
-                  | _ -> ()))))
+        if Hashtbl.find_opt tokens name = old_token then
+          Hashtbl.replace tokens name token);
+    Ok (Subscription.create (fun () ->
+        if not (on_ui_thread ()) then
+          (* Raven refuses to unbind from a worker thread: post the disposal
+             to the UI thread. *)
+          post_unbind name token
+        else unbind_if_current name token))
+  end
 
 let set_default_handler handler =
-  if not (on_ui_thread ()) then begin
-    (* Report the wrong thread outside the lock; do not install. *)
+  if not (on_ui_thread ()) then
+    invalid_arg
+      "Action.set_default_handler: must be called on the UI thread after Core.init"
+  else begin
+    let previous, token =
+      with_lock (fun () ->
+          let previous = !default_token in
+          incr next_default_token;
+          (previous, !next_default_token))
+    in
     Raw_core.action_set_default_handler
       (Some (fun sender action ->
            handler (Internal.widget_of_rid sender) action));
-    Subscription.create (fun () -> ())
-  end else
     with_lock (fun () ->
-        incr default_token;
-        let token = !default_token in
-        Raw_core.action_set_default_handler
-          (Some (fun sender action ->
-               handler (Internal.widget_of_rid sender) action));
-        Subscription.create (fun () ->
-            if not (on_ui_thread ()) then
-              post_default_unbind token
-            else
-              with_lock (fun () ->
-                  if !default_token = token then begin
-                    incr default_token;
-                    Raw_core.action_set_default_handler None
-                  end)))
+        if !default_token = previous then default_token := token);
+    Subscription.create (fun () ->
+        if not (on_ui_thread ()) then
+          post_default_unbind token
+        else
+          unbind_default_if_current token)
+  end
 
 let clear () =
   with_lock (fun () ->
       Hashtbl.reset tokens;
       Hashtbl.reset pending;
       Hashtbl.reset started_pending;
-      (* The native slot is cleared by [Core.shutdown] before this. Bumping the
-         counter, like the monotonic named tokens, keeps subscriptions from a
-         previous session stale after a new init. *)
-      incr default_token)
+      (* The native slot is cleared by [Core.shutdown] before this. Bumping
+         the token, like the monotonic named tokens, keeps subscriptions from
+         a previous session stale after a new init. *)
+      incr next_default_token;
+      default_token := !next_default_token)
 
 let fire ?(sender = Internal.invalid_widget) name () =
   let sender =

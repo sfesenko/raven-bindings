@@ -108,6 +108,9 @@ let memory_stats () =
 let timer_start seconds ~repeating handler =
   if Float.is_nan seconds || seconds < 0.0 then
     Error (Error.invalid_value "Core.timer_start: invalid interval")
+  else if not (Raw_core.ris_ui_thread ()) then
+    invalid_arg
+      "Core.timer_start: must be called on the UI thread after Core.init"
   else
     try
       Ok (Internal.timer_of_rid (Raw_core.timer_start seconds ~repeating handler))

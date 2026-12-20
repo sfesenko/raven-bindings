@@ -1300,6 +1300,55 @@ let () =
               Gc.full_major ();
               Gc.compact ();
               !ran && Testing.test_event_count () <= before));
+  check "active event callback survives concurrent destroy and dispose"
+    (let stress_ok = ref true in
+     for _ = 1 to 16 do
+       match Window.create "event-race" ~width:120 ~height:80 with
+       | Error _ -> stress_ok := false
+       | Ok window ->
+           let entered = Atomic.make false in
+           let release = Atomic.make false in
+           let finished = Atomic.make false in
+           let handler, weak =
+             let marker = ref () in
+             let weak = Weak.create 1 in
+             Weak.set weak 0 (Some marker);
+             ((fun () ->
+                  ignore (Sys.opaque_identity marker);
+                  Atomic.set entered true;
+                  while not (Atomic.get release) do
+                    Domain.cpu_relax ()
+                  done;
+                  Gc.full_major ();
+                  Gc.compact ();
+                  Atomic.set finished true;
+                  true),
+              weak)
+           in
+           let subscription = Events.Window.on_close window handler in
+           let worker =
+             Domain.spawn (fun () -> Testing.test_event_close window)
+           in
+           while not (Atomic.get entered) do
+             Domain.cpu_relax ()
+           done;
+           Window.destroy window;
+           Subscription.dispose subscription;
+           (* The entry is retired, not freed, while the callback is active. *)
+           Gc.full_major ();
+           Gc.compact ();
+           let alive_while_active = Weak.check weak 0 in
+           Atomic.set release true;
+           let decision = Domain.join worker in
+           Testing.test_event_prune ();
+           Gc.full_major ();
+           Gc.compact ();
+           let released = not (Weak.check weak 0) in
+           if not (decision && Atomic.get finished && alive_while_active
+                   && released) then
+             stress_ok := false
+     done;
+     !stress_ok);
   check "off-thread draw_frame does not prune callbacks"
     (let before = Testing.test_event_count () in
      match Window.create_from_xml
@@ -1735,16 +1784,49 @@ let () =
   Subscription.dispose once;
   check "Subscription.dispose is idempotent"
     (!disposed = 1 && live_before && Subscription.is_disposed once);
-  check "Action.bind from another domain reports an error"
-    (let worker =
+  check "Action.bind from another domain raises Invalid_argument"
+    (try
        Domain.spawn (fun () ->
-           match Action.bind "test.wrong-thread" (fun _ _ -> ()) with
-           | Error _ -> true
-           | Ok subscription ->
-               Subscription.dispose subscription;
-               false)
+           ignore (Action.bind "test.wrong-thread" (fun _ _ -> ())))
+       |> Domain.join;
+       false
+     with Invalid_argument _ -> true);
+  check "Action.set_default_handler from another domain raises Invalid_argument"
+    (try
+       Domain.spawn (fun () ->
+           ignore (Action.set_default_handler (fun _ _ -> ())))
+       |> Domain.join;
+       false
+     with Invalid_argument _ -> true);
+  check "an action can be bound from the error callback"
+    (let errors = ref 0 in
+     let inner_fired = ref 0 in
+     let inner = ref None in
+     Error.set_callback (Some (fun _ ->
+         incr errors;
+         match Action.bind "test.error.inner" (fun _ _ -> incr inner_fired) with
+         | Ok subscription -> inner := Some subscription
+         | Error _ -> inner := None));
+     ignore (Error.get_last ());
+     let outer_ok =
+       match Action.bind "\000x" (fun _ _ -> ()) with
+       | Ok subscription ->
+           Subscription.dispose subscription;
+           true
+       | Error _ -> false
      in
-     Domain.join worker);
+     Error.set_callback None;
+     let inner_ok =
+       match !inner with
+       | None -> false
+       | Some subscription ->
+           Action.fire "test.error.inner" ();
+           let fired = !inner_fired = 1 in
+           Subscription.dispose subscription;
+           fired
+     in
+     ignore (Error.get_last ());
+     outer_ok && inner_ok && !errors > 0);
   check "disposing an action subscription from another domain unbinds"
     (let calls = ref 0 in
      match Action.bind "test.domain.dispose" (fun _ _ -> incr calls) with
@@ -1836,6 +1918,14 @@ let () =
        check "timer fires after a major GC" (frames (fun () -> !ticks > 0));
        Core.timer_stop timer
    | Error _ -> check "timer fires after a major GC" false);
+
+  check "Core.timer_start from another domain raises while initialized"
+    (try
+       Domain.spawn (fun () ->
+           ignore (Core.timer_start 10.0 ~repeating:false (fun () -> ())))
+       |> Domain.join;
+       false
+     with Invalid_argument _ -> true);
 
   check "timer_start rejects invalid intervals with local errors"
     (ignore (Error.get_last ());
@@ -2161,6 +2251,72 @@ let () =
   done;
   check "repeated init/shutdown does not grow event registry entries"
     !cycles_ok;
+  let shutdown_race_ok = ref true in
+  for _ = 1 to 8 do
+    match Core.init ~desc () with
+    | Error _ -> shutdown_race_ok := false
+    | Ok () ->
+        Window.state_set_path (Some state_file);
+        let entered = Atomic.make false in
+        let release = Atomic.make false in
+        let finished = Atomic.make false in
+        let handler, weak =
+          let marker = ref () in
+          let weak = Weak.create 1 in
+          Weak.set weak 0 (Some marker);
+          ((fun () ->
+               ignore (Sys.opaque_identity marker);
+               Atomic.set entered true;
+               while not (Atomic.get release) do
+                 Domain.cpu_relax ()
+               done;
+               Gc.full_major ();
+               Gc.compact ();
+               Atomic.set finished true),
+           weak)
+        in
+        let subscription = Events.Core.on_device_reset handler in
+        let worker =
+          Domain.spawn (fun () -> Testing.test_event_device_reset ())
+        in
+        while not (Atomic.get entered) do
+          Domain.cpu_relax ()
+        done;
+        Core.shutdown ();
+        Gc.full_major ();
+        Gc.compact ();
+        let alive_while_active = Weak.check weak 0 in
+        Atomic.set release true;
+        Domain.join worker;
+        Subscription.dispose subscription;
+        Gc.full_major ();
+        Gc.compact ();
+        let released = not (Weak.check weak 0) in
+        if not (Atomic.get finished && alive_while_active && released) then
+          shutdown_race_ok := false
+  done;
+  check "active event callback survives concurrent shutdown/clear"
+    !shutdown_race_ok;
+  check "Core.timer_start while uninitialized raises Invalid_argument"
+    (try
+       Domain.spawn (fun () ->
+           ignore (Core.timer_start 0.0 ~repeating:false (fun () -> ())))
+       |> Domain.join;
+       false
+     with Invalid_argument _ -> true);
+  check "uninitialized Action.bind/timer_start raise Invalid_argument"
+    ((try
+        ignore (Action.bind "test.uninitialized" (fun _ _ -> ()));
+        false
+      with Invalid_argument _ -> true)
+     && (try
+           ignore (Action.set_default_handler (fun _ _ -> ()));
+           false
+         with Invalid_argument _ -> true)
+     && (try
+           ignore (Core.timer_start 0.0 ~repeating:false (fun () -> ()));
+           false
+         with Invalid_argument _ -> true));
   if Sys.file_exists state_file then Sys.remove state_file;
   if !failures > 0 then begin
     Printf.printf "raven tests: %d failed\n%!" !failures;

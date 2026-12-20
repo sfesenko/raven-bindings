@@ -81,10 +81,14 @@ type RavenError = {
 module Error =
     let private callback : R.ErrorCallback ref = ref null
 
-    // Release the rooted delegate on Core.shutdown so a later init starts
-    // clean (mirrors OCaml clear_callbacks). Only the managed reference is
-    // cleared here; the native state is already gone with Rshutdown.
-    do Runtime.addCleanupOnce "error-callback" (fun () -> callback.Value <- null)
+    // Release the rooted delegate on Core.shutdown: clear Raven's native
+    // pointer first while the old delegate is still rooted, then drop the
+    // managed reference and keep the delegate alive through the call.
+    do Runtime.addCleanupOnce "error-callback" (fun () ->
+        let old = callback.Value
+        R.Rerror_set_callback null
+        callback.Value <- null
+        GC.KeepAlive old)
 
     /// The last error Raven recorded, or None. Reading it clears it.
     let getLast () : RavenError option =
@@ -140,12 +144,18 @@ module Error =
         else severity + ": " + code + " (" + error.Detail + ")"
 
     /// Installs a handler for every error Raven reports, or clears it with
-    /// None. The binding keeps the delegate alive.
+    /// None. The binding keeps the delegate alive. Must be called on the UI
+    /// thread while Raven is initialized.
     let setCallback (handler: (RavenError -> unit) option) =
+        Runtime.assertUiThread "Error.setCallback"
+        let old = callback.Value
         match handler with
         | None ->
-            callback.Value <- null
+            // Clear the native pointer first while the old delegate is still
+            // rooted, then drop the managed reference.
             R.Rerror_set_callback null
+            callback.Value <- null
+            GC.KeepAlive old
         | Some handler ->
             let value =
                 R.ErrorCallback(fun code severity detail ->
@@ -155,8 +165,12 @@ module Error =
                             Severity = enum<Raven.Types.Severity> (int severity)
                             Detail = Runtime.text detail
                         }))
-            callback.Value <- value
+            // Both delegates stay rooted across the native replacement; the
+            // managed slot changes only after the native call returns.
             R.Rerror_set_callback value
+            callback.Value <- value
+            GC.KeepAlive old
+            GC.KeepAlive value
 
 /// Native destroy actions and subtree pruning for the owning typed handles.
 /// Runtime.destroyHandle dispatches here; CoreImpl.init installs the table
@@ -478,15 +492,23 @@ module CoreImpl =
             if R.Rtimer_is_valid raw <> 0 then R.Rtimer_destroy raw)
 
     /// Stops Raven and releases the delegates and subscriptions the binding
-    /// retains for it, so a later init starts clean.
+    /// retains for it, so a later init starts clean. Off-thread or
+    /// uninitialized calls are refused before Rshutdown and leave the native
+    /// session and managed registrations intact.
     let shutdown () =
-        R.Rshutdown()
-        // Rshutdown refuses to tear anything down off the UI thread or before
-        // init. Only invalidate the typed session when Raven really stopped.
-        if R.Ris_initialized() = 0 then begin
-            Runtime.endSession ()
-            timers.Clear()
-            Runtime.runCleanups ()
+        if Runtime.isSessionActive() && Runtime.isUiThread()
+           && R.Ris_initialized() <> 0 then begin
+            Runtime.beginShutdown () |> ignore
+            R.Rshutdown()
+            // Only invalidate the typed session (and run cleanups) when
+            // Raven really stopped; otherwise restore posting and leave the
+            // native/managed state intact.
+            if R.Ris_initialized() = 0 then begin
+                Runtime.endSession ()
+                timers.Clear()
+                Runtime.runCleanups ()
+            end else
+                Runtime.abortShutdown ()
         end
 
     /// Starts a timer whose handler the binding keeps alive until
@@ -498,13 +520,12 @@ module CoreImpl =
     /// both keep the closure alive until Raven is done with it.
     let timerStart (seconds: float) (repeating: bool)
             (handler: unit -> unit) : Result<Raven.Types.Timer, RavenError> =
-        let mutable id = R.R_INVALID_ID
-        let callback = R.TimerCallback(fun _ _ ->
-            if not repeating then timers.Remove id |> ignore
+        Runtime.assertUiThread "Core.timerStart"
+        let callback = R.TimerCallback(fun timer _ ->
+            if not repeating then timers.Remove timer |> ignore
             Runtime.protect "timer" handler)
         let created =
             R.Rtimer_create(seconds, (if repeating then 1 else 0), callback, 0n)
-        id <- created
         if created = R.R_INVALID_ID then
             Error (Error.lastOr "Core.timerStart")
         else begin
@@ -1356,45 +1377,85 @@ module DeviceFilesImpl =
             R.Rfile_select_folder_async(raw, callback, 0n))
 
 module Action =
-    let private bindings = Dictionary<string, R.ActionCallback * obj>()
+    type private SimpleBinding = R.ActionCallback * obj * Subscription
+    type private ParameterBinding = R.ActionParametersCallback * obj * Subscription
 
-    // Raction_bind and Raction_bind_with_parameters share one registry: only
-    // the current entry of either dictionary owns the native binding.
-    let private parameterBindings =
-        Dictionary<string, R.ActionParametersCallback * obj>()
-
-    // The handler of the actions no binding takes. Kept while installed so
-    // Raven's delegate stays reachable; Core.shutdown drops it.
-    let private defaultHandler : (R.ActionCallback * obj) option ref = ref None
+    let private bindings = Dictionary<string, SimpleBinding>()
+    let private parameterBindings = Dictionary<string, ParameterBinding>()
+    let private defaultHandler : (R.ActionCallback * obj * Subscription) option ref = ref None
+    let private mapsLock = obj()
 
     do
         Runtime.addCleanupOnce "actions" (fun () ->
-            bindings.Clear()
-            parameterBindings.Clear()
-            defaultHandler.Value <- None)
+            lock mapsLock (fun () ->
+                bindings.Clear()
+                parameterBindings.Clear()
+                defaultHandler.Value <- None))
 
-    type private Subscription(name: string, token: obj) =
-        member _.Name = name
+    let private disposeReleased (subscriptions: Subscription list) =
+        for subscription in subscriptions do
+            try subscription.Dispose()
+            with error ->
+                Console.Error.WriteLine(sprintf "raven: action subscription release: %s" error.Message)
 
-        interface IDisposable with
-            member _.Dispose() =
+    let private currentSimpleSubscription (name: string) =
+        lock mapsLock (fun () ->
+            match bindings.TryGetValue name with
+            | true, (_, _, subscription) -> Some subscription
+            | _ -> None)
+
+    let private currentParameterSubscription (name: string) =
+        lock mapsLock (fun () ->
+            match parameterBindings.TryGetValue name with
+            | true, (_, _, subscription) -> Some subscription
+            | _ -> None)
+
+    let private releaseSimple (name: string) (token: obj) =
+        let callback =
+            lock mapsLock (fun () ->
                 match bindings.TryGetValue name with
-                | true, (_, current) when obj.ReferenceEquals(current, token) ->
+                | true, (callback, current, _) when obj.ReferenceEquals(current, token) ->
+                    Some callback
+                | _ -> None)
+        match callback with
+        | None -> ()
+        | Some callback ->
+            // Native unbind happens before the managed map changes; the
+            // callback stays rooted by the map and Subscription until then.
+            if Runtime.isSessionActive() then R.Raction_unbind name
+            lock mapsLock (fun () ->
+                match bindings.TryGetValue name with
+                | true, (_, current, _) when obj.ReferenceEquals(current, token) ->
                     bindings.Remove name |> ignore
-                    R.Raction_unbind name
-                | _ ->
-                    match parameterBindings.TryGetValue name with
-                    | true, (_, current) when obj.ReferenceEquals(current, token) ->
-                        parameterBindings.Remove name |> ignore
-                        R.Raction_unbind name
-                    | _ -> ()
+                | _ -> ())
+            GC.KeepAlive callback
+
+    let private releaseParameter (name: string) (token: obj) =
+        let callback =
+            lock mapsLock (fun () ->
+                match parameterBindings.TryGetValue name with
+                | true, (callback, current, _) when obj.ReferenceEquals(current, token) ->
+                    Some callback
+                | _ -> None)
+        match callback with
+        | None -> ()
+        | Some callback ->
+            if Runtime.isSessionActive() then R.Raction_unbind name
+            lock mapsLock (fun () ->
+                match parameterBindings.TryGetValue name with
+                | true, (_, current, _) when obj.ReferenceEquals(current, token) ->
+                    parameterBindings.Remove name |> ignore
+                | _ -> ())
+            GC.KeepAlive callback
 
     /// Binds [name] to [handler], which receives the widget that fired the
     /// action and the action name. The sender has an invalid handle
     /// (Widget.isValid is false) when a script fires the action. Dispose the
-    /// result to unbind it.
+    /// result to unbind it. Raises InvalidOperationException off the UI thread
+    /// or before Core.init.
     let bind (name: string) (handler: Raven.Types.Widget -> string -> unit)
             : Result<IDisposable, RavenError> =
+        Runtime.assertUiThread "Action.bind"
         if String.IsNullOrWhiteSpace name then
             Error (Error.lastOr "Action.bind")
         else begin
@@ -1403,16 +1464,26 @@ module Action =
                     Runtime.protect ("action " + name) (fun () ->
                         handler (Raven.Types.Widget.FromRaw sender) (Runtime.text action)))
             let token = obj ()
-            // The new binding replaces the parameter one natively; dropping
-            // the entry makes its subscription stale.
-            parameterBindings.Remove name |> ignore
-            bindings[name] <- (callback, token)
+            let oldSimple = currentSimpleSubscription name
+            let oldParameter = currentParameterSubscription name
+            // Raction_bind replaces the native callback; old subscriptions
+            // stay rooted until this call returns.
             R.Raction_bind(name, callback, 0n)
-            Ok (new Subscription(name, token) :> IDisposable)
+            let subscription =
+                Subscription.Create(box (callback, token), fun () ->
+                    releaseSimple name token)
+            // Managed maps change only after the native bind succeeded.
+            lock mapsLock (fun () ->
+                parameterBindings.Remove name |> ignore
+                bindings[name] <- (callback, token, subscription))
+            disposeReleased ([ match oldSimple with Some value -> value | None -> ()
+                               match oldParameter with Some value -> value | None -> () ])
+            Ok (subscription :> IDisposable)
         end
 
     let private bindParameters (what: string) (name: string) (signature: string)
             (handler: nativeint -> unit) : Result<IDisposable, RavenError> =
+        Runtime.assertUiThread what
         if String.IsNullOrWhiteSpace name then
             Error (Error.lastOr what)
         else begin
@@ -1422,12 +1493,20 @@ module Action =
                         if R.Raction_get_argument_count context > 0 then
                             handler context))
             let token = obj ()
+            let oldSimple = currentSimpleSubscription name
+            let oldParameter = currentParameterSubscription name
             match R.Raction_bind_with_parameters(name, signature, callback, 0n) with
             | 0 -> Error (Error.lastOr what)
             | _ ->
-                bindings.Remove name |> ignore
-                parameterBindings[name] <- (callback, token)
-                Ok (new Subscription(name, token) :> IDisposable)
+                let subscription =
+                    Subscription.Create(box (callback, token), fun () ->
+                        releaseParameter name token)
+                lock mapsLock (fun () ->
+                    bindings.Remove name |> ignore
+                    parameterBindings[name] <- (callback, token, subscription))
+                disposeReleased ([ match oldSimple with Some value -> value | None -> ()
+                                   match oldParameter with Some value -> value | None -> () ])
+                Ok (subscription :> IDisposable)
         end
 
     /// Binds [name] to [handler], which receives the first argument of the
@@ -1455,36 +1534,90 @@ module Action =
     /// widget that fired the action (an invalid handle when a script did) and
     /// the name. Raven does not call it for its built-in actions (app.quit,
     /// window.close, theme.*, ...). Dispose the result to clear it; a stale
-    /// subscription leaves a newer handler installed.
+    /// subscription leaves a newer handler installed. Raises
+    /// InvalidOperationException off the UI thread or before Core.init.
     let setDefaultHandler (handler: Raven.Types.Widget -> string -> unit)
             : IDisposable =
+        Runtime.assertUiThread "Action.setDefaultHandler"
         let callback =
             R.ActionCallback(fun sender action _ ->
                 Runtime.protect "action default handler" (fun () ->
                     handler (Raven.Types.Widget.FromRaw sender) (Runtime.text action)))
         let token = obj ()
-        defaultHandler.Value <- Some (callback, token)
+        let previous = lock mapsLock (fun () -> defaultHandler.Value)
+        // Keep the previous callback rooted across the native replacement.
         R.Raction_set_default_handler(callback, 0n)
-        Subscription.Create(token, fun () ->
-            match defaultHandler.Value with
-            | Some (callback, current) when obj.ReferenceEquals(current, token) ->
-                // Clear Raven's pointer before dropping the managed root,
-                // and keep the delegate alive until the native call returns.
-                // After shutdown the native state is already gone.
-                if Runtime.isSessionActive () then
-                    R.Raction_set_default_handler(null, 0n)
-                defaultHandler.Value <- None
-                GC.KeepAlive callback
-            | _ -> ()) :> IDisposable
+        let subscription =
+            Subscription.Create(box (callback, token), fun () ->
+                let current =
+                    lock mapsLock (fun () ->
+                        match defaultHandler.Value with
+                        | Some (callback, current, _) when obj.ReferenceEquals(current, token) ->
+                            Some callback
+                        | _ -> None)
+                match current with
+                | Some callback ->
+                    if Runtime.isSessionActive() then
+                        R.Raction_set_default_handler(null, 0n)
+                    lock mapsLock (fun () ->
+                        match defaultHandler.Value with
+                        | Some (_, current, _) when obj.ReferenceEquals(current, token) ->
+                            defaultHandler.Value <- None
+                        | _ -> ())
+                    GC.KeepAlive callback
+                | None -> ())
+        lock mapsLock (fun () ->
+            defaultHandler.Value <- Some (callback, token, subscription))
+        match previous with
+        | Some (_, _, previousSubscription) -> disposeReleased [previousSubscription]
+        | None -> ()
+        subscription :> IDisposable
 
     let fire (name: string) =
         R.Raction_fire(name, R.R_INVALID_ID)
 
-    /// Removes the binding of [name], if any.
+    let private unbindNow (name: string) =
+        let simpleCallback, simpleSubscription, parameterCallback, parameterSubscription =
+            lock mapsLock (fun () ->
+                let simpleCallback, simpleSubscription =
+                    match bindings.TryGetValue name with
+                    | true, (callback, _, subscription) ->
+                        Some callback, Some subscription
+                    | _ -> None, None
+                let parameterCallback, parameterSubscription =
+                    match parameterBindings.TryGetValue name with
+                    | true, (callback, _, subscription) ->
+                        Some callback, Some subscription
+                    | _ -> None, None
+                simpleCallback, simpleSubscription, parameterCallback, parameterSubscription)
+        // Native unbind first, while both old callbacks remain rooted by the
+        // maps and subscriptions; then mutate the maps and release.
+        if Runtime.isSessionActive() then R.Raction_unbind name
+        lock mapsLock (fun () ->
+            bindings.Remove name |> ignore
+            parameterBindings.Remove name |> ignore)
+        match simpleCallback with Some callback -> GC.KeepAlive callback | None -> ()
+        match parameterCallback with Some callback -> GC.KeepAlive callback | None -> ()
+        disposeReleased ([ match simpleSubscription with Some value -> value | None -> ()
+                           match parameterSubscription with Some value -> value | None -> () ])
+
+    /// Removes the binding of [name], if any. On a worker thread the unbind
+    /// is queued to the UI thread while Raven is initialized.
     let unbind (name: string) =
-        bindings.Remove name |> ignore
-        parameterBindings.Remove name |> ignore
-        R.Raction_unbind name
+        if Runtime.isUiThread() then
+            unbindNow name
+        elif Runtime.isSessionActive() then
+            match UiDispatcher.post
+                      (fun () -> Runtime.isSessionActive())
+                      (fun () -> unbindNow name) with
+            | Some _ -> ()
+            | None ->
+                if not (Runtime.isSessionActive()) then
+                    unbindNow name
+                // Otherwise shutdown is in progress: Action cleanup clears
+                // the maps; do not touch native state from a worker thread.
+        else
+            unbindNow name
 
     let fireFrom (sender: Raven.Types.Widget) (name: string) =
         if sender.IsCurrent then R.Raction_fire(name, sender.Value)

@@ -71,90 +71,109 @@ end) = struct
     if not (Hashtbl.mem active_callbacks id) then
       Hashtbl.remove retained_callbacks id
 
-  let retire_owner_locked name =
-    match Hashtbl.find_opt callback_owners name with
-    | None -> ()
-    | Some id ->
-        Hashtbl.remove callback_owners name;
-        retire_locked id
+  (* The owner map is changed only after the native call returns. If a
+     reentrant error callback bound the same name while the foreign call was
+     running, the owner changed and this call is the stale one: retire its
+     callback instead of overwriting the newer owner. *)
+  let commit_owner_locked name ~old_owner ~new_id =
+    if Hashtbl.find_opt callback_owners name = old_owner then begin
+      Hashtbl.replace callback_owners name new_id;
+      match old_owner with
+      | Some old when old <> new_id -> retire_locked old
+      | _ -> ()
+    end else
+      retire_locked new_id
 
   let action_bind name handler =
     if String.trim name = "" then
       invalid_arg "action_bind: empty action name";
-    if not (on_ui_thread ()) then begin
-      (* Raven refuses it and reports why; keep no table entry. *)
-      let callback sender action _ =
-        Helpers.protect ("action " ^ name) (fun () -> handler sender action)
-      in
-      C.raction_bind name (Some callback) null
-    end else begin
-      (* [raction_bind] stores the pointer: keep the closure reachable before
-         Raven can call it. The call itself is outside the lock. *)
-      let callback =
-        with_lock (fun () ->
-            sweep_retired_locked ();
-            let id = allocate_callback_id_locked () in
-            let callback sender action _ =
-              begin_callback id;
-              Fun.protect
-                ~finally:(fun () -> end_callback id)
-                (fun () ->
-                   Helpers.protect ("action " ^ name)
-                     (fun () -> handler sender action))
-            in
-            retire_owner_locked name;
-            Hashtbl.replace callback_owners name id;
-            Hashtbl.replace retained_callbacks id (Obj.repr callback);
-            callback)
-      in
-      C.raction_bind name (Some callback) null
-    end
+    if not (on_ui_thread ()) then
+      invalid_arg "action_bind: Raven is not initialized or not on the UI thread";
+    (* Keep both the old owner and the new callback rooted across the foreign
+       call. The old one is retired only after the native replacement has
+       returned; the native call itself runs without [mutex] so an error
+       callback may bind another action. *)
+    let old_owner, callback =
+      with_lock (fun () ->
+          sweep_retired_locked ();
+          let old_owner = Hashtbl.find_opt callback_owners name in
+          let id = allocate_callback_id_locked () in
+          let callback sender action _ =
+            begin_callback id;
+            Fun.protect
+              ~finally:(fun () -> end_callback id)
+              (fun () ->
+                 Helpers.protect ("action " ^ name)
+                   (fun () -> handler sender action))
+          in
+          Hashtbl.replace retained_callbacks id (Obj.repr callback);
+          (old_owner, (id, callback)))
+    in
+    let id, callback = callback in
+    begin
+      try C.raction_bind name (Some callback) null
+      with exception_ ->
+        with_lock (fun () -> retire_locked id);
+        raise exception_
+    end;
+    with_lock (fun () ->
+        sweep_retired_locked ();
+        commit_owner_locked name ~old_owner ~new_id:id)
 
   let action_bind_with_parameters name signature handler =
     if String.trim name = "" then
       invalid_arg "action_bind_with_parameters: empty action name";
-    if not (on_ui_thread ()) then begin
-      let callback context _user =
-        Helpers.protect ("action " ^ name) (fun () -> handler context)
-      in
-      ignore (C.raction_bind_with_parameters name signature (Some callback) null);
-      invalid_arg ("action_bind_with_parameters: " ^ name)
-    end else begin
-      (* A refused signature reports through the error callback. Call it
-         outside the lock; only an accepted binding is retained. *)
-      let id =
-        with_lock (fun () -> allocate_callback_id_locked ())
-      in
-      let callback context _user =
-        begin_callback id;
-        Fun.protect
-          ~finally:(fun () -> end_callback id)
-          (fun () ->
-             Helpers.protect ("action " ^ name)
-               (fun () -> handler context))
-      in
-      let accepted =
+    if not (on_ui_thread ()) then
+      invalid_arg
+        "action_bind_with_parameters: Raven is not initialized or not on the UI thread";
+    let old_owner, id, callback =
+      with_lock (fun () ->
+          sweep_retired_locked ();
+          let old_owner = Hashtbl.find_opt callback_owners name in
+          let id = allocate_callback_id_locked () in
+          let callback context _user =
+            begin_callback id;
+            Fun.protect
+              ~finally:(fun () -> end_callback id)
+              (fun () ->
+                 Helpers.protect ("action " ^ name)
+                   (fun () -> handler context))
+          in
+          Hashtbl.replace retained_callbacks id (Obj.repr callback);
+          (old_owner, id, callback))
+    in
+    let accepted =
+      try
         C.raction_bind_with_parameters name signature (Some callback) null
-      in
-      if accepted then
-        with_lock (fun () ->
-            sweep_retired_locked ();
-            retire_owner_locked name;
-            Hashtbl.replace callback_owners name id;
-            Hashtbl.replace retained_callbacks id (Obj.repr callback))
-      else
-        invalid_arg ("action_bind_with_parameters: " ^ name)
+      with exception_ ->
+        with_lock (fun () -> retire_locked id);
+        raise exception_
+    in
+    if accepted then
+      with_lock (fun () ->
+          sweep_retired_locked ();
+          commit_owner_locked name ~old_owner ~new_id:id)
+    else begin
+      with_lock (fun () -> retire_locked id);
+      invalid_arg ("action_bind_with_parameters: " ^ name)
     end
 
   let action_unbind name =
     if not (on_ui_thread ()) then
-      C.raction_unbind name
-    else begin
-      C.raction_unbind name;
-      with_lock (fun () ->
-          sweep_retired_locked ();
-          retire_owner_locked name)
-    end
+      invalid_arg "action_unbind: Raven is not initialized or not on the UI thread";
+    let old_owner = with_lock (fun () -> Hashtbl.find_opt callback_owners name) in
+    begin
+      try C.raction_unbind name
+      with exception_ -> raise exception_
+    end;
+    with_lock (fun () ->
+        sweep_retired_locked ();
+        if Hashtbl.find_opt callback_owners name = old_owner then begin
+          Hashtbl.remove callback_owners name;
+          match old_owner with
+          | Some old -> retire_locked old
+          | None -> ()
+        end)
 
   (* The native default-action callback is installed once and reads this slot:
      clearing the handler must not free the closure a worker may still call.
@@ -170,18 +189,22 @@ end) = struct
         Helpers.protect "default action" (fun () -> handler sender action)
 
   let action_set_default_handler handler =
+    if not (on_ui_thread ()) then
+      invalid_arg
+        "action_set_default_handler: Raven is not initialized or not on the UI thread";
     match handler with
     | None ->
         (* The installed callback reads the slot, so there is nothing to
            uninstall. *)
         Atomic.set default_slot None
-    | Some _ when not (on_ui_thread ()) ->
-        (* Report the wrong thread outside the lock and keep the old slot. *)
-        C.raction_set_default_handler (Some default_callback) null
     | Some _ ->
-        Atomic.set default_slot handler;
-        if Atomic.compare_and_set default_installed false true then
-          C.raction_set_default_handler (Some default_callback) null
+        (* Install the stable native trampoline first; publish the managed
+           handler only after the install succeeded. *)
+        if not (Atomic.get default_installed) then begin
+          C.raction_set_default_handler (Some default_callback) null;
+          Atomic.set default_installed true
+        end;
+        Atomic.set default_slot handler
 
   type timer = {
     timer_handler : unit -> unit;
@@ -247,14 +270,9 @@ end) = struct
         ~finally:(fun () -> finish_timer_callback id)
         (fun () -> Helpers.protect "timer" handler)
     in
-    if not (on_ui_thread ()) then begin
-      (* Let Raven report the API-guard error, then raise outside the lock.
-         The NULL callback keeps this call from creating a timer even if the
-         guard ever stopped firing: Raven rejects a NULL callback with
-         R_INVALID_ID before allocating. *)
-      ignore (C.rtimer_create seconds repeating None null);
+    if not (on_ui_thread ()) then
       invalid_arg "timer_start: Raven is not initialized or not on the UI thread"
-    end else begin
+    else begin
       prune_timers ();
       let id = C.rtimer_create seconds repeating (Some callback) null in
       if Unsigned.UInt32.compare id r_invalid_id = 0 then

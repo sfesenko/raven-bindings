@@ -10,5 +10,6 @@ require("tests.window_test")(h)
 require("tests.text_controls_test")(h)
 require("tests.value_controls_test")(h)
 require("tests.lifecycle_test")(h)
+require("tests.phase2_test")(h)
 
 h.finish()

@@ -205,11 +205,50 @@ module internal Runtime =
     let mutable private nextSessionEpoch = 0u
     let mutable private sessionEpoch = 0u
     let mutable private uiThreadId = -1
+    // Shared with UiDispatcher/Core.shutdown so an off-thread post cannot
+    // race past shutdown into Rtask_post after the session is gone.
+    let private postGate = obj()
+    let mutable private sessionSerial = 0L
+    let mutable private acceptingPosts = false
+
+    let withPostGate (body: unit -> 'a) : 'a = lock postGate body
+
+    /// Caller holds postGate.
+    let postingAllowedUnsafe () = acceptingPosts && sessionEpoch <> 0u
+
+    /// Caller holds postGate.
+    let currentSessionSerialUnsafe () = sessionSerial
+
+    let currentSessionSerial () = lock postGate (fun () -> sessionSerial)
+
+    /// Stops accepting new cross-thread posts before Rshutdown starts.
+    /// Returns true when there was a live session being shut down.
+    let beginShutdown () =
+        lock postGate (fun () ->
+            let live = acceptingPosts && sessionEpoch <> 0u
+            acceptingPosts <- false
+            live)
+
+    /// Restores post acceptance if Rshutdown unexpectedly refused to stop.
+    let abortShutdown () =
+        lock postGate (fun () ->
+            if sessionEpoch <> 0u then acceptingPosts <- true)
 
     /// Remembers the thread that called Core.init as the UI thread.
     let bindUiThread () = uiThreadId <- Thread.CurrentThread.ManagedThreadId
 
-    let isUiThread () = uiThreadId = Thread.CurrentThread.ManagedThreadId
+    let isUiThread () =
+        sessionEpoch <> 0u && uiThreadId = Thread.CurrentThread.ManagedThreadId
+
+    /// Registration/mutation boundary check. Wrong-thread or uninitialized
+    /// calls are programmer errors and raise before any native call is made.
+    let assertUiThread (what: string) =
+        if sessionEpoch = 0u || uiThreadId < 0 then
+            raise (InvalidOperationException(
+                sprintf "Raven.%s requires an initialized Raven session" what))
+        elif uiThreadId <> Thread.CurrentThread.ManagedThreadId then
+            raise (InvalidOperationException(
+                sprintf "Raven.%s must be called from the UI thread" what))
 
     /// Starts a new session and returns the epoch stamped into every typed
     /// handle created from now on. Epoch 0 means "not in a session".
@@ -217,12 +256,18 @@ module internal Runtime =
         if nextSessionEpoch = UInt32.MaxValue then nextSessionEpoch <- 1u
         else nextSessionEpoch <- nextSessionEpoch + 1u
         clearDisposedHandles ()
-        sessionEpoch <- nextSessionEpoch
+        lock postGate (fun () ->
+            sessionEpoch <- nextSessionEpoch
+            acceptingPosts <- true
+            sessionSerial <- sessionSerial + 1L)
 
     /// Ends the current session: every handle stamped with its epoch becomes
     /// invalid immediately, before the next init starts another epoch.
     let endSession () =
-        sessionEpoch <- 0u
+        lock postGate (fun () ->
+            acceptingPosts <- false
+            sessionEpoch <- 0u
+            sessionSerial <- sessionSerial + 1L)
         uiThreadId <- -1
         clearDisposedHandles ()
         lock handleLock (fun () -> handleCleanups.Clear())
