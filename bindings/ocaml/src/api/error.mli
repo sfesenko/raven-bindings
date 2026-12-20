@@ -21,6 +21,10 @@ val last_or : string -> t
     clearing Raven's last error: [Error_invalid_value] with [detail]. *)
 val invalid_value : string -> t
 
+(** A stale or invalid typed handle, produced locally without asking Raven:
+    [Error_invalid_id] with [detail]. *)
+val invalid_handle : string -> t
+
 (** A one-line description of the error. *)
 val to_string : t -> string
 

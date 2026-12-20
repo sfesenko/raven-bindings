@@ -1673,6 +1673,54 @@ let () =
        false
      with Invalid_argument _ -> true);
 
+  check "destroy+recreate does not alias an old widget handle"
+    (match Window.create "destroy-recreate" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let result =
+           match Widget.create Types.Widget_type.Label with
+           | Error _ -> false
+           | Ok old_widget ->
+               Widget.set_name old_widget "same";
+               let old_raw = Raw.Handle.widget_to_rid old_widget in
+               Widget.destroy old_widget;
+               (match Widget.create Types.Widget_type.Label with
+                | Error _ -> false
+                | Ok fresh ->
+                    Widget.set_name fresh "same";
+                    let fresh_raw = Raw.Handle.widget_to_rid fresh in
+                    let old_text = Controls.label_get_text old_widget in
+                    Controls.label_set_text fresh "fresh";
+                    let fresh_text = Controls.label_get_text fresh in
+                    let no_alias =
+                      old_raw <> fresh_raw
+                      && (not (Widget.is_valid old_widget))
+                      && old_text = ""
+                      && fresh_text = "fresh"
+                    in
+                    Widget.destroy fresh;
+                    no_alias)
+         in
+         Window.destroy window;
+         result);
+  let stale_window =
+    match Window.create "stale-session" ~width:120 ~height:80 with
+    | Ok window -> Some window
+    | Error _ -> None
+  in
+  let stale_button =
+    match Controls.button_create "stale" with
+    | Ok button ->
+        Widget.set_name button "stale-button";
+        Some button
+    | Error _ -> None
+  in
+  let stale_subscription =
+    match stale_button with
+    | Some button -> Some (Events.Button.on_clicked button (fun () -> ()))
+    | None -> None
+  in
+
   Core.shutdown ();
   Gc.full_major ();
   Gc.compact ();
@@ -1684,16 +1732,42 @@ let () =
      | Error _ -> false
      | Ok () ->
          Window.state_set_path (Some state_file);
-         let ok =
+         let stale_ok =
+           match stale_window, stale_button with
+           | Some window, Some button ->
+               let reads_gone =
+                 Window.get_title window = ""
+                 && Widget.get_name button = ""
+                 && Window.get_content window = None
+                 && Widget.find (Types.Window_target window) "stale" = None
+                 && not (Widget.is_valid button)
+               in
+               Window.set_title window "stale-write";
+               Widget.destroy button;
+               Window.destroy window;
+               let event_count = Testing.test_event_count () in
+               let stale_event =
+                 Events.Button.on_clicked button (fun () -> ())
+               in
+               let event_inert = Testing.test_event_count () = event_count in
+               Subscription.dispose stale_event;
+               (match stale_subscription with
+                | Some subscription -> Subscription.dispose subscription
+                | None -> ());
+               reads_gone && event_inert
+           | _ -> false
+         in
+         let fresh_ok =
            match Window.create "after-reinit" ~width:80 ~height:60 with
            | Error _ -> false
            | Ok window ->
                let size = Window.size window in
+               let title_ok = Window.get_title window = "after-reinit" in
                Window.destroy window;
-               size = (80, 60)
+               size = (80, 60) && title_ok
          in
          Core.shutdown ();
-         ok);
+         stale_ok && fresh_ok);
   if Sys.file_exists state_file then Sys.remove state_file;
   if !failures > 0 then begin
     Printf.printf "raven tests: %d failed\n%!" !failures;

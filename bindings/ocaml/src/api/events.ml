@@ -27,19 +27,31 @@ let dispatch_ret slot what ~absent ~failed run =
           Raven_common.Helpers.protect_ret what
             (fun () -> run (Obj.obj handler)) failed)
 
+let require_ui_thread () =
+  if not (Raw_core.ris_ui_thread ()) then
+    invalid_arg "Events: subscribe on the UI thread after Core.init"
+
 let subscribe_widget ?widget_type widget event ~make_callback ~install handler =
-  Event_registry.rebind ?widget_type (widget_key widget event)
-    ~make_callback
-    ~install:(fun callback ->
-      install (Internal.widget_to_rid widget) (Some (Obj.obj callback)) Ctypes.null)
-    (Obj.repr handler)
+  require_ui_thread ();
+  if not (Internal.is_valid_widget widget) then
+    Subscription.create (fun () -> ())
+  else
+    Event_registry.rebind ?widget_type (widget_key widget event)
+      ~make_callback
+      ~install:(fun callback ->
+        install (Internal.widget_to_rid widget) (Some (Obj.obj callback)) Ctypes.null)
+      (Obj.repr handler)
 
 let subscribe_window window event ~make_callback ~install handler =
-  Event_registry.rebind (window_key window event)
-    ~make_callback
-    ~install:(fun callback ->
-      install (Internal.window_to_rid window) (Some (Obj.obj callback)) Ctypes.null)
-    (Obj.repr handler)
+  require_ui_thread ();
+  if not (Internal.is_valid_window window) then
+    Subscription.create (fun () -> ())
+  else
+    Event_registry.rebind (window_key window event)
+      ~make_callback
+      ~install:(fun callback ->
+        install (Internal.window_to_rid window) (Some (Obj.obj callback)) Ctypes.null)
+      (Obj.repr handler)
 
 let subscribe_global event ~make_callback ~install handler =
   Event_registry.rebind (global_key event)

@@ -31,7 +31,9 @@ let theme_get_material () =
   Types.Material.of_int raw_value
 
 let theme_set_font font =
-  Raw_style.rtheme_set_font (Internal.font_to_rid font)
+  if not ((Internal.is_valid_font font)) then ()
+  else
+    Raw_style.rtheme_set_font (Internal.font_raw_rid font)
 
 let theme_get_font () =
   let raw_value = Raw_style.rtheme_get_font () in
@@ -53,7 +55,9 @@ let theme_is_dark () =
   Raw_style.rtheme_is_dark ()
 
 let theme_set_wallpaper texture =
-  Raw_style.rtheme_set_wallpaper ((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_to_rid value))
+  if not (((match texture with None -> true | Some value -> Internal.is_valid_texture value))) then ()
+  else
+    Raw_style.rtheme_set_wallpaper ((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_raw_rid value))
 
 let theme_get_wallpaper () =
   let rid = Raw_style.rtheme_get_wallpaper () in

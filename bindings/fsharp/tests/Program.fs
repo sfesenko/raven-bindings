@@ -2129,6 +2129,53 @@ let main _ =
                 | ValueSome window -> not (Window.isValid window)
                 | ValueNone -> false)
 
+        match Window.create "destroy.recreate.old" 100 80 WindowFlags.Hidden with
+        | Error error ->
+            eprintfn "FAIL destroy/recreate window: %s" (Error.toString error)
+            failures <- failures + 1
+        | Ok window ->
+            match Widget.create WidgetType.Label with
+            | Error _ -> check "destroy/recreate setup" false
+            | Ok oldWidget ->
+                Widget.setName oldWidget "same-name"
+                Controls.labelSetText oldWidget "old"
+                let oldRaw = oldWidget.Value
+                Widget.destroy oldWidget
+                match Widget.create WidgetType.Label with
+                | Error _ -> check "destroy/recreate setup" false
+                | Ok fresh ->
+                    Widget.setName fresh "same-name"
+                    Controls.labelSetText fresh "fresh"
+                    check "recreated widget gets a different raw id"
+                        (fresh.Value <> oldRaw)
+                    check "destroyed handle does not alias recreated widget"
+                        ((not (Widget.isValid oldWidget))
+                         && Controls.labelGetText oldWidget = ""
+                         && Controls.labelGetText fresh = "fresh")
+                    Widget.destroy fresh
+            Window.destroy window
+
+        let mutable staleWindow : Window voption = ValueNone
+        let mutable staleLabel : Widget voption = ValueNone
+        let staleTitle = "stale.session"
+        (match Window.create staleTitle 120 90 WindowFlags.Hidden with
+         | Error _ -> check "stale session setup" false
+         | Ok window ->
+             staleWindow <- ValueSome window
+             match Widget.create WidgetType.Label with
+             | Error _ -> check "stale session setup" false
+             | Ok label ->
+                 Widget.setName label "stale-label"
+                 Controls.labelSetText label "stale text"
+                 staleLabel <- ValueSome label)
+
+        let staleSubscription =
+            match staleWindow, staleLabel with
+            | ValueSome window, ValueSome label ->
+                Window.setTitle window "before shutdown"
+                Some (Button.onClicked label (fun () -> ()))
+            | _ -> None
+
         // A pin with no callback must be freed by the shutdown cleanup after
         // Rshutdown, which is why Dispose touches no Raven API.
         let pendingPins = new DeviceFilesImpl.PinnedFileDialog(dialogDesc)
@@ -2141,6 +2188,51 @@ let main _ =
         check "shutdown releases pending file dialog pins"
             (DeviceFilesImpl.activeRequestCount () = 0)
         check "shutdown" (not (Core.isInitialized()))
+
+        (match Core.init { Core.defaultInitDesc with
+                             Backend = Backend.Null
+                             Headless = true } with
+         | Error error ->
+             eprintfn "FAIL re-init: %s" (Error.toString error)
+             failures <- failures + 1
+         | Ok () ->
+             match staleWindow, staleLabel with
+             | ValueSome window, ValueSome label ->
+                 check "stale handle is invalid after re-init"
+                     ((not (Window.isValid window))
+                      && Widget.isValid label = false)
+                 check "stale reads return empty after re-init"
+                     (Window.getTitle window = ""
+                      && Controls.labelGetText label = ""
+                      && (Window.getContent window).IsNone
+                      && (match Widget.find (WindowTarget window) "stale-label" with
+                          | ValueNone -> true
+                          | ValueSome _ -> false))
+                 Window.setTitle window "stale write"
+                 Widget.setName label "stale-write"
+                 Controls.labelSetText label "stale-write"
+                 Widget.destroy label
+                 Window.destroy window
+                 let staleEvent = Button.onClicked label (fun () -> ())
+                 check "stale event subscription is inert"
+                     ((EventTestHooks.widget label "clicked").IsNone)
+                 staleEvent.Dispose()
+                 (match staleSubscription with
+                  | Some subscription -> subscription.Dispose()
+                  | None -> ())
+                 match Window.create "fresh.session" 120 90 WindowFlags.Hidden with
+                 | Error _ -> check "re-init creates a fresh window" false
+                 | Ok fresh ->
+                     check "stale writes do not reach the new session"
+                         (Window.getTitle fresh = "fresh.session")
+                     check "stale find does not alias the new session"
+                         ((match Widget.find (WindowTarget window) "fresh" with
+                           | ValueNone -> true
+                           | ValueSome _ -> false))
+                     Window.destroy fresh
+             | _ -> check "stale session handles" false)
+        Core.shutdown()
+        check "stale session shutdown" (not (Core.isInitialized()))
 
         let appCode =
             App.run { Core.defaultInitDesc with Backend = Backend.Null; Headless = true } (fun () -> 7)

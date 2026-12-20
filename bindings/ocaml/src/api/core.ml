@@ -42,6 +42,7 @@ let init ?(desc = default_init_desc) () =
       Raw_core.rinit_ex (addr settings))
   in
   if started then begin
+    Internal.begin_session ();
     frames := 0;
     Ok ()
   end else Error (Error.last_or "Core.init")
@@ -58,6 +59,7 @@ let shutdown () =
       invalid_arg "Core.shutdown: must be called from the UI thread";
     Raw_core.rshutdown ()
   end;
+  Internal.end_session ();
   clear_state ()
 
 let prune_callbacks () =
@@ -113,4 +115,5 @@ let timer_start seconds ~repeating handler =
       Error (Error.last_or ("Core.timer_start: " ^ message))
 
 let timer_stop timer =
-  Raw_core.timer_stop (Internal.timer_to_rid timer)
+  if Internal.is_valid_timer timer then
+    Raw_core.timer_stop (Internal.timer_to_rid timer)

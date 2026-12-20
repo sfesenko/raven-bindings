@@ -91,6 +91,28 @@ class HandleMappingTest(unittest.TestCase):
         self.assertEqual(self.return_handle("Rxml_document_create_widget"), "widget")
         self.assertEqual(self.param_handle("Rwindow_set_owner", "owner"), "window")
 
+    def test_handle_encoding_constants(self):
+        self.assertEqual(core.HANDLE_EPOCH_SHIFT, 32)
+        self.assertEqual(core.HANDLE_RID_MASK, 0xFFFFFFFF)
+        self.assertEqual(core.HANDLE_EPOCH_MASK, 0x3FFFFFFF)
+        self.assertTrue(
+            (core.HANDLE_EPOCH_MASK << core.HANDLE_EPOCH_SHIFT)
+            & core.HANDLE_RID_MASK == 0)
+
+    def test_handle_encoding_matches_the_emitted_bindings(self):
+        with open(os.path.join(ROOT, "bindings", "fsharp", "src", "Generated",
+                               "Api.fs"), encoding="utf-8") as handle:
+            fsharp = handle.read()
+        self.assertIn(">>> %d" % core.HANDLE_EPOCH_SHIFT, fsharp)
+        self.assertIn("<<< %d" % core.HANDLE_EPOCH_SHIFT, fsharp)
+        self.assertIn("0x%08Xu" % core.HANDLE_RID_MASK, fsharp)
+        with open(os.path.join(ROOT, "bindings", "ocaml", "src", "api",
+                               "internal.ml"), encoding="utf-8") as handle:
+            ocaml = handle.read()
+        self.assertIn("let epoch_shift = %d" % core.HANDLE_EPOCH_SHIFT, ocaml)
+        self.assertIn("let rid_mask = 0x%x" % core.HANDLE_RID_MASK, ocaml)
+        self.assertIn("let epoch_mask = 0x%x" % core.HANDLE_EPOCH_MASK, ocaml)
+
     def test_a_widget_parameter_wins_over_an_xml_prefix(self):
         # No header has such a function today; the rule guards a mixed one.
         f = cparse.Function(

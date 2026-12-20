@@ -3,14 +3,16 @@ include Testing_generated
 
 (* Invoke a callback the null backend cannot produce. *)
 let test_event_close window =
-  match
-    Event_registry.callback
-      (Event_registry.Window (Internal.window_to_rid window, Internal.event_window_close))
-  with
-  | None -> true
-  | Some callback ->
-      let callback : Raw.Types.r_window_close_callback = Obj.obj callback in
-      callback (Internal.window_to_rid window) Ctypes.null <> 0
+  if not (Internal.is_valid_window window) then true
+  else
+    match
+      Event_registry.callback
+        (Event_registry.Window (Internal.window_to_rid window, Internal.event_window_close))
+    with
+    | None -> true
+    | Some callback ->
+        let callback : Raw.Types.r_window_close_callback = Obj.obj callback in
+        callback (Internal.window_to_rid window) Ctypes.null <> 0
 
 let test_event_device_reset () =
   match Event_registry.callback (Event_registry.Global Internal.event_core_device_reset) with

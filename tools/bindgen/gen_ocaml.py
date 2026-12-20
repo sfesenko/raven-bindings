@@ -1661,14 +1661,14 @@ def emit_raw_module(api):
     for _header, file, module in MODULES:
         w("module %s = Raw_%s" % (module, file))
     w("")
-    w("(* The typed handles of the idiomatic API and the raw ids have the same")
-    w("   representation: these are the way from one world to the other. *)")
+    w("(* The typed handles of the idiomatic API and the raw ids: these are")
+    w("   the way from one world to the other. [*_of_rid] stamps the current")
+    w("   session epoch; [*_to_rid] decodes a current handle and gives")
+    w("   [r_invalid_id] for a stale one instead of resurrecting it. *)")
     w("module Handle = struct")
     for handle in IDIOMATIC_HANDLES:
-        w("  external %s_to_rid : Types.%s -> Raven_common.Types.rid = \"%%identity\""
-          % (handle, handle))
-        w("  external %s_of_rid : Raven_common.Types.rid -> Types.%s = \"%%identity\""
-          % (handle, handle))
+        w("  let %s_to_rid = Internal.%s_to_rid" % (handle, handle))
+        w("  let %s_of_rid = Internal.%s_of_rid" % (handle, handle))
     w("")
     w("  let target_to_rid = function")
     w("    | Types.Window_target window -> window_to_rid window")
@@ -1869,6 +1869,10 @@ def emit_idiomatic_types_mli(api):
     w("type target =")
     w("  | Window_target of window")
     w("  | Widget_target of widget")
+    for handle in IDIOMATIC_HANDLES:
+        w("")
+        w("val equal_%s : %s -> %s -> bool" % (handle, handle, handle))
+        w("val hash_%s : %s -> int" % (handle, handle))
     for e in api.enums:
         module = enum_module(e.name)
         w("")
@@ -1913,6 +1917,12 @@ def emit_idiomatic_types_ml(api):
     w("type target =")
     w("  | Window_target of window")
     w("  | Widget_target of widget")
+    for handle in IDIOMATIC_HANDLES:
+        w("")
+        w("external %s_to_packed : %s -> int = \"%%identity\"" % (handle, handle))
+        w("let equal_%s left right = %s_to_packed left = %s_to_packed right"
+          % (handle, handle, handle))
+        w("let hash_%s value = Hashtbl.hash (%s_to_packed value)" % (handle, handle))
     for e in api.enums:
         module = enum_module(e.name)
         w("")
@@ -1971,8 +1981,8 @@ def idiomatic_param(api, f, name, raw_type):
         if p is not None and (f.name, p.name) in OPTION_PARAMS:
             return ("Types.%s option" % handle,
                     "(match %s with None -> Raven_common.Types.r_invalid_id"
-                    " | Some value -> Internal.%s_to_rid value)" % (name, handle))
-        return "Types.%s" % handle, "Internal.%s_to_rid %s" % (handle, name)
+                    " | Some value -> Internal.%s_raw_rid value)" % (name, handle))
+        return "Types.%s" % handle, "Internal.%s_raw_rid %s" % (handle, name)
     if raw_type == "int":
         domain = bits_domain(f.name, name)
         if domain is not None:
@@ -2028,6 +2038,49 @@ def is_creator(f):
     return any(f.name.endswith(suffix) for suffix in CREATOR_SUFFIXES)
 
 
+def ocaml_default_expr(type_name, what):
+    """The value a read returns when a typed handle argument is stale."""
+    text = type_name.strip()
+    if " * " in text:
+        return "(" + ", ".join(
+            ocaml_default_expr(part, what) for part in text.split(" * ")) + ")"
+    if text == "unit":
+        return "()"
+    if text == "bool":
+        return "false"
+    if text == "int":
+        return "0"
+    if text == "float":
+        return "0.0"
+    if text == "string":
+        return '""'
+    if text.endswith(" option"):
+        return "None"
+    if text.endswith(" result"):
+        return "Error (Error.invalid_handle %s)" % quote(what)
+    if text.startswith("Types.") and text.endswith(".t"):
+        return "%s.of_int 0" % text[:-len(".t")]
+    if text in ("Types." + h for h in IDIOMATIC_HANDLES):
+        handle = text[len("Types."):]
+        return "Internal.%s_of_rid Raven_common.Types.r_invalid_id" % handle
+    if text.startswith("Raven_common.Types.") and text.endswith(" structure"):
+        return "Raven_common.Helpers.make_zeroed %s" % text[:-len(" structure")]
+    return "Obj.magic 0"
+
+
+def ocaml_handle_guard(f, p, local):
+    handle = param_handle(f, p) if p is not None else "widget"
+    optional = p is not None and (f.name, p.name) in OPTION_PARAMS
+    if handle == "target":
+        check = "Internal.is_valid_target"
+    else:
+        check = "Internal.is_valid_%s" % handle
+    if optional:
+        return "(match %s with None -> true | Some value -> %s value)" % (
+            local, check)
+    return "%s %s" % (check, local)
+
+
 def idiomatic_function(api, file, f):
     """The idiomatic wrapper of f, or None when it stays raw-only."""
     if f.name in IDIOMATIC_SKIP:
@@ -2036,13 +2089,15 @@ def idiomatic_function(api, file, f):
     if not name:
         return None
     call = public_call(api, f)
-    params, call_args = [], []
+    params, call_args, guards = [], [], []
     for (parameter, raw_type, label) in call["params"]:
         itype, conversion = idiomatic_param(api, f, parameter, raw_type)
         if itype is None:
             return None
         params.append((parameter, itype, label))
         call_args.append((label, conversion))
+        if raw_type == "rid":
+            guards.append(ocaml_handle_guard(f, c_param(f, parameter), parameter))
     result = None
     raw_results = call["results"]
     conversions = []
@@ -2072,6 +2127,7 @@ def idiomatic_function(api, file, f):
         "name": name,
         "file": file,
         "params": params,
+        "guards": guards,
         "raw_name": lower_first(f.name),
         "call_args": call_args,
         "result": result,
@@ -2098,44 +2154,48 @@ def render_idiomatic(api, f, wrapper):
         call += " " + " ".join(arguments)
     else:
         call += " ()"
-    lines = [head]
+    body = []
     results = wrapper["results"]
     if not results:
-        lines.append("  " + call)
-        return lines
-    conversions = wrapper["conversions"]
-    if wrapper["create"]:
-        lines.append("  let rid = %s in" % call)
-        lines.append("  if Internal.is_valid_rid rid then")
-        lines.append("    Ok (Internal.%s_of_rid rid)" % wrapper["handle"])
-        lines.append("  else Error (Error.last_or %s)"
-                     % quote(f.name))
-        return lines
-    if wrapper["optional"]:
-        lines.append("  let rid = %s in" % call)
-        lines.append("  if Internal.is_valid_rid rid then")
-        lines.append("    Some (Internal.%s_of_rid rid)" % wrapper["handle"])
-        lines.append("  else None")
-        return lines
-    unchanged = all(conversions[i] == results[i][0] for i in range(len(results)))
-    if unchanged:
-        lines.append("  " + call)
-        return lines
-    if len(results) == 1:
-        lines.append("  let raw_value = %s in" % call)
-        conversion = re.sub(r"\b%s\b" % re.escape(results[0][0]),
-                            "raw_value", conversions[0])
-        lines.append("  " + conversion)
-        return lines
-    names = ["value_%d" % i for i in range(len(results))]
-    lines.append("  let (%s) = %s in" % (", ".join(names), call))
-    converted = []
-    for i in range(len(results)):
-        conversion = re.sub(r"\b%s\b" % re.escape(results[i][0]),
-                            names[i], conversions[i])
-        converted.append("(%s)" % conversion)
-    lines.append("  " + ("(%s)" % ", ".join(converted)))
-    return lines
+        body.append("  " + call)
+    else:
+        conversions = wrapper["conversions"]
+        if wrapper["create"]:
+            body.append("  let rid = %s in" % call)
+            body.append("  if Internal.is_valid_rid rid then")
+            body.append("    Ok (Internal.%s_of_rid rid)" % wrapper["handle"])
+            body.append("  else Error (Error.last_or %s)"
+                        % quote(f.name))
+        elif wrapper["optional"]:
+            body.append("  let rid = %s in" % call)
+            body.append("  if Internal.is_valid_rid rid then")
+            body.append("    Some (Internal.%s_of_rid rid)" % wrapper["handle"])
+            body.append("  else None")
+        elif all(conversions[i] == results[i][0] for i in range(len(results))):
+            body.append("  " + call)
+        elif len(results) == 1:
+            body.append("  let raw_value = %s in" % call)
+            conversion = re.sub(r"\b%s\b" % re.escape(results[0][0]),
+                                "raw_value", conversions[0])
+            body.append("  " + conversion)
+        else:
+            names = ["value_%d" % i for i in range(len(results))]
+            body.append("  let (%s) = %s in" % (", ".join(names), call))
+            converted = []
+            for i in range(len(results)):
+                conversion = re.sub(r"\b%s\b" % re.escape(results[i][0]),
+                                    names[i], conversions[i])
+                converted.append("(%s)" % conversion)
+            body.append("  " + ("(%s)" % ", ".join(converted)))
+    guards = wrapper["guards"]
+    if not guards:
+        return [head] + body
+    condition = " && ".join("(%s)" % guard for guard in guards)
+    fallback = ocaml_default_expr(wrapper["result"], f.name)
+    return ([head,
+             "  if not (%s) then %s" % (condition, fallback),
+             "  else"]
+            + ["  " + line for line in body])
 
 
 def emit_idiomatic_ml(api, file, module, functions):

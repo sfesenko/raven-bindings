@@ -35,6 +35,33 @@ type target =
   | Window_target of window
   | Widget_target of widget
 
+val equal_window : window -> window -> bool
+val hash_window : window -> int
+
+val equal_widget : widget -> widget -> bool
+val hash_widget : widget -> int
+
+val equal_font : font -> font -> bool
+val hash_font : font -> int
+
+val equal_texture : texture -> texture -> bool
+val hash_texture : texture -> int
+
+val equal_document : document -> document -> bool
+val hash_document : document -> int
+
+val equal_xml_node : xml_node -> xml_node -> bool
+val hash_xml_node : xml_node -> int
+
+val equal_shader : shader -> shader -> bool
+val hash_shader : shader -> int
+
+val equal_resource : resource -> resource -> bool
+val hash_resource : resource -> int
+
+val equal_timer : timer -> timer -> bool
+val hash_timer : timer -> int
+
 module Backend : sig
   type t =
     | Default

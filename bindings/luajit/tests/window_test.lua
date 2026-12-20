@@ -64,4 +64,48 @@ return function(h)
 			h.eq(win:is_valid(), false, "close allowed")
 		end)
 	end)
+
+	h.test("Window methods, stale sessions and destroy/recreate", function()
+		local raven = require("raven")
+		local raw = require("raven.raw")
+
+		local app = raven.init({ backend = "null", headless = true })
+		local win = app:window(XML)
+		local label = assert(win:find("title"))
+
+		win:set_size(240, 160)
+		h.eq(win.size.width, 240, "Window.set_size writes the window size")
+		win:set_min_size(80, 60)
+		win:focus()
+
+		local first = app:wrap(raw.Rlabel_create("first"))
+		local first_id = first.id
+		first:destroy()
+		local second = app:wrap(raw.Rlabel_create("second"))
+		h.eq(first_id ~= second.id, true, "destroy/recreate gets a new raw id")
+		h.eq(first:is_valid(), false, "destroyed wrapper stays invalid")
+
+		h.raises(function() win:set_grid(0, 0, 1, 1) end, "not supported")
+		h.raises(function() return win.padding end, "not supported")
+
+		app:shutdown()
+		local app2 = raven.init({ backend = "null", headless = true })
+		h.eq(win:is_valid(), false, "stale window invalid after re-init")
+		h.eq(label:is_valid(), false, "stale widget invalid after re-init")
+		h.raises(function() win.title = "stale" end, "gone")
+		h.raises(function() return label.text end, "gone")
+		h.raises(function()
+			win:on_close(function() return false end)
+		end, "gone")
+
+		local fresh = app2:window(XML)
+		local fresh_label = assert(fresh:find("title"))
+		h.raises(function() fresh.content = label end, "App session")
+		h.eq(fresh:is_valid(), true, "fresh window remains valid")
+
+		local doomed = app2:window(XML)
+		doomed:destroy()
+		h.eq(doomed:is_valid(), false, "Window.destroy destroys the window")
+		app2:shutdown()
+	end)
 end

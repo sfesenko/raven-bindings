@@ -6,6 +6,7 @@ local runtime = require("raven.runtime")
 local M = {}
 
 M.active = nil
+M.next_epoch = 0
 
 -- The classes depend only on the raw module (a singleton), never on the app, so
 -- build them once and share them across every App instance.
@@ -72,6 +73,7 @@ function M.init(options)
 		_wrappers = setmetatable({}, { __mode = "v" }),
 		_error_handler = default_error,
 		_closed = false,
+		_epoch = 0,
 	}, App)
 
 	local desc = init_desc(raw, options)
@@ -79,6 +81,8 @@ function M.init(options)
 		local info = app:last_error()
 		error("cannot start Raven: " .. (info and (info.code .. ": " .. info.detail) or "unknown error"), 2)
 	end
+	M.next_epoch = M.next_epoch + 1
+	app._epoch = M.next_epoch
 	M.active = app
 	return app
 end
@@ -169,8 +173,12 @@ end
 
 function App:shutdown()
 	if self._closed then return self end
+	local raw = self._raw
+	if raw.Ris_initialized() ~= 0 and raw.Ris_ui_thread() == 0 then
+		error("App:shutdown must be called from the UI thread", 2)
+	end
 	self._closed = true
-	self._raw.Rshutdown()
+	if raw.Ris_initialized() ~= 0 then raw.Rshutdown() end
 	for _, registry in pairs(self._callbacks) do
 		for _, bound in pairs(registry) do
 			self:_release(bound.callback)
@@ -185,6 +193,7 @@ function App:shutdown()
 	self._callbacks = {}
 	self._actions = {}
 	self._wrappers = setmetatable({}, { __mode = "v" })
+	self._epoch = 0
 	if M.active == self then M.active = nil end
 	return self
 end

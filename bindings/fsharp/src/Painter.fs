@@ -61,21 +61,25 @@ type Painter =
 
     /// Texture stretched over [rect], multiplied by [tint].
     member this.Image(texture: Texture, rect: Rect, tint: Color) : unit =
-        Raw.Rdraw_image(
-            this.pointer, texture.Value,
-            rect.X, rect.Y, rect.Width, rect.Height,
-            tint.R, tint.G, tint.B, tint.A)
+        if texture.IsCurrent then
+            Raw.Rdraw_image(
+                this.pointer, texture.Value,
+                rect.X, rect.Y, rect.Width, rect.Height,
+                tint.R, tint.G, tint.B, tint.A)
 
     /// One line of text at (x, y); a missing font uses the theme font.
     member this.Text(font: Font option, size: float32, x: float32, y: float32,
                      text: string, color: Color) : unit =
-        let fontId =
-            match font with
-            | Some font -> font.Value
-            | None -> 0u
-        Raw.Rdraw_text(
-            this.pointer, fontId, size, x, y, text,
-            color.R, color.G, color.B, color.A)
+        match font with
+        | Some font when not font.IsCurrent -> ()
+        | _ ->
+            let fontId =
+                match font with
+                | Some font -> font.Value
+                | None -> Raw.R_INVALID_ID
+            Raw.Rdraw_text(
+                this.pointer, fontId, size, x, y, text,
+                color.R, color.G, color.B, color.A)
 
     /// Restricts the following drawing to [rect] until PopClip.
     member this.PushClip(rect: Rect) : unit =
@@ -88,13 +92,13 @@ type Painter =
 /// The delegate currently installed for each (custom widget, callback). A
 /// stale subscription must not clear the callback of a newer one.
 module private CustomTokens =
-    let private tokens = Dictionary<struct (uint32 * string), obj>()
+    let private tokens = Dictionary<struct (uint64 * string), obj>()
 
     let rebind (widget: Widget) (event: string) (token: obj) =
-        tokens[struct (widget.Value, event)] <- token
+        tokens[struct (widget.Packed, event)] <- token
 
     let unbind (widget: Widget) (event: string) (token: obj) =
-        let key = struct (widget.Value, event)
+        let key = struct (widget.Packed, event)
         match tokens.TryGetValue key with
         | true, current when obj.ReferenceEquals(current, token) ->
             tokens.Remove key |> ignore
@@ -112,33 +116,39 @@ module Custom =
 
     /// Called to paint the widget, with its width and height.
     let onPaint (widget: Widget) (handler: Painter -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raw.PaintCallback(fun _widget painter width height _user_data ->
-                Runtime.protect "custom paint" (fun () ->
-                    handler (Painter painter) (width) (height)))
-        let token = callback :> obj
-        CustomTokens.rebind widget "paint" token
-        Raw.Rcustom_set_paint_callback(widget.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if CustomTokens.unbind widget "paint" token then
-                Raw.Rcustom_set_paint_callback(widget.Value, null, 0n)) :> IDisposable
+        if not widget.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raw.PaintCallback(fun _widget painter width height _user_data ->
+                    Runtime.protect "custom paint" (fun () ->
+                        handler (Painter painter) (width) (height)))
+            let token = callback :> obj
+            CustomTokens.rebind widget "paint" token
+            Raw.Rcustom_set_paint_callback(widget.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if CustomTokens.unbind widget "paint" token && widget.IsCurrent then
+                    Raw.Rcustom_set_paint_callback(widget.Value, null, 0n)) :> IDisposable
 
     /// Called to report the desired size of the widget. A throwing handler
     /// leaves the size at 0 x 0.
     let onMeasure (widget: Widget) (handler: unit -> float32 * float32) : IDisposable =
-        let callback =
-            Raw.MeasureCallback(fun _widget width height _user_data ->
-                let widthPointer = NativePtr.ofNativeInt<float32> width
-                let heightPointer = NativePtr.ofNativeInt<float32> height
-                NativePtr.write widthPointer 0.0f
-                NativePtr.write heightPointer 0.0f
-                Runtime.protect "custom measure" (fun () ->
-                    let measuredWidth, measuredHeight = handler ()
-                    NativePtr.write widthPointer measuredWidth
-                    NativePtr.write heightPointer measuredHeight))
-        let token = callback :> obj
-        CustomTokens.rebind widget "measure" token
-        Raw.Rcustom_set_measure_callback(widget.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if CustomTokens.unbind widget "measure" token then
-                Raw.Rcustom_set_measure_callback(widget.Value, null, 0n)) :> IDisposable
+        if not widget.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raw.MeasureCallback(fun _widget width height _user_data ->
+                    let widthPointer = NativePtr.ofNativeInt<float32> width
+                    let heightPointer = NativePtr.ofNativeInt<float32> height
+                    NativePtr.write widthPointer 0.0f
+                    NativePtr.write heightPointer 0.0f
+                    Runtime.protect "custom measure" (fun () ->
+                        let measuredWidth, measuredHeight = handler ()
+                        NativePtr.write widthPointer measuredWidth
+                        NativePtr.write heightPointer measuredHeight))
+            let token = callback :> obj
+            CustomTokens.rebind widget "measure" token
+            Raw.Rcustom_set_measure_callback(widget.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if CustomTokens.unbind widget "measure" token && widget.IsCurrent then
+                    Raw.Rcustom_set_measure_callback(widget.Value, null, 0n)) :> IDisposable

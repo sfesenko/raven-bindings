@@ -1,4 +1,4 @@
 include Widget_generated
 
-let equal left right =
-  Internal.widget_to_rid left = Internal.widget_to_rid right
+let equal = Types.equal_widget
+let hash = Types.hash_widget

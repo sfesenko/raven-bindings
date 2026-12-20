@@ -51,19 +51,24 @@ let triangle painter ~x0 ~y0 ~x1 ~y1 ~x2 ~y2 (color : Color.t) =
   Raw_draw.rdraw_triangle painter ~x0 ~y0 ~x1 ~y1 ~x2 ~y2 ~r ~g ~b ~a
 
 let image painter texture (rectangle : Rect.t) ~(tint : Color.t) =
-  let r, g, b, a = components tint in
-  Raw_draw.rdraw_image painter (Internal.texture_to_rid texture)
-    ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
-    ~r ~g ~b ~a
+  if Internal.is_valid_texture texture then begin
+    let r, g, b, a = components tint in
+    Raw_draw.rdraw_image painter (Internal.texture_to_rid texture)
+      ~x:rectangle.x ~y:rectangle.y ~width:rectangle.width ~height:rectangle.height
+      ~r ~g ~b ~a
+  end
 
 let text painter font ~size ~x ~y value (color : Color.t) =
-  let r, g, b, a = components color in
-  let font_id =
-    match font with
-    | Some font -> Internal.font_to_rid font
-    | None -> Raven_common.Types.r_invalid_id
-  in
-  Raw_draw.rdraw_text painter font_id ~size ~x ~y value ~r ~g ~b ~a
+  match font with
+  | Some font when not (Internal.is_valid_font font) -> ()
+  | _ ->
+      let r, g, b, a = components color in
+      let font_id =
+        match font with
+        | Some font -> Internal.font_to_rid font
+        | None -> Raven_common.Types.r_invalid_id
+      in
+      Raw_draw.rdraw_text painter font_id ~size ~x ~y value ~r ~g ~b ~a
 
 let push_clip painter (rectangle : Rect.t) =
   Raw_draw.rdraw_push_clip_rect painter
@@ -80,6 +85,11 @@ module Custom = struct
     Event_registry.Widget (Internal.widget_to_rid widget, event)
 
   let on_paint widget handler =
+    if not (Raw_core.ris_ui_thread ()) then
+      invalid_arg "Events: subscribe on the UI thread after Core.init";
+    if not (Internal.is_valid_widget widget) then
+      Subscription.create (fun () -> ())
+    else
     Event_registry.rebind ~widget_type:Types.Widget_type.Custom
       (widget_key widget "custom.paint")
       ~make_callback:(fun slot ->
@@ -98,6 +108,11 @@ module Custom = struct
       (Obj.repr handler)
 
   let on_measure widget handler =
+    if not (Raw_core.ris_ui_thread ()) then
+      invalid_arg "Events: subscribe on the UI thread after Core.init";
+    if not (Internal.is_valid_widget widget) then
+      Subscription.create (fun () -> ())
+    else
     Event_registry.rebind ~widget_type:Types.Widget_type.Custom
       (widget_key widget "custom.measure")
       ~make_callback:(fun slot ->

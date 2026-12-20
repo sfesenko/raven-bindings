@@ -5,6 +5,15 @@ Keeping it here makes F# and OCaml agree on fonts, textures, documents, nodes
 and shaders.
 """
 
+# The typed handle encoding shared by every binding:
+#   handle = (epoch << HANDLE_EPOCH_SHIFT) | raw Rid
+# epoch 0 means "no session" and is the default value of every handle. OCaml
+# keeps the packed handle in an unboxed int, so its epoch uses 30 bits and the
+# full packed value stays positive on 64-bit platforms.
+HANDLE_EPOCH_SHIFT = 32
+HANDLE_RID_MASK = 0xFFFFFFFF
+HANDLE_EPOCH_MASK = 0x3FFFFFFF
+
 IDIOMATIC_HANDLES = (
     "window", "widget", "font", "texture", "document", "xml_node",
     "shader", "resource", "timer",

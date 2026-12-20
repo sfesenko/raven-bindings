@@ -41,8 +41,8 @@ module FileDialogDesc =
                                 let mutable raw = R.FileDialogDesc()
                                 raw.parent <-
                                     (match desc.Parent with
-                                     | Some window -> window.Value
-                                     | None -> R.R_INVALID_ID)
+                                     | Some window when window.IsCurrent -> window.Value
+                                     | Some _ | None -> R.R_INVALID_ID)
                                 raw.title <- title
                                 raw.directory <- directory
                                 raw.file_name <- fileName
@@ -111,6 +111,13 @@ module Error =
             { Code = enum<Raven.Types.Error> (-1)
               Severity = Raven.Types.Severity.Error
               Detail = what + " failed" }
+
+    /// A stale or invalid typed handle; produced locally without asking Raven
+    /// and without touching Raven's last error.
+    let invalidHandle (what: string) : RavenError =
+        { Code = Raven.Types.Error.ErrorInvalidId
+          Severity = Raven.Types.Severity.Error
+          Detail = what + ": stale or invalid handle" }
 
     let toString (error: RavenError) =
         let severityText =
@@ -188,7 +195,10 @@ module CoreImpl =
             Runtime.withUtf8 desc.AppName (fun appName ->
                 raw.app_name <- appName
                 R.Rinit_ex(NativePtr.toNativeInt &&raw) <> 0)
-        if started then Ok () else Error (Error.lastOr "Core.init")
+        if started then begin
+            Runtime.beginSession ()
+            Ok ()
+        end else Error (Error.lastOr "Core.init")
 
     let isInitialized () = R.Ris_initialized() <> 0
     let isRunning () = R.Ris_running() <> 0
@@ -222,8 +232,13 @@ module CoreImpl =
     /// retains for it, so a later init starts clean.
     let shutdown () =
         R.Rshutdown()
-        timers.Clear()
-        Runtime.runCleanups ()
+        // Rshutdown refuses to tear anything down off the UI thread or before
+        // init. Only invalidate the typed session when Raven really stopped.
+        if R.Ris_initialized() = 0 then begin
+            Runtime.endSession ()
+            timers.Clear()
+            Runtime.runCleanups ()
+        end
 
     /// Starts a timer whose handler the binding keeps alive until
     /// timerStop, or until a one-shot timer fires. Eager removal of a
@@ -245,13 +260,15 @@ module CoreImpl =
             Error (Error.lastOr "Core.timerStart")
         else begin
             timers[created] <- callback
-            Ok (Raven.Types.Timer created)
+            Ok (Raven.Types.Timer.FromRaw created)
         end
 
     let timerStop (timer: Raven.Types.Timer) =
-        let id = timer.Value
-        timers.Remove id |> ignore
-        if R.Rtimer_is_valid id <> 0 then R.Rtimer_destroy id
+        if timer.IsCurrent then begin
+            let id = timer.Value
+            timers.Remove id |> ignore
+            if R.Rtimer_is_valid id <> 0 then R.Rtimer_destroy id
+        end
 
 module WindowImpl =
     type FrameStats = {
@@ -271,7 +288,7 @@ module WindowImpl =
             (flags: Raven.Types.WindowFlags) : Result<Raven.Types.Window, RavenError> =
         let id = R.Rwindow_create(title, width, height, uint32 flags)
         if id = R.R_INVALID_ID then Error (Error.lastOr "Window.create")
-        else Ok (Raven.Types.Window id)
+        else Ok (Raven.Types.Window.FromRaw id)
 
     let createFromXml (xml: string) : Result<Raven.Types.Window, RavenError> =
         let size = unativeint (Text.Encoding.UTF8.GetByteCount xml)
@@ -279,68 +296,86 @@ module WindowImpl =
             Runtime.withUtf8 xml (fun pointer ->
                 R.Rwindow_create_from_xml(pointer, size))
         if id = R.R_INVALID_ID then Error (Error.lastOr "WindowImpl.createFromXml")
-        else Ok (Raven.Types.Window id)
+        else Ok (Raven.Types.Window.FromRaw id)
 
     let createFromXmlFile (path: string) : Result<Raven.Types.Window, RavenError> =
         let id = R.Rwindow_create_from_xml_file path
         if id = R.R_INVALID_ID then Error (Error.lastOr "WindowImpl.createFromXmlFile")
-        else Ok (Raven.Types.Window id)
+        else Ok (Raven.Types.Window.FromRaw id)
 
-    let destroy (window: Raven.Types.Window) = R.Rwindow_destroy window.Value
+    let destroy (window: Raven.Types.Window) =
+        if window.IsCurrent then R.Rwindow_destroy window.Value
 
     /// The size of the client area of the window, as a pair. Deprecated:
     /// use getSize, which returns a Size.
     [<Obsolete("Use Window.getSize, which returns Size.")>]
     let getSizeTuple (window: Raven.Types.Window) : int * int =
-        let mutable width = 0
-        let mutable height = 0
-        R.Rwindow_get_size(
-            window.Value,
-            NativePtr.toNativeInt &&width,
-            NativePtr.toNativeInt &&height)
-        width, height
+        if window.IsCurrent then
+            let mutable width = 0
+            let mutable height = 0
+            R.Rwindow_get_size(
+                window.Value,
+                NativePtr.toNativeInt &&width,
+                NativePtr.toNativeInt &&height)
+            width, height
+        else 0, 0
 
     /// The size of the client area of the window.
     let getSize (window: Raven.Types.Window) : Raven.Types.Size =
-        let mutable width = 0
-        let mutable height = 0
-        R.Rwindow_get_size(
-            window.Value,
-            NativePtr.toNativeInt &&width,
-            NativePtr.toNativeInt &&height)
-        { Width = width; Height = height }
+        if window.IsCurrent then
+            let mutable width = 0
+            let mutable height = 0
+            R.Rwindow_get_size(
+                window.Value,
+                NativePtr.toNativeInt &&width,
+                NativePtr.toNativeInt &&height)
+            { Width = width; Height = height }
+        else { Width = 0; Height = 0 }
 
     let size = getSize
 
     let setTitle (window: Raven.Types.Window) (title: string) =
-        R.Rwindow_set_title(window.Value, title)
+        if window.IsCurrent then R.Rwindow_set_title(window.Value, title)
 
     let getTitle (window: Raven.Types.Window) =
-        Runtime.text (R.Rwindow_get_title window.Value)
+        if window.IsCurrent then
+            Runtime.text (R.Rwindow_get_title window.Value)
+        else ""
 
     let setContent (window: Raven.Types.Window) (content: Raven.Types.Widget) =
-        R.Rwindow_set_content(window.Value, content.Value)
+        if window.IsCurrent && content.IsCurrent then
+            R.Rwindow_set_content(window.Value, content.Value)
 
     let setContinuousRedraw (window: Raven.Types.Window) (enabled: bool) =
-        R.Rwindow_set_continuous_redraw(window.Value, if enabled then 1 else 0)
+        if window.IsCurrent then
+            R.Rwindow_set_continuous_redraw(window.Value, if enabled then 1 else 0)
 
-    let show (window: Raven.Types.Window) = R.Rwindow_show window.Value
-    let hide (window: Raven.Types.Window) = R.Rwindow_hide window.Value
-    let focus (window: Raven.Types.Window) = R.Rwindow_focus window.Value
-    let close (window: Raven.Types.Window) = R.Rwindow_close window.Value
+    let show (window: Raven.Types.Window) =
+        if window.IsCurrent then R.Rwindow_show window.Value
+    let hide (window: Raven.Types.Window) =
+        if window.IsCurrent then R.Rwindow_hide window.Value
+    let focus (window: Raven.Types.Window) =
+        if window.IsCurrent then R.Rwindow_focus window.Value
+    let close (window: Raven.Types.Window) =
+        if window.IsCurrent then R.Rwindow_close window.Value
 
     let frameStats (window: Raven.Types.Window) : FrameStats =
-        let mutable stats = R.FrameStats()
-        R.Rwindow_get_frame_stats(window.Value, NativePtr.toNativeInt &&stats)
-        { LayoutMs = stats.layout_ms
-          PaintMs = stats.paint_ms
-          RenderMs = stats.render_ms
-          WidgetCount = int stats.widget_count
-          InstanceCount = int stats.instance_count
-          DrawCallCount = int stats.draw_call_count
-          BackdropCount = int stats.backdrop_count
-          PaintJobCount = int stats.paint_job_count
-          FrameIndex = int64 stats.frame_index }
+        if window.IsCurrent then
+            let mutable stats = R.FrameStats()
+            R.Rwindow_get_frame_stats(window.Value, NativePtr.toNativeInt &&stats)
+            { LayoutMs = stats.layout_ms
+              PaintMs = stats.paint_ms
+              RenderMs = stats.render_ms
+              WidgetCount = int stats.widget_count
+              InstanceCount = int stats.instance_count
+              DrawCallCount = int stats.draw_call_count
+              BackdropCount = int stats.backdrop_count
+              PaintJobCount = int stats.paint_job_count
+              FrameIndex = int64 stats.frame_index }
+        else
+            { LayoutMs = 0.0; PaintMs = 0.0; RenderMs = 0.0
+              WidgetCount = 0; InstanceCount = 0; DrawCallCount = 0
+              BackdropCount = 0; PaintJobCount = 0; FrameIndex = 0L }
 
     let stateSetPath (path: string option) =
         R.Rstate_set_path(Option.toObj path)
@@ -357,182 +392,204 @@ module WidgetImpl =
     let find (scope: Raven.Types.Target) (name: string) : Raven.Types.Widget voption =
         let id =
             match scope with
-            | Raven.Types.WindowTarget window -> R.Rwidget_find(window.Value, name)
-            | Raven.Types.WidgetTarget widget -> R.Rwidget_find(widget.Value, name)
-        if id = R.R_INVALID_ID then ValueNone else ValueSome (Raven.Types.Widget id)
+            | Raven.Types.WindowTarget window ->
+                if window.IsCurrent then R.Rwidget_find(window.Value, name) else R.R_INVALID_ID
+            | Raven.Types.WidgetTarget widget ->
+                if widget.IsCurrent then R.Rwidget_find(widget.Value, name) else R.R_INVALID_ID
+        if id = R.R_INVALID_ID then ValueNone else ValueSome (Raven.Types.Widget.FromRaw id)
 
     let exists (scope: Raven.Types.Target) (name: string) =
         (find scope name).IsSome
 
     let equal (left: Raven.Types.Widget) (right: Raven.Types.Widget) =
-        left.Value = right.Value
+        left.Packed = right.Packed
 
     let isValid (widget: Raven.Types.Widget) =
-        R.Rwidget_is_valid widget.Value <> 0
+        widget.IsCurrent && R.Rwidget_is_valid widget.Value <> 0
 
     let create (kind: Raven.Types.WidgetType) : Result<Raven.Types.Widget, RavenError> =
         let id = R.Rwidget_create(enum<R.WidgetType> (int kind))
         if id = R.R_INVALID_ID then Error (Error.lastOr "Widget.create")
-        else Ok (Raven.Types.Widget id)
+        else Ok (Raven.Types.Widget.FromRaw id)
 
-    let destroy (widget: Raven.Types.Widget) = R.Rwidget_destroy widget.Value
+    let destroy (widget: Raven.Types.Widget) =
+        if widget.IsCurrent then R.Rwidget_destroy widget.Value
 
     let getType (widget: Raven.Types.Widget) : Raven.Types.WidgetType =
-        enum<Raven.Types.WidgetType> (int (R.Rwidget_get_type widget.Value))
+        if widget.IsCurrent then
+            enum<Raven.Types.WidgetType> (int (R.Rwidget_get_type widget.Value))
+        else Raven.Types.WidgetType.Vbox
 
     let parent (widget: Raven.Types.Widget) : Raven.Types.Widget voption =
-        let id = R.Rwidget_get_parent widget.Value
-        if id = R.R_INVALID_ID then ValueNone else ValueSome (Raven.Types.Widget id)
+        if widget.IsCurrent then
+            let id = R.Rwidget_get_parent widget.Value
+            if id = R.R_INVALID_ID then ValueNone
+            else ValueSome (Raven.Types.Widget.FromRaw id)
+        else ValueNone
 
     let setEnabled (widget: Raven.Types.Widget) (enabled: bool) =
-        R.Rwidget_set_enabled(widget.Value, if enabled then 1 else 0)
+        if widget.IsCurrent then
+            R.Rwidget_set_enabled(widget.Value, if enabled then 1 else 0)
 
     let isEnabled (widget: Raven.Types.Widget) =
-        R.Rwidget_is_enabled widget.Value <> 0
+        widget.IsCurrent && R.Rwidget_is_enabled widget.Value <> 0
 
     let setVisibility (widget: Raven.Types.Widget) (visibility: Raven.Types.Visibility) =
-        R.Rwidget_set_visibility(widget.Value, enum<R.Visibility> (int visibility))
+        if widget.IsCurrent then
+            R.Rwidget_set_visibility(widget.Value, enum<R.Visibility> (int visibility))
 
     let setColor (widget: Raven.Types.Widget) (role: Raven.Types.ColorRole)
             (color: Raven.Types.Color) =
-        R.Rwidget_set_color(
-            widget.Value,
-            enum<R.ColorRole> (int role),
-            color.R, color.G, color.B, color.A)
+        if widget.IsCurrent then
+            R.Rwidget_set_color(
+                widget.Value,
+                enum<R.ColorRole> (int role),
+                color.R, color.G, color.B, color.A)
 
     /// The former setColor: the four components separately. Deprecated:
     /// use setColor, which takes a Color.
     [<Obsolete("Use Widget.setColor, which takes a Color.")>]
     let setColorFloats (widget: Raven.Types.Widget) (role: Raven.Types.ColorRole)
             (r: float32) (g: float32) (b: float32) (a: float32) =
-        R.Rwidget_set_color(
-            widget.Value,
-            enum<R.ColorRole> (int role),
-            r, g, b, a)
+        if widget.IsCurrent then
+            R.Rwidget_set_color(
+                widget.Value,
+                enum<R.ColorRole> (int role),
+                r, g, b, a)
 
     let setTooltip (widget: Raven.Types.Widget) (text: string option) =
-        R.Rwidget_set_tooltip(widget.Value, Option.toObj text)
+        if widget.IsCurrent then
+            R.Rwidget_set_tooltip(widget.Value, Option.toObj text)
 
 module LayoutImpl =
     let tabViewGetActive (tabView: Raven.Types.Widget) =
-        R.Rtab_view_get_active tabView.Value
+        if tabView.IsCurrent then R.Rtab_view_get_active tabView.Value else 0
 
     let tabViewSetActive (tabView: Raven.Types.Widget) (index: int) =
-        R.Rtab_view_set_active(tabView.Value, index)
+        if tabView.IsCurrent then R.Rtab_view_set_active(tabView.Value, index)
 
     let tabViewGetTab (tabView: Raven.Types.Widget) (index: int) : Raven.Types.Widget voption =
-        let id = R.Rtab_view_get_tab(tabView.Value, index)
-        if id = R.R_INVALID_ID then ValueNone
-        else ValueSome (Raven.Types.Widget id)
+        if tabView.IsCurrent then
+            let id = R.Rtab_view_get_tab(tabView.Value, index)
+            if id = R.R_INVALID_ID then ValueNone
+            else ValueSome (Raven.Types.Widget.FromRaw id)
+        else ValueNone
 
     let tabViewGetTabCount (tabView: Raven.Types.Widget) =
-        R.Rtab_view_get_tab_count tabView.Value
+        if tabView.IsCurrent then R.Rtab_view_get_tab_count tabView.Value else 0
 
 module ControlsImpl =
     let labelCreate (text: string) : Result<Raven.Types.Widget, RavenError> =
         let id = R.Rlabel_create text
         if id = R.R_INVALID_ID then Error (Error.lastOr "Controls.labelCreate")
-        else Ok (Raven.Types.Widget id)
+        else Ok (Raven.Types.Widget.FromRaw id)
 
     let labelGetText (label: Raven.Types.Widget) =
-        Runtime.text (R.Rlabel_get_text label.Value)
+        if label.IsCurrent then Runtime.text (R.Rlabel_get_text label.Value) else ""
 
     let labelSetText (label: Raven.Types.Widget) (text: string) =
-        R.Rlabel_set_text(label.Value, text)
+        if label.IsCurrent then R.Rlabel_set_text(label.Value, text)
 
     let buttonSetText (button: Raven.Types.Widget) (text: string) =
-        R.Rbutton_set_text(button.Value, text)
+        if button.IsCurrent then R.Rbutton_set_text(button.Value, text)
 
     let buttonSetStyle (button: Raven.Types.Widget) (style: Raven.Types.ButtonStyle) =
-        R.Rbutton_set_style(button.Value, enum<R.ButtonStyle> (int style))
+        if button.IsCurrent then
+            R.Rbutton_set_style(button.Value, enum<R.ButtonStyle> (int style))
 
     let checkboxGetText (checkbox: Raven.Types.Widget) =
-        Runtime.text (R.Rcheckbox_get_text checkbox.Value)
+        if checkbox.IsCurrent then Runtime.text (R.Rcheckbox_get_text checkbox.Value) else ""
 
     let checkboxIsChecked (checkbox: Raven.Types.Widget) =
-        R.Rcheckbox_is_checked checkbox.Value <> 0
+        checkbox.IsCurrent && R.Rcheckbox_is_checked checkbox.Value <> 0
 
     let sliderGetValue (slider: Raven.Types.Widget) =
-        R.Rslider_get_value slider.Value
+        if slider.IsCurrent then R.Rslider_get_value slider.Value else 0.0f
 
     let sliderSetValue (slider: Raven.Types.Widget) (value: float32) =
-        R.Rslider_set_value(slider.Value, value)
+        if slider.IsCurrent then R.Rslider_set_value(slider.Value, value)
 
     let spinBoxGetValue (spinBox: Raven.Types.Widget) =
-        R.Rspin_box_get_value spinBox.Value
+        if spinBox.IsCurrent then R.Rspin_box_get_value spinBox.Value else 0.0
 
     let comboBoxGetText (comboBox: Raven.Types.Widget) =
-        Runtime.text (R.Rcombo_box_get_text comboBox.Value)
+        if comboBox.IsCurrent then Runtime.text (R.Rcombo_box_get_text comboBox.Value) else ""
 
     let comboBoxGetSelected (comboBox: Raven.Types.Widget) =
-        R.Rcombo_box_get_selected comboBox.Value
+        if comboBox.IsCurrent then R.Rcombo_box_get_selected comboBox.Value else -1
 
     let textInputGetText (textInput: Raven.Types.Widget) =
-        Runtime.text (R.Rtext_input_get_text textInput.Value)
+        if textInput.IsCurrent then Runtime.text (R.Rtext_input_get_text textInput.Value) else ""
 
     let progressBarSetValue (progressBar: Raven.Types.Widget) (value: float32) =
-        R.Rprogress_bar_set_value(progressBar.Value, value)
+        if progressBar.IsCurrent then R.Rprogress_bar_set_value(progressBar.Value, value)
 
     let tableGetCell (table: Raven.Types.Widget) (row: int) (column: int) =
-        Runtime.text (R.Rtable_get_cell(table.Value, row, column))
+        if table.IsCurrent then
+            Runtime.text (R.Rtable_get_cell(table.Value, row, column))
+        else ""
 
     let tableGetRowCount (table: Raven.Types.Widget) =
-        R.Rtable_get_row_count table.Value
+        if table.IsCurrent then R.Rtable_get_row_count table.Value else 0
 
     let tableGetSelected (table: Raven.Types.Widget) =
-        R.Rtable_get_selected table.Value
+        if table.IsCurrent then R.Rtable_get_selected table.Value else -1
 
     let tableAddRow (table: Raven.Types.Widget) (cells: string option) =
-        R.Rtable_add_row(table.Value, Option.toObj cells)
+        if table.IsCurrent then R.Rtable_add_row(table.Value, Option.toObj cells) else 0
 
     let treeViewGetSelectedItem (treeView: Raven.Types.Widget) : Raven.Types.Widget voption =
-        let id = R.Rtree_view_get_selected_item treeView.Value
-        if id = R.R_INVALID_ID then ValueNone
-        else ValueSome (Raven.Types.Widget id)
+        if treeView.IsCurrent then
+            let id = R.Rtree_view_get_selected_item treeView.Value
+            if id = R.R_INVALID_ID then ValueNone
+            else ValueSome (Raven.Types.Widget.FromRaw id)
+        else ValueNone
 
     let treeItemGetText (item: Raven.Types.Widget) =
-        Runtime.text (R.Rtree_item_get_text item.Value)
+        if item.IsCurrent then Runtime.text (R.Rtree_item_get_text item.Value) else ""
 
     let datePickerGetText (datePicker: Raven.Types.Widget) =
-        Runtime.text (R.Rdate_picker_get_text datePicker.Value)
+        if datePicker.IsCurrent then Runtime.text (R.Rdate_picker_get_text datePicker.Value) else ""
 
     let colorPickerGetHex (picker: Raven.Types.Widget) =
-        Runtime.text (R.Rcolor_picker_get_hex picker.Value)
+        if picker.IsCurrent then Runtime.text (R.Rcolor_picker_get_hex picker.Value) else ""
 
     let colorPickerGetColor (picker: Raven.Types.Widget) : float32 * float32 * float32 * float32 =
-        let mutable r = 0.0f
-        let mutable g = 0.0f
-        let mutable b = 0.0f
-        let mutable a = 0.0f
-        R.Rcolor_picker_get_color(
-            picker.Value,
-            NativePtr.toNativeInt &&r,
-            NativePtr.toNativeInt &&g,
-            NativePtr.toNativeInt &&b,
-            NativePtr.toNativeInt &&a)
-        r, g, b, a
+        if picker.IsCurrent then
+            let mutable r = 0.0f
+            let mutable g = 0.0f
+            let mutable b = 0.0f
+            let mutable a = 0.0f
+            R.Rcolor_picker_get_color(
+                picker.Value,
+                NativePtr.toNativeInt &&r,
+                NativePtr.toNativeInt &&g,
+                NativePtr.toNativeInt &&b,
+                NativePtr.toNativeInt &&a)
+            r, g, b, a
+        else 0.0f, 0.0f, 0.0f, 0.0f
 
     let toastShow (toast: Raven.Types.Widget) (text: string) (seconds: float) =
-        R.Rtoast_show(toast.Value, text, seconds)
+        if toast.IsCurrent then R.Rtoast_show(toast.Value, text, seconds)
 
     let toastClear (toast: Raven.Types.Widget) =
-        R.Rtoast_clear toast.Value
+        if toast.IsCurrent then R.Rtoast_clear toast.Value
 
 module TextEditorImpl =
     let getText (editor: Raven.Types.Widget) =
-        Runtime.text (R.Rtext_editor_get_text editor.Value)
+        if editor.IsCurrent then Runtime.text (R.Rtext_editor_get_text editor.Value) else ""
 
     let setText (editor: Raven.Types.Widget) (text: string) =
-        R.Rtext_editor_set_text(editor.Value, text)
+        if editor.IsCurrent then R.Rtext_editor_set_text(editor.Value, text)
 
     let insertText (editor: Raven.Types.Widget) (text: string) =
-        R.Rtext_editor_insert_text(editor.Value, text)
+        if editor.IsCurrent then R.Rtext_editor_insert_text(editor.Value, text)
 
     let getLength (editor: Raven.Types.Widget) =
-        R.Rtext_editor_get_length editor.Value
+        if editor.IsCurrent then R.Rtext_editor_get_length editor.Value else 0
 
     let getLineCount (editor: Raven.Types.Widget) =
-        R.Rtext_editor_get_line_count editor.Value
+        if editor.IsCurrent then R.Rtext_editor_get_line_count editor.Value else 0
 
 module StyleImpl =
     let setDark (dark: bool) =
@@ -546,13 +603,13 @@ module ResourcesImpl =
     let fontCreateFromFile (path: string) : Result<Raven.Types.Font, RavenError> =
         let id = R.Rfont_create_from_file path
         if id = R.R_INVALID_ID then Error (Error.lastOr "Resources.fontCreateFromFile")
-        else Ok (Raven.Types.Font id)
+        else Ok (Raven.Types.Font.FromRaw id)
 
     let fontDestroy (font: Raven.Types.Font) =
-        R.Rfont_destroy font.Value
+        if font.IsCurrent then R.Rfont_destroy font.Value
 
     let textureDestroy (texture: Raven.Types.Texture) =
-        R.Rtexture_destroy texture.Value
+        if texture.IsCurrent then R.Rtexture_destroy texture.Value
 
     /// The name of the icon at [index], or None.
     let iconGetName (index: int) : string option =
@@ -564,13 +621,15 @@ module DialogsImpl =
     /// is None for the default title.
     let messageBox (window: Raven.Types.Window option) (title: string option)
             (text: string) (buttons: Raven.Types.MessageButtons) : Raven.Types.MessageResult =
-        R.Rmessage_box(
-            (match window with Some value -> value.Value | None -> R.R_INVALID_ID),
-            Option.toObj title,
-            text,
-            enum<R.MessageButtons> (int buttons))
-        |> int
-        |> enum<Raven.Types.MessageResult>
+        if (match window with Some value -> value.IsCurrent | None -> true) then
+            R.Rmessage_box(
+                (match window with Some value -> value.Value | None -> R.R_INVALID_ID),
+                Option.toObj title,
+                text,
+                enum<R.MessageButtons> (int buttons))
+            |> int
+            |> enum<Raven.Types.MessageResult>
+        else Unchecked.defaultof<Raven.Types.MessageResult>
 
 module FileDialogsImpl =
     let private call (dialog: nativeint -> nativeint)
@@ -638,8 +697,8 @@ module DeviceFilesImpl =
         do
             raw.parent <-
                 (match desc.Parent with
-                 | Some window -> window.Value
-                 | None -> R.R_INVALID_ID)
+                 | Some window when window.IsCurrent -> window.Value
+                 | Some _ | None -> R.R_INVALID_ID)
             raw.title <- pinOption desc.Title
             raw.directory <- pinOption desc.Directory
             raw.file_name <- pinOption desc.FileName
@@ -830,7 +889,7 @@ module Action =
             let callback =
                 R.ActionCallback(fun sender action _ ->
                     Runtime.protect ("action " + name) (fun () ->
-                        handler (Raven.Types.Widget sender) (Runtime.text action)))
+                        handler (Raven.Types.Widget.FromRaw sender) (Runtime.text action)))
             let token = obj ()
             // The new binding replaces the parameter one natively; dropping
             // the entry makes its subscription stale.
@@ -890,7 +949,7 @@ module Action =
         let callback =
             R.ActionCallback(fun sender action _ ->
                 Runtime.protect "action default handler" (fun () ->
-                    handler (Raven.Types.Widget sender) (Runtime.text action)))
+                    handler (Raven.Types.Widget.FromRaw sender) (Runtime.text action)))
         let token = obj ()
         defaultHandler.Value <- Some (callback, token)
         R.Raction_set_default_handler(callback, 0n)
@@ -914,7 +973,7 @@ module Action =
         R.Raction_unbind name
 
     let fireFrom (sender: Raven.Types.Widget) (name: string) =
-        R.Raction_fire(name, sender.Value)
+        if sender.IsCurrent then R.Raction_fire(name, sender.Value)
 
     let isBuiltin (name: string) =
         R.Raction_is_builtin name <> 0
@@ -935,14 +994,16 @@ module XmlImpl =
             Runtime.withUtf8 xml (fun pointer ->
                 R.Rwidget_create_from_xml(pointer, size))
         if id = R.R_INVALID_ID then Error (Error.lastOr "Xml.widgetFromXml")
-        else Ok (Raven.Types.Widget id)
+        else Ok (Raven.Types.Widget.FromRaw id)
 
     /// The window or widget a node became the last time the document was
     /// built, or ValueNone.
     let nodeGetWidget (node: Raven.Types.XmlNode) : Raven.Types.Target voption =
-        let id = R.Rxml_node_get_widget(node.Value)
-        if id = R.R_INVALID_ID then ValueNone
-        elif R.Rwindow_is_valid id <> 0 then
-            ValueSome (Raven.Types.WindowTarget (Raven.Types.Window.FromRaw id))
+        if not node.IsCurrent then ValueNone
         else
-            ValueSome (Raven.Types.WidgetTarget (Raven.Types.Widget.FromRaw id))
+            let id = R.Rxml_node_get_widget(node.Value)
+            if id = R.R_INVALID_ID then ValueNone
+            elif R.Rwindow_is_valid id <> 0 then
+                ValueSome (Raven.Types.WindowTarget (Raven.Types.Window.FromRaw id))
+            else
+                ValueSome (Raven.Types.WidgetTarget (Raven.Types.Widget.FromRaw id))

@@ -24,27 +24,29 @@ module Accessibility = Raw_accessibility
 module Host = Raw_host
 module Testing = Raw_testing
 
-(* The typed handles of the idiomatic API and the raw ids have the same
-   representation: these are the way from one world to the other. *)
+(* The typed handles of the idiomatic API and the raw ids: these are
+   the way from one world to the other. [*_of_rid] stamps the current
+   session epoch; [*_to_rid] decodes a current handle and gives
+   [r_invalid_id] for a stale one instead of resurrecting it. *)
 module Handle = struct
-  external window_to_rid : Types.window -> Raven_common.Types.rid = "%identity"
-  external window_of_rid : Raven_common.Types.rid -> Types.window = "%identity"
-  external widget_to_rid : Types.widget -> Raven_common.Types.rid = "%identity"
-  external widget_of_rid : Raven_common.Types.rid -> Types.widget = "%identity"
-  external font_to_rid : Types.font -> Raven_common.Types.rid = "%identity"
-  external font_of_rid : Raven_common.Types.rid -> Types.font = "%identity"
-  external texture_to_rid : Types.texture -> Raven_common.Types.rid = "%identity"
-  external texture_of_rid : Raven_common.Types.rid -> Types.texture = "%identity"
-  external document_to_rid : Types.document -> Raven_common.Types.rid = "%identity"
-  external document_of_rid : Raven_common.Types.rid -> Types.document = "%identity"
-  external xml_node_to_rid : Types.xml_node -> Raven_common.Types.rid = "%identity"
-  external xml_node_of_rid : Raven_common.Types.rid -> Types.xml_node = "%identity"
-  external shader_to_rid : Types.shader -> Raven_common.Types.rid = "%identity"
-  external shader_of_rid : Raven_common.Types.rid -> Types.shader = "%identity"
-  external resource_to_rid : Types.resource -> Raven_common.Types.rid = "%identity"
-  external resource_of_rid : Raven_common.Types.rid -> Types.resource = "%identity"
-  external timer_to_rid : Types.timer -> Raven_common.Types.rid = "%identity"
-  external timer_of_rid : Raven_common.Types.rid -> Types.timer = "%identity"
+  let window_to_rid = Internal.window_to_rid
+  let window_of_rid = Internal.window_of_rid
+  let widget_to_rid = Internal.widget_to_rid
+  let widget_of_rid = Internal.widget_of_rid
+  let font_to_rid = Internal.font_to_rid
+  let font_of_rid = Internal.font_of_rid
+  let texture_to_rid = Internal.texture_to_rid
+  let texture_of_rid = Internal.texture_of_rid
+  let document_to_rid = Internal.document_to_rid
+  let document_of_rid = Internal.document_of_rid
+  let xml_node_to_rid = Internal.xml_node_to_rid
+  let xml_node_of_rid = Internal.xml_node_of_rid
+  let shader_to_rid = Internal.shader_to_rid
+  let shader_of_rid = Internal.shader_of_rid
+  let resource_to_rid = Internal.resource_to_rid
+  let resource_of_rid = Internal.resource_of_rid
+  let timer_to_rid = Internal.timer_to_rid
+  let timer_of_rid = Internal.timer_of_rid
 
   let target_to_rid = function
     | Types.Window_target window -> window_to_rid window

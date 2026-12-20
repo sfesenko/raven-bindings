@@ -36,29 +36,45 @@ let follow_system () =
   Raw_accessibility.raccessibility_follow_system ()
 
 let widget_set_accessible_name widget name =
-  Raw_accessibility.rwidget_set_accessible_name (Internal.widget_to_rid widget) (name)
+  if not ((Internal.is_valid_widget widget)) then ()
+  else
+    Raw_accessibility.rwidget_set_accessible_name (Internal.widget_raw_rid widget) (name)
 
 let widget_get_accessible_name widget =
-  Raw_accessibility.rwidget_get_accessible_name (Internal.widget_to_rid widget)
+  if not ((Internal.is_valid_widget widget)) then ""
+  else
+    Raw_accessibility.rwidget_get_accessible_name (Internal.widget_raw_rid widget)
 
 let widget_set_accessible_description widget description =
-  Raw_accessibility.rwidget_set_accessible_description (Internal.widget_to_rid widget) (description)
+  if not ((Internal.is_valid_widget widget)) then ()
+  else
+    Raw_accessibility.rwidget_set_accessible_description (Internal.widget_raw_rid widget) (description)
 
 let widget_set_accessible_role widget role =
-  Raw_accessibility.rwidget_set_accessible_role (Internal.widget_to_rid widget) (Types.Accessible_role.to_int role)
+  if not ((Internal.is_valid_widget widget)) then ()
+  else
+    Raw_accessibility.rwidget_set_accessible_role (Internal.widget_raw_rid widget) (Types.Accessible_role.to_int role)
 
 let widget_get_accessible_role widget =
-  let raw_value = Raw_accessibility.rwidget_get_accessible_role (Internal.widget_to_rid widget) in
-  Types.Accessible_role.of_int raw_value
+  if not ((Internal.is_valid_widget widget)) then Types.Accessible_role.of_int 0
+  else
+    let raw_value = Raw_accessibility.rwidget_get_accessible_role (Internal.widget_raw_rid widget) in
+    Types.Accessible_role.of_int raw_value
 
 let widget_set_accessible_hidden widget hidden =
-  Raw_accessibility.rwidget_set_accessible_hidden (Internal.widget_to_rid widget) (hidden)
+  if not ((Internal.is_valid_widget widget)) then ()
+  else
+    Raw_accessibility.rwidget_set_accessible_hidden (Internal.widget_raw_rid widget) (hidden)
 
 let widget_set_accessible_labelled_by ~widget ~label =
-  Raw_accessibility.rwidget_set_accessible_labelled_by ~widget:(Internal.widget_to_rid widget) ~label:(Internal.widget_to_rid label)
+  if not ((Internal.is_valid_widget widget) && (Internal.is_valid_widget label)) then ()
+  else
+    Raw_accessibility.rwidget_set_accessible_labelled_by ~widget:(Internal.widget_raw_rid widget) ~label:(Internal.widget_raw_rid label)
 
 let widget_set_accessible_checked widget checked =
-  Raw_accessibility.rwidget_set_accessible_checked (Internal.widget_to_rid widget) (checked)
+  if not ((Internal.is_valid_widget widget)) then ()
+  else
+    Raw_accessibility.rwidget_set_accessible_checked (Internal.widget_raw_rid widget) (checked)
 
 let announce text assertive =
   Raw_accessibility.raccessibility_announce (text) (assertive)

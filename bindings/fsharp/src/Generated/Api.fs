@@ -8,75 +8,174 @@ open System
 
 [<Struct>]
 type Window =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = Window value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        Window ((epoch <<< 32) ||| uint64 value)
 
 [<Struct>]
 type Widget =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = Widget value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        Widget ((epoch <<< 32) ||| uint64 value)
 
 [<Struct>]
 type Font =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = Font value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        Font ((epoch <<< 32) ||| uint64 value)
 
 [<Struct>]
 type Texture =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = Texture value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        Texture ((epoch <<< 32) ||| uint64 value)
 
 [<Struct>]
 type Document =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = Document value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        Document ((epoch <<< 32) ||| uint64 value)
 
 [<Struct>]
 type XmlNode =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = XmlNode value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        XmlNode ((epoch <<< 32) ||| uint64 value)
 
 [<Struct>]
 type Shader =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = Shader value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        Shader ((epoch <<< 32) ||| uint64 value)
 
 [<Struct>]
 type Resource =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = Resource value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        Resource ((epoch <<< 32) ||| uint64 value)
 
 [<Struct>]
 type Timer =
-    val private value : uint32
-    internal new(value: uint32) = { value = value }
-    member this.Value = this.value
-    /// The typed handle for a raw id returned by Raven.Raw.
-    static member FromRaw(value: uint32) = Timer value
+    val private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        Timer ((epoch <<< 32) ||| uint64 value)
 
 /// A window or a widget, for the APIs that accept either.
 type Target =

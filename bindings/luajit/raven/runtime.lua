@@ -76,7 +76,9 @@ function M.check(object)
 	if not app then return end
 	local class = rawget(object, "_class")
 	local id = rawget(object, "_id")
-	if not is_valid(app._raw, class, id) then
+	local epoch = rawget(object, "_epoch")
+	if app._closed or app._epoch == 0 or epoch ~= app._epoch
+			or not is_valid(app._raw, class, id) then
 		error(("%s %s is gone"):format(class.name, tostring(id)), 3)
 	end
 end
@@ -85,6 +87,14 @@ local function compile_property(raw, name, class, spec)
 	local get_spec = spec.get and as_spec(spec.get)
 	local set_spec = spec.set and as_spec(spec.set)
 	local kind = spec.kind
+
+	if spec.unsupported then
+		local function fail(self)
+			M.check(self)
+			error(("%s.%s is not supported on %s"):format(class.name, name, class.name), 2)
+		end
+		return { get = fail, set = fail, kind = kind, read_only = false, write_only = false }
+	end
 
 	local get
 	if get_spec then
@@ -151,6 +161,12 @@ local function compile_property(raw, name, class, spec)
 end
 
 local function compile_method(raw, class, name, spec)
+	if spec.unsupported then
+		return function(self)
+			M.check(self)
+			error(("%s.%s is not supported on %s"):format(class.name, name, class.name), 2)
+		end
+	end
 	if spec.special then
 		local special = assert(M.specials[spec.special], "no special " .. spec.special)
 		if spec.check == false then
@@ -348,12 +364,16 @@ local object_mt = {
 		return ("%s(%s)"):format(rawget(self, "_class").name, tostring(rawget(self, "_id")))
 	end,
 	__eq = function(a, b)
-		return rawget(a, "_id") == rawget(b, "_id") and rawget(a, "_class") == rawget(b, "_class")
+		return rawget(a, "_app") == rawget(b, "_app")
+			and rawget(a, "_epoch") == rawget(b, "_epoch")
+			and rawget(a, "_id") == rawget(b, "_id")
+			and rawget(a, "_class") == rawget(b, "_class")
 	end,
 }
 
 function M.new_object(app, id, class)
-	return setmetatable({ _app = app, _id = id, _class = class }, object_mt)
+	local epoch = app and app._epoch or 0
+	return setmetatable({ _app = app, _id = id, _class = class, _epoch = epoch }, object_mt)
 end
 
 local function app_of(object)
@@ -416,7 +436,12 @@ M.specials.children = function(self)
 end
 
 M.specials.is_valid = function(self)
-	return is_valid(app_of(self)._raw, rawget(self, "_class"), rawget(self, "_id"))
+	local app = app_of(self)
+	if not app or app._closed or app._epoch == 0
+			or rawget(self, "_epoch") ~= app._epoch then
+		return false
+	end
+	return is_valid(app._raw, rawget(self, "_class"), rawget(self, "_id"))
 end
 
 M.specials.rect = function(self)
@@ -542,6 +567,11 @@ M.specials.window_content = function(self, value, is_set)
 		if value == nil then
 			child = raw.R_INVALID_ID
 		elseif type(value) == "table" then
+			if rawget(value, "_app") ~= app
+					or rawget(value, "_epoch") ~= app._epoch
+					or app._closed or app._epoch == 0 then
+				error("window content must be a widget of this App session", 2)
+			end
 			child = rawget(value, "_id")
 		else
 			child = value
@@ -704,12 +734,15 @@ M.specials.list_item = function(self, index)
 end
 
 function M.wrap(app, id)
-	if id == nil then return nil end
+	if id == nil or not app or app._closed or app._epoch == 0 then return nil end
 	local raw = app._raw
 	if id == 0 or id == raw.R_INVALID_ID then return nil end
 	local cached = app._wrappers[id]
 	if cached then
-		if is_valid(raw, rawget(cached, "_class"), id) then return cached end
+		if rawget(cached, "_epoch") == app._epoch
+				and is_valid(raw, rawget(cached, "_class"), id) then
+			return cached
+		end
 		app._wrappers[id] = nil
 	end
 

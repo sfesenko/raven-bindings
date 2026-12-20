@@ -72,6 +72,33 @@ class OcamlApiTablesTest(unittest.TestCase):
                     for _label, conversion in wrapper["call_args"]),
                 "%s(%s) conversion" % (name, parameter))
 
+    def test_handle_parameters_guard_before_the_native_call(self):
+        wrapper = self.idiomatic("window", "Rwindow_get_title")
+        self.assertIsNotNone(wrapper)
+        self.assertTrue(wrapper["guards"])
+        lines = gen_ocaml.render_idiomatic(
+            self.api, self.function("Rwindow_get_title"), wrapper)
+        self.assertIn('if not ((Internal.is_valid_window window)) then ""',
+                      "\n".join(lines))
+
+    def test_creator_with_handle_parameters_returns_an_invalid_handle_error(self):
+        wrapper = self.idiomatic("widget", "Rwidget_add_child")
+        self.assertIsNotNone(wrapper)
+        self.assertTrue(wrapper["guards"])
+        lines = gen_ocaml.render_idiomatic(
+            self.api, self.function("Rwidget_add_child"), wrapper)
+        self.assertIn("Error (Error.invalid_handle \"Rwidget_add_child\")",
+                      "\n".join(lines))
+
+    def test_every_handle_has_generated_equality_and_hash(self):
+        text = gen_ocaml.emit_idiomatic_types_ml(self.api)
+        interface = gen_ocaml.emit_idiomatic_types_mli(self.api)
+        for handle in gen_ocaml.IDIOMATIC_HANDLES:
+            self.assertIn("let equal_%s " % handle, text)
+            self.assertIn("let hash_%s " % handle, text)
+            self.assertIn("val equal_%s :" % handle, interface)
+            self.assertIn("val hash_%s :" % handle, interface)
+
     def test_missing_nullable_table_entry_is_rejected(self):
         entry = ("Rtree_view_set_drag_type", "type")
         gen_ocaml.NULLABLE_CSTR_ARGS.remove(entry)

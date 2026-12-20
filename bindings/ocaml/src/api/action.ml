@@ -147,7 +147,11 @@ let clear () =
       incr default_token)
 
 let fire ?(sender = Internal.invalid_widget) name () =
-  Raw_core.raction_fire name (Internal.widget_to_rid sender)
+  let sender =
+    if Internal.is_valid_widget sender then Internal.widget_to_rid sender
+    else Raven_common.Types.r_invalid_id
+  in
+  Raw_core.raction_fire name sender
 
 let is_builtin name =
   Raw_core.raction_is_builtin name

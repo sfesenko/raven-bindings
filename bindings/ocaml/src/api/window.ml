@@ -24,9 +24,10 @@ let size window =
   get_size window
 
 let clear_content window =
-  Raw_window.rwindow_set_content
-    ~window:(Internal.window_to_rid window)
-    ~widget:Raven_common.Types.r_invalid_id
+  if Internal.is_valid_window window then
+    Raw_window.rwindow_set_content
+      ~window:(Internal.window_to_rid window)
+      ~widget:Raven_common.Types.r_invalid_id
 
 type frame_stats = {
   layout_ms : float;
@@ -41,18 +42,23 @@ type frame_stats = {
 }
 
 let frame_stats window =
-  let stats =
-    Raw_core.rwindow_get_frame_stats (Internal.window_to_rid window)
-  in
-  let open Raven_common.Types in
-  {
-    layout_ms = getf stats r_frame_stats_layout_ms;
-    paint_ms = getf stats r_frame_stats_paint_ms;
-    render_ms = getf stats r_frame_stats_render_ms;
-    widget_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_widget_count);
-    instance_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_instance_count);
-    draw_call_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_draw_call_count);
-    backdrop_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_backdrop_count);
-    paint_job_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_paint_job_count);
-    frame_index = Unsigned.UInt64.to_int (getf stats r_frame_stats_frame_index);
-  }
+  if not (Internal.is_valid_window window) then
+    { layout_ms = 0.0; paint_ms = 0.0; render_ms = 0.0;
+      widget_count = 0; instance_count = 0; draw_call_count = 0;
+      backdrop_count = 0; paint_job_count = 0; frame_index = 0 }
+  else
+    let stats =
+      Raw_core.rwindow_get_frame_stats (Internal.window_to_rid window)
+    in
+    let open Raven_common.Types in
+    {
+      layout_ms = getf stats r_frame_stats_layout_ms;
+      paint_ms = getf stats r_frame_stats_paint_ms;
+      render_ms = getf stats r_frame_stats_render_ms;
+      widget_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_widget_count);
+      instance_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_instance_count);
+      draw_call_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_draw_call_count);
+      backdrop_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_backdrop_count);
+      paint_job_count = Unsigned.UInt32.to_int (getf stats r_frame_stats_paint_job_count);
+      frame_index = Unsigned.UInt64.to_int (getf stats r_frame_stats_frame_index);
+    }

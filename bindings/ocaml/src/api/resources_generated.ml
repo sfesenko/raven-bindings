@@ -14,10 +14,14 @@ let font_create_from_file path =
   else Error (Error.last_or "Rfont_create_from_file")
 
 let font_destroy font =
-  Raw_resources.rfont_destroy (Internal.font_to_rid font)
+  if not ((Internal.is_valid_font font)) then ()
+  else
+    Raw_resources.rfont_destroy (Internal.font_raw_rid font)
 
 let font_is_valid font =
-  Raw_resources.rfont_is_valid (Internal.font_to_rid font)
+  if not ((Internal.is_valid_font font)) then false
+  else
+    Raw_resources.rfont_is_valid (Internal.font_raw_rid font)
 
 let font_get_default () =
   let raw_value = Raw_resources.rfont_get_default () in
@@ -28,19 +32,27 @@ let font_get_monospace () =
   Internal.font_of_rid raw_value
 
 let font_set_fallback ~font ~fallback =
-  Raw_resources.rfont_set_fallback ~font:(Internal.font_to_rid font) ~fallback:((match fallback with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_to_rid value))
+  if not ((Internal.is_valid_font font) && ((match fallback with None -> true | Some value -> Internal.is_valid_font value))) then ()
+  else
+    Raw_resources.rfont_set_fallback ~font:(Internal.font_raw_rid font) ~fallback:((match fallback with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_raw_rid value))
 
 let font_set_variant font style variant =
-  Raw_resources.rfont_set_variant (Internal.font_to_rid font) (Types.Font_style.to_int style) ((match variant with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_to_rid value))
+  if not ((Internal.is_valid_font font) && ((match variant with None -> true | Some value -> Internal.is_valid_font value))) then ()
+  else
+    Raw_resources.rfont_set_variant (Internal.font_raw_rid font) (Types.Font_style.to_int style) ((match variant with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_raw_rid value))
 
 let font_get_variant font style =
-  let rid = Raw_resources.rfont_get_variant (Internal.font_to_rid font) (Types.Font_style.to_int style) in
-  if Internal.is_valid_rid rid then
-    Some (Internal.font_of_rid rid)
-  else None
+  if not ((Internal.is_valid_font font)) then None
+  else
+    let rid = Raw_resources.rfont_get_variant (Internal.font_raw_rid font) (Types.Font_style.to_int style) in
+    if Internal.is_valid_rid rid then
+      Some (Internal.font_of_rid rid)
+    else None
 
 let font_measure_text font size text =
-  Raw_resources.rfont_measure_text ((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_to_rid value)) (size) (text)
+  if not (((match font with None -> true | Some value -> Internal.is_valid_font value))) then (0.0, 0.0)
+  else
+    Raw_resources.rfont_measure_text ((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_raw_rid value)) (size) (text)
 
 let texture_create data =
   let rid = Raw_resources.rtexture_create (data) in
@@ -61,10 +73,14 @@ let texture_create_from_svg svg scale =
   else Error (Error.last_or "Rtexture_create_from_svg")
 
 let texture_uses_current_color texture =
-  Raw_resources.rtexture_uses_current_color (Internal.texture_to_rid texture)
+  if not ((Internal.is_valid_texture texture)) then false
+  else
+    Raw_resources.rtexture_uses_current_color (Internal.texture_raw_rid texture)
 
 let texture_get_density texture =
-  Raw_resources.rtexture_get_density (Internal.texture_to_rid texture)
+  if not ((Internal.is_valid_texture texture)) then 0.0
+  else
+    Raw_resources.rtexture_get_density (Internal.texture_raw_rid texture)
 
 let texture_create_from_file path =
   let rid = Raw_resources.rtexture_create_from_file (path) in
@@ -88,22 +104,34 @@ let image_decode_info data =
   Raw_resources.rimage_decode_info (data)
 
 let texture_is_ready texture =
-  Raw_resources.rtexture_is_ready (Internal.texture_to_rid texture)
+  if not ((Internal.is_valid_texture texture)) then false
+  else
+    Raw_resources.rtexture_is_ready (Internal.texture_raw_rid texture)
 
 let texture_wait texture =
-  Raw_resources.rtexture_wait (Internal.texture_to_rid texture)
+  if not ((Internal.is_valid_texture texture)) then ()
+  else
+    Raw_resources.rtexture_wait (Internal.texture_raw_rid texture)
 
 let texture_destroy texture =
-  Raw_resources.rtexture_destroy (Internal.texture_to_rid texture)
+  if not ((Internal.is_valid_texture texture)) then ()
+  else
+    Raw_resources.rtexture_destroy (Internal.texture_raw_rid texture)
 
 let texture_is_valid texture =
-  Raw_resources.rtexture_is_valid (Internal.texture_to_rid texture)
+  if not ((Internal.is_valid_texture texture)) then false
+  else
+    Raw_resources.rtexture_is_valid (Internal.texture_raw_rid texture)
 
 let texture_get_size texture =
-  Raw_resources.rtexture_get_size (Internal.texture_to_rid texture)
+  if not ((Internal.is_valid_texture texture)) then (0, 0)
+  else
+    Raw_resources.rtexture_get_size (Internal.texture_raw_rid texture)
 
 let texture_set_filter texture filter =
-  Raw_resources.rtexture_set_filter (Internal.texture_to_rid texture) (Types.Filter_type.to_int filter)
+  if not ((Internal.is_valid_texture texture)) then ()
+  else
+    Raw_resources.rtexture_set_filter (Internal.texture_raw_rid texture) (Types.Filter_type.to_int filter)
 
 let icon_get name =
   let rid = Raw_resources.ricon_get (name) in

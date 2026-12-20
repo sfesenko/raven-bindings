@@ -52,6 +52,25 @@ module internal Runtime =
             try body (handle.AddrOfPinnedObject()) (unativeint bytes.Length)
             finally handle.Free ()
 
+    let mutable private nextSessionEpoch = 0u
+    let mutable private sessionEpoch = 0u
+
+    /// Starts a new session and returns the epoch stamped into every typed
+    /// handle created from now on. Epoch 0 means "not in a session".
+    let beginSession () =
+        if nextSessionEpoch = UInt32.MaxValue then nextSessionEpoch <- 1u
+        else nextSessionEpoch <- nextSessionEpoch + 1u
+        sessionEpoch <- nextSessionEpoch
+
+    /// Ends the current session: every handle stamped with its epoch becomes
+    /// invalid immediately, before the next init starts another epoch.
+    let endSession () = sessionEpoch <- 0u
+
+    let currentSessionEpoch () = sessionEpoch
+
+    let isSessionEpoch (epoch: uint32) =
+        epoch <> 0u && epoch = sessionEpoch
+
     let private libraryNames () =
         if OperatingSystem.IsWindows() then [ "raven.dll" ]
         elif OperatingSystem.IsMacOS() then [ "libraven.dylib" ]

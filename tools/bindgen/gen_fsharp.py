@@ -237,11 +237,23 @@ def emit_types(api):
                  "XmlNode", "Shader", "Resource", "Timer"):
         w("[<Struct>]")
         w("type %s =" % name)
-        w("    val private value : uint32")
-        w("    internal new(value: uint32) = { value = value }")
-        w("    member this.Value = this.value")
-        w("    /// The typed handle for a raw id returned by Raven.Raw.")
-        w("    static member FromRaw(value: uint32) = %s value" % name)
+        w("    val private value : uint64")
+        w("    internal new(value: uint64) = { value = value }")
+        w("    member this.Value = uint32 this.value")
+        w("    member internal this.Packed = this.value")
+        w("    member internal this.IsCurrent =")
+        w("        let epoch = uint32 (this.value >>> %d)" % core.HANDLE_EPOCH_SHIFT)
+        w("        let rid = uint32 this.value")
+        w("        epoch <> 0u")
+        w("        && epoch = Raven.Runtime.currentSessionEpoch()")
+        w("        && rid <> 0u && rid <> 0x%08Xu" % core.HANDLE_RID_MASK)
+        w("    /// The typed handle for a raw id returned by Raven.Raw. The")
+        w("    /// handle belongs to the current session; an uninitialized")
+        w("    /// session or an invalid id gives an invalid handle.")
+        w("    static member FromRaw(value: uint32) =")
+        w("        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())")
+        w("        %s ((epoch <<< %d) ||| uint64 value)"
+          % (name, core.HANDLE_EPOCH_SHIFT))
         w("")
     w("/// A window or a widget, for the APIs that accept either.")
     w("type Target =")
@@ -602,7 +614,7 @@ FS_BUFFER_WRAPPERS = {
                 "            let raw_value = R.Rtexture_create_from_pixels(data_ptr, pixels.Width, pixels.Height)",
                 "            if raw_value = R.R_INVALID_ID then",
                 "                Error (Raven.Error.lastOr \"Rtexture_create_from_pixels\")",
-                "            else Ok (Raven.Types.Texture raw_value)",
+                "            else Ok (Raven.Types.Texture.FromRaw raw_value)",
                 "        )",
             ],
         },
@@ -611,11 +623,13 @@ FS_BUFFER_WRAPPERS = {
             "name": "textureUpdate",
             "signature": "(texture: Raven.Types.Texture) (pixels: Raven.Types.Pixels) : unit",
             "body": [
-                "        Raven.Types.Pixels.validate pixels",
-                "        let data_bytes = pixels.Data",
-                "        Runtime.withPinned data_bytes (fun data_ptr _data_len ->",
-                "            R.Rtexture_update(texture.Value, data_ptr, pixels.Width, pixels.Height)",
-                "        )",
+                "        if not texture.IsCurrent then ()",
+                "        else",
+                "            Raven.Types.Pixels.validate pixels",
+                "            let data_bytes = pixels.Data",
+                "            Runtime.withPinned data_bytes (fun data_ptr _data_len ->",
+                "                R.Rtexture_update(texture.Value, data_ptr, pixels.Width, pixels.Height)",
+                "            )",
             ],
         },
         {
@@ -635,10 +649,12 @@ FS_BUFFER_WRAPPERS = {
             "name": "capture",
             "signature": "(window: Raven.Types.Window) : Raven.Types.Pixels voption",
             "body": [
-                "        let mutable out_width = 0",
-                "        let mutable out_height = 0",
-                "        let raw_value = R.Rwindow_capture(window.Value, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)",
-                "        Buffers.pixels raw_value out_width out_height",
+                "        if not window.IsCurrent then ValueNone",
+                "        else",
+                "            let mutable out_width = 0",
+                "            let mutable out_height = 0",
+                "            let raw_value = R.Rwindow_capture(window.Value, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)",
+                "            Buffers.pixels raw_value out_width out_height",
             ],
         },
     ],
@@ -2254,7 +2270,7 @@ def fs_result_expr(api, f, name, raw_type, expr):
     if raw_type == "rid":
         handle = fs_return_handle(f) if name == "result" else \
             (fs_param_handle(f, find_param(f, name)) if name != "result" else "widget")
-        return "%s %s" % (handle_type(handle), expr)
+        return "%s.FromRaw %s" % (handle_type(handle), expr)
     if raw_type == "int":
         if name == "result":
             domain = ocaml.bits_return_domain(f.name)
@@ -2287,6 +2303,57 @@ def fs_zero(ctype):
     }.get(base, "0")
 
 
+def fs_default_expr(type_name, what, api):
+    """The value a read returns when a handle argument is stale."""
+    text = type_name.strip()
+    if " * " in text:
+        return "(" + ", ".join(
+            fs_default_expr(part, what, api) for part in text.split(" * ")) + ")"
+    if text == "unit":
+        return "()"
+    if text == "bool":
+        return "false"
+    if text == "int":
+        return "0"
+    if text == "float32":
+        return "0.0f"
+    if text == "float":
+        return "0.0"
+    if text == "string":
+        return '""'
+    if text.endswith(" voption"):
+        return "ValueNone"
+    if text.endswith(" option"):
+        return "None"
+    if text.startswith("Result<"):
+        return "Error (Raven.Error.invalidHandle %s)" % ocaml.quote(what)
+    if text == "byte[]":
+        return "[||]"
+    if text.startswith("Raven.Types."):
+        suffix = text[len("Raven.Types."):]
+        for enum in api.enums:
+            if enum_name(enum.name) == suffix:
+                zero = next((item for item in enum.items if item[1] == 0), enum.items[0])
+                return "enum<%s> %d" % (text, zero[1])
+    return "Unchecked.defaultof<%s>" % text
+
+
+def fs_handle_guard(f, p, local):
+    handle = fs_param_handle(f, p) if p is not None else "widget"
+    optional = p is not None and (f.name, p.name) in OPTION_PARAMS
+    if handle == "target":
+        pattern = (
+            "| Some (Raven.Types.WindowTarget window) -> window.IsCurrent"
+            " | Some (Raven.Types.WidgetTarget widget) -> widget.IsCurrent"
+            " | None -> true" if optional else
+            "| Raven.Types.WindowTarget window -> window.IsCurrent"
+            " | Raven.Types.WidgetTarget widget -> widget.IsCurrent")
+        return "(match %s with %s)" % (local, pattern)
+    if optional:
+        return "(match %s with None -> true | Some value -> value.IsCurrent)" % local
+    return "%s.IsCurrent" % local
+
+
 def fs_wrapper(api, file, f):
     if f.name in ocaml.IDIOMATIC_SKIP:
         return None
@@ -2302,6 +2369,7 @@ def fs_wrapper(api, file, f):
     params = []
     param_raw = {}
     param_for = {}
+    guards = []
     for local, raw_type, _label in call["params"]:
         p = find_param(f, local)
         if p is None:
@@ -2312,6 +2380,8 @@ def fs_wrapper(api, file, f):
         params.append((local, itype))
         param_raw[p.name] = raw_type
         param_for[p.name] = local
+        if raw_type == "rid":
+            guards.append(fs_handle_guard(f, p, local))
     result_types = []
     result_raw = {}
     for rname, _read, raw_type in call["results"]:
@@ -2369,6 +2439,7 @@ def fs_wrapper(api, file, f):
         "name": name,
         "function": f,
         "params": params,
+        "guards": guards,
         "param_raw": param_raw,
         "param_for": param_for,
         "results": call["results"],
@@ -2427,11 +2498,11 @@ def emit_wrapper(out, api, f, wrapper):
         line("let raw_value = %s" % call)
         line("if raw_value = R.R_INVALID_ID then")
         line("    Error (Raven.Error.lastOr %s)" % ocaml.quote(wrapper["raw_name"]))
-        line("else Ok (%s raw_value)" % handle_type(wrapper["handle"]))
+        line("else Ok (%s.FromRaw raw_value)" % handle_type(wrapper["handle"]))
     elif wrapper["voption"]:
         line("let raw_value = %s" % call)
         line("if raw_value = R.R_INVALID_ID then ValueNone")
-        line("else ValueSome (%s raw_value)" % handle_type(wrapper["handle"]))
+        line("else ValueSome (%s.FromRaw raw_value)" % handle_type(wrapper["handle"]))
     elif not results:
         line(call)
     else:
@@ -2453,19 +2524,29 @@ def emit_wrapper(out, api, f, wrapper):
                 return False
             values.append(expression)
         line(", ".join(values) if len(values) > 1 else values[0])
+    lines = []
     if size_pair is not None:
         local = wrapper["param_for"].get(size_pair["data"])
         if local is None:
             return False
         if size_pair["type"] == "string":
-            out.append("%slet data_bytes = System.Text.Encoding.UTF8.GetBytes(%s)" % (prefix, safe(local)))
+            lines.append("%slet data_bytes = System.Text.Encoding.UTF8.GetBytes(%s)" % (prefix, safe(local)))
         else:
-            out.append("%slet data_bytes = %s" % (prefix, safe(local)))
-        out.append("%sRuntime.withPinned data_bytes (fun data_ptr data_len ->" % prefix)
-        out.extend("    " + text for text in body)
-        out.append(prefix + ")")
+            lines.append("%slet data_bytes = %s" % (prefix, safe(local)))
+        lines.append("%sRuntime.withPinned data_bytes (fun data_ptr data_len ->" % prefix)
+        lines.extend("    " + text for text in body)
+        lines.append(prefix + ")")
     else:
-        out.extend(body)
+        lines.extend(body)
+    guards = wrapper["guards"]
+    if guards:
+        condition = " && ".join("(%s)" % guard for guard in guards)
+        out.append("        if not (%s) then" % condition)
+        out.append("            %s" % fs_default_expr(wrapper["result"], wrapper["raw_name"], api))
+        out.append("        else")
+        out.extend("    " + text for text in lines)
+    else:
+        out.extend(lines)
     return True
 
 
@@ -2556,7 +2637,7 @@ def fs_event_argument(conversion, expression):
     if conversion == "nativeint->string option":
         return "Runtime.textOption %s" % expression
     if conversion == "uint32->Widget":
-        return "Raven.Types.Widget %s" % expression
+        return "Raven.Types.Widget.FromRaw %s" % expression
     if conversion.startswith("enum:"):
         return "enum<Raven.Types.%s> (int %s)" % (conversion[len("enum:"):], expression)
     if conversion.startswith("struct:"):
@@ -2646,13 +2727,13 @@ def emit_events(api):
     w("/// The delegate currently installed for each (widget, event). A stale")
     w("/// subscription must not clear the delegate of a newer one.")
     w("module private EventTokens =")
-    w("    let private tokens = Dictionary<struct (uint32 * string), obj>()")
+    w("    let private tokens = Dictionary<struct (uint64 * string), obj>()")
     w("")
     w("    let rebind (widget: Raven.Types.Widget) (event: string) (token: obj) =")
-    w("        tokens[struct (widget.Value, event)] <- token")
+    w("        tokens[struct (widget.Packed, event)] <- token")
     w("")
     w("    let unbind (widget: Raven.Types.Widget) (event: string) (token: obj) =")
-    w("        let key = struct (widget.Value, event)")
+    w("        let key = struct (widget.Packed, event)")
     w("        match tokens.TryGetValue key with")
     w("        | true, current when obj.ReferenceEquals(current, token) ->")
     w("            tokens.Remove key |> ignore")
@@ -2660,7 +2741,7 @@ def emit_events(api):
     w("        | _ -> false")
     w("")
     w("    let find (widget: Raven.Types.Widget) (event: string) : obj option =")
-    w("        match tokens.TryGetValue(struct (widget.Value, event)) with")
+    w("        match tokens.TryGetValue(struct (widget.Packed, event)) with")
     w("        | true, token -> Some token")
     w("        | _ -> None")
     w("")
@@ -2668,13 +2749,13 @@ def emit_events(api):
     w("")
     w("/// The delegate currently installed for each (window, event).")
     w("module private WindowEventTokens =")
-    w("    let private tokens = Dictionary<struct (uint32 * string), obj>()")
+    w("    let private tokens = Dictionary<struct (uint64 * string), obj>()")
     w("")
     w("    let rebind (window: Raven.Types.Window) (event: string) (token: obj) =")
-    w("        tokens[struct (window.Value, event)] <- token")
+    w("        tokens[struct (window.Packed, event)] <- token")
     w("")
     w("    let unbind (window: Raven.Types.Window) (event: string) (token: obj) =")
-    w("        let key = struct (window.Value, event)")
+    w("        let key = struct (window.Packed, event)")
     w("        match tokens.TryGetValue key with")
     w("        | true, current when obj.ReferenceEquals(current, token) ->")
     w("            tokens.Remove key |> ignore")
@@ -2706,13 +2787,13 @@ def emit_events(api):
     w("/// The delegate currently installed for each (resource, event). A stale")
     w("/// subscription must not clear the delegate of a newer one.")
     w("module private ResourceEventTokens =")
-    w("    let private tokens = Dictionary<struct (uint32 * string), obj>()")
+    w("    let private tokens = Dictionary<struct (uint64 * string), obj>()")
     w("")
     w("    let rebind (resource: Raven.Types.Resource) (event: string) (token: obj) =")
-    w("        tokens[struct (resource.Value, event)] <- token")
+    w("        tokens[struct (resource.Packed, event)] <- token")
     w("")
     w("    let unbind (resource: Raven.Types.Resource) (event: string) (token: obj) =")
-    w("        let key = struct (resource.Value, event)")
+    w("        let key = struct (resource.Packed, event)")
     w("        match tokens.TryGetValue key with")
     w("        | true, current when obj.ReferenceEquals(current, token) ->")
     w("            tokens.Remove key |> ignore")
@@ -2720,7 +2801,7 @@ def emit_events(api):
     w("        | _ -> false")
     w("")
     w("    let find (resource: Raven.Types.Resource) (event: string) : obj option =")
-    w("        match tokens.TryGetValue(struct (resource.Value, event)) with")
+    w("        match tokens.TryGetValue(struct (resource.Packed, event)) with")
     w("        | true, token -> Some token")
     w("        | _ -> None")
     w("")
@@ -3053,58 +3134,76 @@ def emit_events(api):
             else:
                 w("    let %s (%s: Raven.Types.Widget) (handler: %s) : IDisposable ="
                   % (entry["name"], entry["param"], entry["handler"]))
+            lines = []
             for line in wrapper["setup"]:
-                w("        %s" % line)
-            w("        let callback =")
-            w("            Raven.Raw.%s(fun %s ->" % (entry["delegate"], " ".join(names)))
+                lines.append("        %s" % line)
+            lines.append("        let callback =")
+            lines.append("            Raven.Raw.%s(fun %s ->"
+                         % (entry["delegate"], " ".join(names)))
             for line in body[:-1]:
-                w("                %s" % line)
-            w("                %s)" % body[-1])
-            w("        let token = callback :> obj")
+                lines.append("                %s" % line)
+            lines.append("                %s)" % body[-1])
+            lines.append("        let token = callback :> obj")
             if scope == "core":
-                w("        CoreEventTokens.rebind %s token" % ocaml.quote(entry["key"]))
-                w("        Raven.Raw.%s(callback, 0n)" % entry["setter"])
-                w("        Subscription.Create(token, fun () ->")
-                w("            if CoreEventTokens.unbind %s token then"
-                  % ocaml.quote(entry["key"]))
-                end_subscription(
-                    wrapper, "Raven.Raw.%s(null, 0n)" % entry["setter"])
+                lines.append("        CoreEventTokens.rebind %s token"
+                             % ocaml.quote(entry["key"]))
+                lines.append("        Raven.Raw.%s(callback, 0n)" % entry["setter"])
             elif scope == "window":
-                w("        WindowEventTokens.rebind %s %s token"
-                  % (entry["param"], ocaml.quote(entry["key"])))
-                w("        Raven.Raw.%s(%s.Value, callback, 0n)"
-                  % (entry["setter"], entry["param"]))
-                w("        Subscription.Create(token, fun () ->")
-                w("            if WindowEventTokens.unbind %s %s token then"
-                  % (entry["param"], ocaml.quote(entry["key"])))
-                end_subscription(
-                    wrapper,
-                    "Raven.Raw.%s(%s.Value, null, 0n)"
-                    % (entry["setter"], entry["param"]))
+                lines.append("        WindowEventTokens.rebind %s %s token"
+                             % (entry["param"], ocaml.quote(entry["key"])))
+                lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
+                             % (entry["setter"], entry["param"]))
             elif scope == "resource":
-                w("        ResourceEventTokens.rebind %s %s token"
-                  % (entry["param"], ocaml.quote(entry["key"])))
-                w("        Raven.Raw.%s(%s.Value, callback, 0n)"
-                  % (entry["setter"], entry["param"]))
-                w("        Subscription.Create(token, fun () ->")
-                w("            if ResourceEventTokens.unbind %s %s token then"
-                  % (entry["param"], ocaml.quote(entry["key"])))
-                end_subscription(
-                    wrapper,
-                    "Raven.Raw.%s(%s.Value, null, 0n)"
-                    % (entry["setter"], entry["param"]))
+                lines.append("        ResourceEventTokens.rebind %s %s token"
+                             % (entry["param"], ocaml.quote(entry["key"])))
+                lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
+                             % (entry["setter"], entry["param"]))
             else:
-                w("        EventTokens.rebind %s %s token"
-                  % (entry["param"], ocaml.quote(entry["key"])))
-                w("        Raven.Raw.%s(%s.Value, callback, 0n)"
-                  % (entry["setter"], entry["param"]))
-                w("        Subscription.Create(token, fun () ->")
-                w("            if EventTokens.unbind %s %s token then"
-                  % (entry["param"], ocaml.quote(entry["key"])))
-                end_subscription(
-                    wrapper,
-                    "Raven.Raw.%s(%s.Value, null, 0n)"
-                    % (entry["setter"], entry["param"]))
+                lines.append("        EventTokens.rebind %s %s token"
+                             % (entry["param"], ocaml.quote(entry["key"])))
+                lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
+                             % (entry["setter"], entry["param"]))
+            lines.append("        Subscription.Create(token, fun () ->")
+            if scope == "core":
+                tokens = "CoreEventTokens"
+                unbind_key = ocaml.quote(entry["key"])
+                setter = "Raven.Raw.%s(null, 0n)" % entry["setter"]
+            elif scope == "window":
+                tokens = "WindowEventTokens"
+                unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
+                setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
+                    entry["setter"], entry["param"])
+            elif scope == "resource":
+                tokens = "ResourceEventTokens"
+                unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
+                setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
+                    entry["setter"], entry["param"])
+            else:
+                tokens = "EventTokens"
+                unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
+                setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
+                    entry["setter"], entry["param"])
+            lines.append("            if %s.unbind %s token then" % (tokens, unbind_key))
+            if scope == "core":
+                lines.append("                %s" % setter)
+            else:
+                lines.append("                if %s.IsCurrent then" % entry["param"])
+                lines.append("                    %s" % setter)
+            if wrapper["dispose"]:
+                for index, line in enumerate(wrapper["dispose"]):
+                    suffix = ") :> IDisposable" if index == len(wrapper["dispose"]) - 1 else ""
+                    lines.append("            %s%s" % (line, suffix))
+            else:
+                lines[-1] += ") :> IDisposable"
+            if scope != "core":
+                w("        if not %s.IsCurrent then" % entry["param"])
+                w("            Subscription.Create(null, fun () -> ()) :> IDisposable")
+                w("        else")
+                for line in lines:
+                    w("    " + line)
+            else:
+                for line in lines:
+                    w(line)
     return "\n".join(out).rstrip() + "\n"
 
 

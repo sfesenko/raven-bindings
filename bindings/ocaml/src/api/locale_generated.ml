@@ -44,7 +44,9 @@ let tr_plural key count =
   Raw_locale.rtr_plural (key) (count)
 
 let widget_set_text_key widget attribute key =
-  Raw_locale.rwidget_set_text_key (Internal.widget_to_rid widget) (attribute) (key)
+  if not ((Internal.is_valid_widget widget)) then ()
+  else
+    Raw_locale.rwidget_set_text_key (Internal.widget_raw_rid widget) (attribute) (key)
 
 let format_number value decimals =
   Raw_locale.rlocale_format_number (value) (decimals)

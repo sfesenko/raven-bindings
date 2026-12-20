@@ -14,6 +14,42 @@ type target =
   | Window_target of window
   | Widget_target of widget
 
+external window_to_packed : window -> int = "%identity"
+let equal_window left right = window_to_packed left = window_to_packed right
+let hash_window value = Hashtbl.hash (window_to_packed value)
+
+external widget_to_packed : widget -> int = "%identity"
+let equal_widget left right = widget_to_packed left = widget_to_packed right
+let hash_widget value = Hashtbl.hash (widget_to_packed value)
+
+external font_to_packed : font -> int = "%identity"
+let equal_font left right = font_to_packed left = font_to_packed right
+let hash_font value = Hashtbl.hash (font_to_packed value)
+
+external texture_to_packed : texture -> int = "%identity"
+let equal_texture left right = texture_to_packed left = texture_to_packed right
+let hash_texture value = Hashtbl.hash (texture_to_packed value)
+
+external document_to_packed : document -> int = "%identity"
+let equal_document left right = document_to_packed left = document_to_packed right
+let hash_document value = Hashtbl.hash (document_to_packed value)
+
+external xml_node_to_packed : xml_node -> int = "%identity"
+let equal_xml_node left right = xml_node_to_packed left = xml_node_to_packed right
+let hash_xml_node value = Hashtbl.hash (xml_node_to_packed value)
+
+external shader_to_packed : shader -> int = "%identity"
+let equal_shader left right = shader_to_packed left = shader_to_packed right
+let hash_shader value = Hashtbl.hash (shader_to_packed value)
+
+external resource_to_packed : resource -> int = "%identity"
+let equal_resource left right = resource_to_packed left = resource_to_packed right
+let hash_resource value = Hashtbl.hash (resource_to_packed value)
+
+external timer_to_packed : timer -> int = "%identity"
+let equal_timer left right = timer_to_packed left = timer_to_packed right
+let hash_timer value = Hashtbl.hash (timer_to_packed value)
+
 module Backend = struct
   type t =
     | Default

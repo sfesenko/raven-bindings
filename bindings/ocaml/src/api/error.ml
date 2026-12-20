@@ -22,6 +22,12 @@ let invalid_value detail = {
   detail;
 }
 
+let invalid_handle detail = {
+  code = Types.Error.Error_invalid_id;
+  severity = Types.Severity.Error;
+  detail;
+}
+
 let last_or what =
   match get_last () with
   | Some error -> error

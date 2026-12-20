@@ -14,13 +14,13 @@ open FSharp.NativeInterop
 /// The delegate currently installed for each (widget, event). A stale
 /// subscription must not clear the delegate of a newer one.
 module private EventTokens =
-    let private tokens = Dictionary<struct (uint32 * string), obj>()
+    let private tokens = Dictionary<struct (uint64 * string), obj>()
 
     let rebind (widget: Raven.Types.Widget) (event: string) (token: obj) =
-        tokens[struct (widget.Value, event)] <- token
+        tokens[struct (widget.Packed, event)] <- token
 
     let unbind (widget: Raven.Types.Widget) (event: string) (token: obj) =
-        let key = struct (widget.Value, event)
+        let key = struct (widget.Packed, event)
         match tokens.TryGetValue key with
         | true, current when obj.ReferenceEquals(current, token) ->
             tokens.Remove key |> ignore
@@ -28,7 +28,7 @@ module private EventTokens =
         | _ -> false
 
     let find (widget: Raven.Types.Widget) (event: string) : obj option =
-        match tokens.TryGetValue(struct (widget.Value, event)) with
+        match tokens.TryGetValue(struct (widget.Packed, event)) with
         | true, token -> Some token
         | _ -> None
 
@@ -36,13 +36,13 @@ module private EventTokens =
 
 /// The delegate currently installed for each (window, event).
 module private WindowEventTokens =
-    let private tokens = Dictionary<struct (uint32 * string), obj>()
+    let private tokens = Dictionary<struct (uint64 * string), obj>()
 
     let rebind (window: Raven.Types.Window) (event: string) (token: obj) =
-        tokens[struct (window.Value, event)] <- token
+        tokens[struct (window.Packed, event)] <- token
 
     let unbind (window: Raven.Types.Window) (event: string) (token: obj) =
-        let key = struct (window.Value, event)
+        let key = struct (window.Packed, event)
         match tokens.TryGetValue key with
         | true, current when obj.ReferenceEquals(current, token) ->
             tokens.Remove key |> ignore
@@ -74,13 +74,13 @@ module private CoreEventTokens =
 /// The delegate currently installed for each (resource, event). A stale
 /// subscription must not clear the delegate of a newer one.
 module private ResourceEventTokens =
-    let private tokens = Dictionary<struct (uint32 * string), obj>()
+    let private tokens = Dictionary<struct (uint64 * string), obj>()
 
     let rebind (resource: Raven.Types.Resource) (event: string) (token: obj) =
-        tokens[struct (resource.Value, event)] <- token
+        tokens[struct (resource.Packed, event)] <- token
 
     let unbind (resource: Raven.Types.Resource) (event: string) (token: obj) =
-        let key = struct (resource.Value, event)
+        let key = struct (resource.Packed, event)
         match tokens.TryGetValue key with
         | true, current when obj.ReferenceEquals(current, token) ->
             tokens.Remove key |> ignore
@@ -88,7 +88,7 @@ module private ResourceEventTokens =
         | _ -> false
 
     let find (resource: Raven.Types.Resource) (event: string) : obj option =
-        match tokens.TryGetValue(struct (resource.Value, event)) with
+        match tokens.TryGetValue(struct (resource.Packed, event)) with
         | true, token -> Some token
         | _ -> None
 
@@ -212,1105 +212,1433 @@ module Button =
 
     /// Called when the button is clicked.
     let onClicked (button: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ButtonClickedCallback(fun _button _user_data ->
-                Runtime.protect "button clicked" (fun () -> handler ()))
-        let token = callback :> obj
-        EventTokens.rebind button "clicked" token
-        Raven.Raw.Rbutton_set_clicked_callback(button.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind button "clicked" token then
-                Raven.Raw.Rbutton_set_clicked_callback(button.Value, null, 0n)) :> IDisposable
+        if not button.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ButtonClickedCallback(fun _button _user_data ->
+                    Runtime.protect "button clicked" (fun () -> handler ()))
+            let token = callback :> obj
+            EventTokens.rebind button "clicked" token
+            Raven.Raw.Rbutton_set_clicked_callback(button.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind button "clicked" token then
+                    if button.IsCurrent then
+                        Raven.Raw.Rbutton_set_clicked_callback(button.Value, null, 0n)) :> IDisposable
 
 module Checkbox =
 
     /// Called when the checked state changes.
     let onChanged (checkbox: Raven.Types.Widget) (handler: bool -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.CheckboxChangedCallback(fun _checkbox ``checked`` _user_data ->
-                Runtime.protect "checkbox changed" (fun () -> handler ((``checked`` <> 0))))
-        let token = callback :> obj
-        EventTokens.rebind checkbox "changed" token
-        Raven.Raw.Rcheckbox_set_changed_callback(checkbox.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind checkbox "changed" token then
-                Raven.Raw.Rcheckbox_set_changed_callback(checkbox.Value, null, 0n)) :> IDisposable
+        if not checkbox.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.CheckboxChangedCallback(fun _checkbox ``checked`` _user_data ->
+                    Runtime.protect "checkbox changed" (fun () -> handler ((``checked`` <> 0))))
+            let token = callback :> obj
+            EventTokens.rebind checkbox "changed" token
+            Raven.Raw.Rcheckbox_set_changed_callback(checkbox.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind checkbox "changed" token then
+                    if checkbox.IsCurrent then
+                        Raven.Raw.Rcheckbox_set_changed_callback(checkbox.Value, null, 0n)) :> IDisposable
 
 module Slider =
 
     /// Called when the value changes.
     let onChanged (slider: Raven.Types.Widget) (handler: float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.SliderChangedCallback(fun _slider value _user_data ->
-                Runtime.protect "slider changed" (fun () -> handler (value)))
-        let token = callback :> obj
-        EventTokens.rebind slider "changed" token
-        Raven.Raw.Rslider_set_changed_callback(slider.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind slider "changed" token then
-                Raven.Raw.Rslider_set_changed_callback(slider.Value, null, 0n)) :> IDisposable
+        if not slider.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.SliderChangedCallback(fun _slider value _user_data ->
+                    Runtime.protect "slider changed" (fun () -> handler (value)))
+            let token = callback :> obj
+            EventTokens.rebind slider "changed" token
+            Raven.Raw.Rslider_set_changed_callback(slider.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind slider "changed" token then
+                    if slider.IsCurrent then
+                        Raven.Raw.Rslider_set_changed_callback(slider.Value, null, 0n)) :> IDisposable
 
 module TextInput =
 
     /// Called on every edit.
     let onChanged (textInput: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TextChangedCallback(fun _text_input text _user_data ->
-                Runtime.protect "textinput changed" (fun () -> handler (Runtime.text text)))
-        let token = callback :> obj
-        EventTokens.rebind textInput "changed" token
-        Raven.Raw.Rtext_input_set_changed_callback(textInput.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind textInput "changed" token then
-                Raven.Raw.Rtext_input_set_changed_callback(textInput.Value, null, 0n)) :> IDisposable
+        if not textInput.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TextChangedCallback(fun _text_input text _user_data ->
+                    Runtime.protect "textinput changed" (fun () -> handler (Runtime.text text)))
+            let token = callback :> obj
+            EventTokens.rebind textInput "changed" token
+            Raven.Raw.Rtext_input_set_changed_callback(textInput.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind textInput "changed" token then
+                    if textInput.IsCurrent then
+                        Raven.Raw.Rtext_input_set_changed_callback(textInput.Value, null, 0n)) :> IDisposable
 
     /// Called when Enter is pressed.
     let onCommitted (textInput: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TextChangedCallback(fun _text_input text _user_data ->
-                Runtime.protect "textinput committed" (fun () -> handler (Runtime.text text)))
-        let token = callback :> obj
-        EventTokens.rebind textInput "committed" token
-        Raven.Raw.Rtext_input_set_committed_callback(textInput.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind textInput "committed" token then
-                Raven.Raw.Rtext_input_set_committed_callback(textInput.Value, null, 0n)) :> IDisposable
+        if not textInput.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TextChangedCallback(fun _text_input text _user_data ->
+                    Runtime.protect "textinput committed" (fun () -> handler (Runtime.text text)))
+            let token = callback :> obj
+            EventTokens.rebind textInput "committed" token
+            Raven.Raw.Rtext_input_set_committed_callback(textInput.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind textInput "committed" token then
+                    if textInput.IsCurrent then
+                        Raven.Raw.Rtext_input_set_committed_callback(textInput.Value, null, 0n)) :> IDisposable
 
 module TabView =
 
     /// Called when the active tab changes.
     let onChanged (tabView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TabChangedCallback(fun _tab_view index _user_data ->
-                Runtime.protect "tabview changed" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind tabView "changed" token
-        Raven.Raw.Rtab_view_set_changed_callback(tabView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind tabView "changed" token then
-                Raven.Raw.Rtab_view_set_changed_callback(tabView.Value, null, 0n)) :> IDisposable
+        if not tabView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TabChangedCallback(fun _tab_view index _user_data ->
+                    Runtime.protect "tabview changed" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind tabView "changed" token
+            Raven.Raw.Rtab_view_set_changed_callback(tabView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind tabView "changed" token then
+                    if tabView.IsCurrent then
+                        Raven.Raw.Rtab_view_set_changed_callback(tabView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user closes a tab; return true to delete its page now.
     let onClose (tabView: Raven.Types.Widget) (handler: int -> Raven.Types.Widget -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.TabCloseCallback(fun _tab_view index content _user_data ->
-                Runtime.protectRet 0 "tabview close" (fun () -> if handler (index) (Raven.Types.Widget content) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind tabView "close" token
-        Raven.Raw.Rtab_view_set_close_callback(tabView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind tabView "close" token then
-                Raven.Raw.Rtab_view_set_close_callback(tabView.Value, null, 0n)) :> IDisposable
+        if not tabView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TabCloseCallback(fun _tab_view index content _user_data ->
+                    Runtime.protectRet 0 "tabview close" (fun () -> if handler (index) (Raven.Types.Widget.FromRaw content) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind tabView "close" token
+            Raven.Raw.Rtab_view_set_close_callback(tabView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind tabView "close" token then
+                    if tabView.IsCurrent then
+                        Raven.Raw.Rtab_view_set_close_callback(tabView.Value, null, 0n)) :> IDisposable
 
 module SpinBox =
 
     /// Called when the value changes.
     let onChanged (spinBox: Raven.Types.Widget) (handler: float -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.SpinBoxChangedCallback(fun _spin_box value _user_data ->
-                Runtime.protect "spinbox changed" (fun () -> handler (value)))
-        let token = callback :> obj
-        EventTokens.rebind spinBox "changed" token
-        Raven.Raw.Rspin_box_set_changed_callback(spinBox.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind spinBox "changed" token then
-                Raven.Raw.Rspin_box_set_changed_callback(spinBox.Value, null, 0n)) :> IDisposable
+        if not spinBox.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.SpinBoxChangedCallback(fun _spin_box value _user_data ->
+                    Runtime.protect "spinbox changed" (fun () -> handler (value)))
+            let token = callback :> obj
+            EventTokens.rebind spinBox "changed" token
+            Raven.Raw.Rspin_box_set_changed_callback(spinBox.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind spinBox "changed" token then
+                    if spinBox.IsCurrent then
+                        Raven.Raw.Rspin_box_set_changed_callback(spinBox.Value, null, 0n)) :> IDisposable
 
 module ComboBox =
 
     /// Called when the selected item changes.
     let onChanged (comboBox: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ComboBoxChangedCallback(fun _combo_box index _user_data ->
-                Runtime.protect "combobox changed" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind comboBox "changed" token
-        Raven.Raw.Rcombo_box_set_changed_callback(comboBox.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind comboBox "changed" token then
-                Raven.Raw.Rcombo_box_set_changed_callback(comboBox.Value, null, 0n)) :> IDisposable
+        if not comboBox.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ComboBoxChangedCallback(fun _combo_box index _user_data ->
+                    Runtime.protect "combobox changed" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind comboBox "changed" token
+            Raven.Raw.Rcombo_box_set_changed_callback(comboBox.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind comboBox "changed" token then
+                    if comboBox.IsCurrent then
+                        Raven.Raw.Rcombo_box_set_changed_callback(comboBox.Value, null, 0n)) :> IDisposable
 
     /// Called each time the user changes the text of an editable or searchable combo box.
     let onTextChanged (comboBox: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ComboBoxTextCallback(fun _combo_box text _user_data ->
-                Runtime.protect "combobox textChanged" (fun () -> handler (Runtime.text text)))
-        let token = callback :> obj
-        EventTokens.rebind comboBox "textChanged" token
-        Raven.Raw.Rcombo_box_set_text_changed_callback(comboBox.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind comboBox "textChanged" token then
-                Raven.Raw.Rcombo_box_set_text_changed_callback(comboBox.Value, null, 0n)) :> IDisposable
+        if not comboBox.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ComboBoxTextCallback(fun _combo_box text _user_data ->
+                    Runtime.protect "combobox textChanged" (fun () -> handler (Runtime.text text)))
+            let token = callback :> obj
+            EventTokens.rebind comboBox "textChanged" token
+            Raven.Raw.Rcombo_box_set_text_changed_callback(comboBox.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind comboBox "textChanged" token then
+                    if comboBox.IsCurrent then
+                        Raven.Raw.Rcombo_box_set_text_changed_callback(comboBox.Value, null, 0n)) :> IDisposable
 
 module DatePicker =
 
     /// Called when the user chooses a date.
     let onChanged (datePicker: Raven.Types.Widget) (handler: int -> int -> int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.DateChangedCallback(fun _date_picker year month day _user_data ->
-                Runtime.protect "datepicker changed" (fun () -> handler (year) (month) (day)))
-        let token = callback :> obj
-        EventTokens.rebind datePicker "changed" token
-        Raven.Raw.Rdate_picker_set_changed_callback(datePicker.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind datePicker "changed" token then
-                Raven.Raw.Rdate_picker_set_changed_callback(datePicker.Value, null, 0n)) :> IDisposable
+        if not datePicker.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.DateChangedCallback(fun _date_picker year month day _user_data ->
+                    Runtime.protect "datepicker changed" (fun () -> handler (year) (month) (day)))
+            let token = callback :> obj
+            EventTokens.rebind datePicker "changed" token
+            Raven.Raw.Rdate_picker_set_changed_callback(datePicker.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind datePicker "changed" token then
+                    if datePicker.IsCurrent then
+                        Raven.Raw.Rdate_picker_set_changed_callback(datePicker.Value, null, 0n)) :> IDisposable
 
 module TimePicker =
 
     /// Called when the user changes the time.
     let onChanged (timePicker: Raven.Types.Widget) (handler: int -> int -> int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TimeChangedCallback(fun _time_picker hour minute second _user_data ->
-                Runtime.protect "timepicker changed" (fun () -> handler (hour) (minute) (second)))
-        let token = callback :> obj
-        EventTokens.rebind timePicker "changed" token
-        Raven.Raw.Rtime_picker_set_changed_callback(timePicker.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind timePicker "changed" token then
-                Raven.Raw.Rtime_picker_set_changed_callback(timePicker.Value, null, 0n)) :> IDisposable
+        if not timePicker.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TimeChangedCallback(fun _time_picker hour minute second _user_data ->
+                    Runtime.protect "timepicker changed" (fun () -> handler (hour) (minute) (second)))
+            let token = callback :> obj
+            EventTokens.rebind timePicker "changed" token
+            Raven.Raw.Rtime_picker_set_changed_callback(timePicker.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind timePicker "changed" token then
+                    if timePicker.IsCurrent then
+                        Raven.Raw.Rtime_picker_set_changed_callback(timePicker.Value, null, 0n)) :> IDisposable
 
 module Rating =
 
     /// Called when the user changes the score.
     let onChanged (rating: Raven.Types.Widget) (handler: float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.RatingChangedCallback(fun _rating value _user_data ->
-                Runtime.protect "rating changed" (fun () -> handler (value)))
-        let token = callback :> obj
-        EventTokens.rebind rating "changed" token
-        Raven.Raw.Rrating_set_changed_callback(rating.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind rating "changed" token then
-                Raven.Raw.Rrating_set_changed_callback(rating.Value, null, 0n)) :> IDisposable
+        if not rating.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.RatingChangedCallback(fun _rating value _user_data ->
+                    Runtime.protect "rating changed" (fun () -> handler (value)))
+            let token = callback :> obj
+            EventTokens.rebind rating "changed" token
+            Raven.Raw.Rrating_set_changed_callback(rating.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind rating "changed" token then
+                    if rating.IsCurrent then
+                        Raven.Raw.Rrating_set_changed_callback(rating.Value, null, 0n)) :> IDisposable
 
 module Pagination =
 
     /// Called when the user goes to another page.
     let onChanged (pagination: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.PageChangedCallback(fun _pagination page _user_data ->
-                Runtime.protect "pagination changed" (fun () -> handler (page)))
-        let token = callback :> obj
-        EventTokens.rebind pagination "changed" token
-        Raven.Raw.Rpagination_set_changed_callback(pagination.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind pagination "changed" token then
-                Raven.Raw.Rpagination_set_changed_callback(pagination.Value, null, 0n)) :> IDisposable
+        if not pagination.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.PageChangedCallback(fun _pagination page _user_data ->
+                    Runtime.protect "pagination changed" (fun () -> handler (page)))
+            let token = callback :> obj
+            EventTokens.rebind pagination "changed" token
+            Raven.Raw.Rpagination_set_changed_callback(pagination.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind pagination "changed" token then
+                    if pagination.IsCurrent then
+                        Raven.Raw.Rpagination_set_changed_callback(pagination.Value, null, 0n)) :> IDisposable
 
 module Breadcrumb =
 
     /// Called when the user clicks an item.
     let onClicked (breadcrumb: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.BreadcrumbCallback(fun _breadcrumb index _user_data ->
-                Runtime.protect "breadcrumb clicked" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind breadcrumb "clicked" token
-        Raven.Raw.Rbreadcrumb_set_clicked_callback(breadcrumb.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind breadcrumb "clicked" token then
-                Raven.Raw.Rbreadcrumb_set_clicked_callback(breadcrumb.Value, null, 0n)) :> IDisposable
+        if not breadcrumb.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.BreadcrumbCallback(fun _breadcrumb index _user_data ->
+                    Runtime.protect "breadcrumb clicked" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind breadcrumb "clicked" token
+            Raven.Raw.Rbreadcrumb_set_clicked_callback(breadcrumb.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind breadcrumb "clicked" token then
+                    if breadcrumb.IsCurrent then
+                        Raven.Raw.Rbreadcrumb_set_clicked_callback(breadcrumb.Value, null, 0n)) :> IDisposable
 
 module ColorPicker =
 
     /// Called each time the user changes the color.
     let onChanged (colorPicker: Raven.Types.Widget) (handler: float32 -> float32 -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ColorChangedCallback(fun _picker r g b a _user_data ->
-                Runtime.protect "colorpicker changed" (fun () -> handler (r) (g) (b) (a)))
-        let token = callback :> obj
-        EventTokens.rebind colorPicker "changed" token
-        Raven.Raw.Rcolor_picker_set_changed_callback(colorPicker.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind colorPicker "changed" token then
-                Raven.Raw.Rcolor_picker_set_changed_callback(colorPicker.Value, null, 0n)) :> IDisposable
+        if not colorPicker.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ColorChangedCallback(fun _picker r g b a _user_data ->
+                    Runtime.protect "colorpicker changed" (fun () -> handler (r) (g) (b) (a)))
+            let token = callback :> obj
+            EventTokens.rebind colorPicker "changed" token
+            Raven.Raw.Rcolor_picker_set_changed_callback(colorPicker.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind colorPicker "changed" token then
+                    if colorPicker.IsCurrent then
+                        Raven.Raw.Rcolor_picker_set_changed_callback(colorPicker.Value, null, 0n)) :> IDisposable
 
 module Label =
 
     /// Called when the user clicks a link of a Markdown label.
     let onLink (label: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.LabelLinkCallback(fun _label url _user_data ->
-                Runtime.protect "label link" (fun () -> handler (Runtime.text url)))
-        let token = callback :> obj
-        EventTokens.rebind label "link" token
-        Raven.Raw.Rlabel_set_link_callback(label.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind label "link" token then
-                Raven.Raw.Rlabel_set_link_callback(label.Value, null, 0n)) :> IDisposable
+        if not label.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.LabelLinkCallback(fun _label url _user_data ->
+                    Runtime.protect "label link" (fun () -> handler (Runtime.text url)))
+            let token = callback :> obj
+            EventTokens.rebind label "link" token
+            Raven.Raw.Rlabel_set_link_callback(label.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind label "link" token then
+                    if label.IsCurrent then
+                        Raven.Raw.Rlabel_set_link_callback(label.Value, null, 0n)) :> IDisposable
 
 module Expander =
 
     /// Called when the expander unfolds or folds.
     let onChanged (expander: Raven.Types.Widget) (handler: bool -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ExpanderChangedCallback(fun _expander expanded _user_data ->
-                Runtime.protect "expander changed" (fun () -> handler ((expanded <> 0))))
-        let token = callback :> obj
-        EventTokens.rebind expander "changed" token
-        Raven.Raw.Rexpander_set_changed_callback(expander.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind expander "changed" token then
-                Raven.Raw.Rexpander_set_changed_callback(expander.Value, null, 0n)) :> IDisposable
+        if not expander.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ExpanderChangedCallback(fun _expander expanded _user_data ->
+                    Runtime.protect "expander changed" (fun () -> handler ((expanded <> 0))))
+            let token = callback :> obj
+            EventTokens.rebind expander "changed" token
+            Raven.Raw.Rexpander_set_changed_callback(expander.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind expander "changed" token then
+                    if expander.IsCurrent then
+                        Raven.Raw.Rexpander_set_changed_callback(expander.Value, null, 0n)) :> IDisposable
 
 module Image =
 
     /// Called when the animation stops after its last play.
     let onFinished (image: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ImageFinishedCallback(fun _image _user_data ->
-                Runtime.protect "image finished" (fun () -> handler ()))
-        let token = callback :> obj
-        EventTokens.rebind image "finished" token
-        Raven.Raw.Rimage_set_finished_callback(image.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind image "finished" token then
-                Raven.Raw.Rimage_set_finished_callback(image.Value, null, 0n)) :> IDisposable
+        if not image.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ImageFinishedCallback(fun _image _user_data ->
+                    Runtime.protect "image finished" (fun () -> handler ()))
+            let token = callback :> obj
+            EventTokens.rebind image "finished" token
+            Raven.Raw.Rimage_set_finished_callback(image.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind image "finished" token then
+                    if image.IsCurrent then
+                        Raven.Raw.Rimage_set_finished_callback(image.Value, null, 0n)) :> IDisposable
 
 module Toast =
 
     /// Called by the button of a message, which then hides.
     let onAction (toast: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ToastCallback(fun _toast _user_data ->
-                Runtime.protect "toast action" (fun () -> handler ()))
-        let token = callback :> obj
-        EventTokens.rebind toast "action" token
-        Raven.Raw.Rtoast_set_action_callback(toast.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind toast "action" token then
-                Raven.Raw.Rtoast_set_action_callback(toast.Value, null, 0n)) :> IDisposable
+        if not toast.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ToastCallback(fun _toast _user_data ->
+                    Runtime.protect "toast action" (fun () -> handler ()))
+            let token = callback :> obj
+            EventTokens.rebind toast "action" token
+            Raven.Raw.Rtoast_set_action_callback(toast.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind toast "action" token then
+                    if toast.IsCurrent then
+                        Raven.Raw.Rtoast_set_action_callback(toast.Value, null, 0n)) :> IDisposable
 
 module ListView =
 
     /// Called when the selected row changes.
     let onSelectionChanged (listView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ListEventCallback(fun _list_view index _user_data ->
-                Runtime.protect "listview selectionChanged" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind listView "selectionChanged" token
-        Raven.Raw.Rlist_view_set_selection_changed_callback(listView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind listView "selectionChanged" token then
-                Raven.Raw.Rlist_view_set_selection_changed_callback(listView.Value, null, 0n)) :> IDisposable
+        if not listView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ListEventCallback(fun _list_view index _user_data ->
+                    Runtime.protect "listview selectionChanged" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind listView "selectionChanged" token
+            Raven.Raw.Rlist_view_set_selection_changed_callback(listView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind listView "selectionChanged" token then
+                    if listView.IsCurrent then
+                        Raven.Raw.Rlist_view_set_selection_changed_callback(listView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user activates a row.
     let onActivated (listView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ListEventCallback(fun _list_view index _user_data ->
-                Runtime.protect "listview activated" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind listView "activated" token
-        Raven.Raw.Rlist_view_set_activated_callback(listView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind listView "activated" token then
-                Raven.Raw.Rlist_view_set_activated_callback(listView.Value, null, 0n)) :> IDisposable
+        if not listView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ListEventCallback(fun _list_view index _user_data ->
+                    Runtime.protect "listview activated" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind listView "activated" token
+            Raven.Raw.Rlist_view_set_activated_callback(listView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind listView "activated" token then
+                    if listView.IsCurrent then
+                        Raven.Raw.Rlist_view_set_activated_callback(listView.Value, null, 0n)) :> IDisposable
 
     /// Called for each row the list draws to choose the color of its text; ValueSome sets it and ValueNone keeps the theme's.
     let onItemColor (listView: Raven.Types.Widget) (handler: int -> Raven.Types.Color voption) : IDisposable =
-        let callback =
-            Raven.Raw.ListItemColorCallback(fun _list_view index r g b a _user_data ->
-                Runtime.protectRet 0 "listview itemColor" (fun () ->
-                    match handler (index) with
-                    | ValueSome color ->
-                        NativePtr.write (NativePtr.ofNativeInt<float32> r) color.R
-                        NativePtr.write (NativePtr.ofNativeInt<float32> g) color.G
-                        NativePtr.write (NativePtr.ofNativeInt<float32> b) color.B
-                        NativePtr.write (NativePtr.ofNativeInt<float32> a) color.A
-                        1
-                    | ValueNone -> 0))
-        let token = callback :> obj
-        EventTokens.rebind listView "itemColor" token
-        Raven.Raw.Rlist_view_set_item_color_callback(listView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind listView "itemColor" token then
-                Raven.Raw.Rlist_view_set_item_color_callback(listView.Value, null, 0n)) :> IDisposable
+        if not listView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ListItemColorCallback(fun _list_view index r g b a _user_data ->
+                    Runtime.protectRet 0 "listview itemColor" (fun () ->
+                        match handler (index) with
+                        | ValueSome color ->
+                            NativePtr.write (NativePtr.ofNativeInt<float32> r) color.R
+                            NativePtr.write (NativePtr.ofNativeInt<float32> g) color.G
+                            NativePtr.write (NativePtr.ofNativeInt<float32> b) color.B
+                            NativePtr.write (NativePtr.ofNativeInt<float32> a) color.A
+                            1
+                        | ValueNone -> 0))
+            let token = callback :> obj
+            EventTokens.rebind listView "itemColor" token
+            Raven.Raw.Rlist_view_set_item_color_callback(listView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind listView "itemColor" token then
+                    if listView.IsCurrent then
+                        Raven.Raw.Rlist_view_set_item_color_callback(listView.Value, null, 0n)) :> IDisposable
 
 module TreeView =
 
     /// Called when the selected item changes.
     let onSelectionChanged (treeView: Raven.Types.Widget) (handler: Raven.Types.Widget -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TreeEventCallback(fun _tree_view item _user_data ->
-                Runtime.protect "treeview selectionChanged" (fun () -> handler (Raven.Types.Widget item)))
-        let token = callback :> obj
-        EventTokens.rebind treeView "selectionChanged" token
-        Raven.Raw.Rtree_view_set_selection_changed_callback(treeView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind treeView "selectionChanged" token then
-                Raven.Raw.Rtree_view_set_selection_changed_callback(treeView.Value, null, 0n)) :> IDisposable
+        if not treeView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TreeEventCallback(fun _tree_view item _user_data ->
+                    Runtime.protect "treeview selectionChanged" (fun () -> handler (Raven.Types.Widget.FromRaw item)))
+            let token = callback :> obj
+            EventTokens.rebind treeView "selectionChanged" token
+            Raven.Raw.Rtree_view_set_selection_changed_callback(treeView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind treeView "selectionChanged" token then
+                    if treeView.IsCurrent then
+                        Raven.Raw.Rtree_view_set_selection_changed_callback(treeView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user asks for the context menu of an item.
     let onContext (treeView: Raven.Types.Widget) (handler: Raven.Types.Widget -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TreeContextCallback(fun _tree_view item x y _user_data ->
-                Runtime.protect "treeview context" (fun () -> handler (Raven.Types.Widget item) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind treeView "context" token
-        Raven.Raw.Rtree_view_set_context_callback(treeView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind treeView "context" token then
-                Raven.Raw.Rtree_view_set_context_callback(treeView.Value, null, 0n)) :> IDisposable
+        if not treeView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TreeContextCallback(fun _tree_view item x y _user_data ->
+                    Runtime.protect "treeview context" (fun () -> handler (Raven.Types.Widget.FromRaw item) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind treeView "context" token
+            Raven.Raw.Rtree_view_set_context_callback(treeView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind treeView "context" token then
+                    if treeView.IsCurrent then
+                        Raven.Raw.Rtree_view_set_context_callback(treeView.Value, null, 0n)) :> IDisposable
 
     /// Called on double click or Enter; this also fires the action of the widget.
     let onActivated (treeView: Raven.Types.Widget) (handler: Raven.Types.Widget -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TreeEventCallback(fun _tree_view item _user_data ->
-                Runtime.protect "treeview activated" (fun () -> handler (Raven.Types.Widget item)))
-        let token = callback :> obj
-        EventTokens.rebind treeView "activated" token
-        Raven.Raw.Rtree_view_set_activated_callback(treeView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind treeView "activated" token then
-                Raven.Raw.Rtree_view_set_activated_callback(treeView.Value, null, 0n)) :> IDisposable
+        if not treeView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TreeEventCallback(fun _tree_view item _user_data ->
+                    Runtime.protect "treeview activated" (fun () -> handler (Raven.Types.Widget.FromRaw item)))
+            let token = callback :> obj
+            EventTokens.rebind treeView "activated" token
+            Raven.Raw.Rtree_view_set_activated_callback(treeView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind treeView "activated" token then
+                    if treeView.IsCurrent then
+                        Raven.Raw.Rtree_view_set_activated_callback(treeView.Value, null, 0n)) :> IDisposable
 
 module Table =
 
     /// Called when the selected row changes.
     let onSelectionChanged (table: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TableEventCallback(fun _table row _user_data ->
-                Runtime.protect "table selectionChanged" (fun () -> handler (row)))
-        let token = callback :> obj
-        EventTokens.rebind table "selectionChanged" token
-        Raven.Raw.Rtable_set_selection_changed_callback(table.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind table "selectionChanged" token then
-                Raven.Raw.Rtable_set_selection_changed_callback(table.Value, null, 0n)) :> IDisposable
+        if not table.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TableEventCallback(fun _table row _user_data ->
+                    Runtime.protect "table selectionChanged" (fun () -> handler (row)))
+            let token = callback :> obj
+            EventTokens.rebind table "selectionChanged" token
+            Raven.Raw.Rtable_set_selection_changed_callback(table.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind table "selectionChanged" token then
+                    if table.IsCurrent then
+                        Raven.Raw.Rtable_set_selection_changed_callback(table.Value, null, 0n)) :> IDisposable
 
     /// Called when the user sorts a column.
     let onSort (table: Raven.Types.Widget) (handler: int -> bool -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TableSortCallback(fun _table column descending _user_data ->
-                Runtime.protect "table sort" (fun () -> handler (column) ((descending <> 0))))
-        let token = callback :> obj
-        EventTokens.rebind table "sort" token
-        Raven.Raw.Rtable_set_sort_callback(table.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind table "sort" token then
-                Raven.Raw.Rtable_set_sort_callback(table.Value, null, 0n)) :> IDisposable
+        if not table.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TableSortCallback(fun _table column descending _user_data ->
+                    Runtime.protect "table sort" (fun () -> handler (column) ((descending <> 0))))
+            let token = callback :> obj
+            EventTokens.rebind table "sort" token
+            Raven.Raw.Rtable_set_sort_callback(table.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind table "sort" token then
+                    if table.IsCurrent then
+                        Raven.Raw.Rtable_set_sort_callback(table.Value, null, 0n)) :> IDisposable
 
     /// Called when an edit of a cell ends; returns whether the value is accepted.
     let onCellEdited (table: Raven.Types.Widget) (handler: int -> int -> string -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.TableCellEditedCallback(fun _table row column text _user_data ->
-                Runtime.protectRet 0 "table cellEdited" (fun () -> if handler (row) (column) (Runtime.text text) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind table "cellEdited" token
-        Raven.Raw.Rtable_set_cell_edited_callback(table.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind table "cellEdited" token then
-                Raven.Raw.Rtable_set_cell_edited_callback(table.Value, null, 0n)) :> IDisposable
+        if not table.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TableCellEditedCallback(fun _table row column text _user_data ->
+                    Runtime.protectRet 0 "table cellEdited" (fun () -> if handler (row) (column) (Runtime.text text) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind table "cellEdited" token
+            Raven.Raw.Rtable_set_cell_edited_callback(table.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind table "cellEdited" token then
+                    if table.IsCurrent then
+                        Raven.Raw.Rtable_set_cell_edited_callback(table.Value, null, 0n)) :> IDisposable
 
     /// Called for each cell the table draws to choose the color of its text; ValueSome sets it and ValueNone keeps the theme's.
     let onCellColor (table: Raven.Types.Widget) (handler: int -> int -> Raven.Types.Color voption) : IDisposable =
-        let callback =
-            Raven.Raw.TableCellColorCallback(fun _table row column r g b a _user_data ->
-                Runtime.protectRet 0 "table cellColor" (fun () ->
-                    match handler (row) (column) with
-                    | ValueSome color ->
-                        NativePtr.write (NativePtr.ofNativeInt<float32> r) color.R
-                        NativePtr.write (NativePtr.ofNativeInt<float32> g) color.G
-                        NativePtr.write (NativePtr.ofNativeInt<float32> b) color.B
-                        NativePtr.write (NativePtr.ofNativeInt<float32> a) color.A
-                        1
-                    | ValueNone -> 0))
-        let token = callback :> obj
-        EventTokens.rebind table "cellColor" token
-        Raven.Raw.Rtable_set_cell_color_callback(table.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind table "cellColor" token then
-                Raven.Raw.Rtable_set_cell_color_callback(table.Value, null, 0n)) :> IDisposable
+        if not table.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TableCellColorCallback(fun _table row column r g b a _user_data ->
+                    Runtime.protectRet 0 "table cellColor" (fun () ->
+                        match handler (row) (column) with
+                        | ValueSome color ->
+                            NativePtr.write (NativePtr.ofNativeInt<float32> r) color.R
+                            NativePtr.write (NativePtr.ofNativeInt<float32> g) color.G
+                            NativePtr.write (NativePtr.ofNativeInt<float32> b) color.B
+                            NativePtr.write (NativePtr.ofNativeInt<float32> a) color.A
+                            1
+                        | ValueNone -> 0))
+            let token = callback :> obj
+            EventTokens.rebind table "cellColor" token
+            Raven.Raw.Rtable_set_cell_color_callback(table.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind table "cellColor" token then
+                    if table.IsCurrent then
+                        Raven.Raw.Rtable_set_cell_color_callback(table.Value, null, 0n)) :> IDisposable
 
     /// Called on double click or Enter; this also fires the action of the widget.
     let onActivated (table: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TableEventCallback(fun _table row _user_data ->
-                Runtime.protect "table activated" (fun () -> handler (row)))
-        let token = callback :> obj
-        EventTokens.rebind table "activated" token
-        Raven.Raw.Rtable_set_activated_callback(table.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind table "activated" token then
-                Raven.Raw.Rtable_set_activated_callback(table.Value, null, 0n)) :> IDisposable
+        if not table.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TableEventCallback(fun _table row _user_data ->
+                    Runtime.protect "table activated" (fun () -> handler (row)))
+            let token = callback :> obj
+            EventTokens.rebind table "activated" token
+            Raven.Raw.Rtable_set_activated_callback(table.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind table "activated" token then
+                    if table.IsCurrent then
+                        Raven.Raw.Rtable_set_activated_callback(table.Value, null, 0n)) :> IDisposable
 
 module MenuItem =
 
     /// Called when the item is chosen.
     let onClicked (item: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.MenuItemClickedCallback(fun _item _user_data ->
-                Runtime.protect "menuitem clicked" (fun () -> handler ()))
-        let token = callback :> obj
-        EventTokens.rebind item "clicked" token
-        Raven.Raw.Rmenu_item_set_clicked_callback(item.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind item "clicked" token then
-                Raven.Raw.Rmenu_item_set_clicked_callback(item.Value, null, 0n)) :> IDisposable
+        if not item.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.MenuItemClickedCallback(fun _item _user_data ->
+                    Runtime.protect "menuitem clicked" (fun () -> handler ()))
+            let token = callback :> obj
+            EventTokens.rebind item "clicked" token
+            Raven.Raw.Rmenu_item_set_clicked_callback(item.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind item "clicked" token then
+                    if item.IsCurrent then
+                        Raven.Raw.Rmenu_item_set_clicked_callback(item.Value, null, 0n)) :> IDisposable
 
 module TileView =
 
     /// Called when the selected tile changes.
     let onSelectionChanged (tileView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TileEventCallback(fun _tile_view index _user_data ->
-                Runtime.protect "tileview selectionChanged" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind tileView "selectionChanged" token
-        Raven.Raw.Rtile_view_set_selection_changed_callback(tileView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind tileView "selectionChanged" token then
-                Raven.Raw.Rtile_view_set_selection_changed_callback(tileView.Value, null, 0n)) :> IDisposable
+        if not tileView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TileEventCallback(fun _tile_view index _user_data ->
+                    Runtime.protect "tileview selectionChanged" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind tileView "selectionChanged" token
+            Raven.Raw.Rtile_view_set_selection_changed_callback(tileView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind tileView "selectionChanged" token then
+                    if tileView.IsCurrent then
+                        Raven.Raw.Rtile_view_set_selection_changed_callback(tileView.Value, null, 0n)) :> IDisposable
 
     /// Called on double click or Enter; this also fires the action of the widget.
     let onActivated (tileView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TileEventCallback(fun _tile_view index _user_data ->
-                Runtime.protect "tileview activated" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind tileView "activated" token
-        Raven.Raw.Rtile_view_set_activated_callback(tileView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind tileView "activated" token then
-                Raven.Raw.Rtile_view_set_activated_callback(tileView.Value, null, 0n)) :> IDisposable
+        if not tileView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TileEventCallback(fun _tile_view index _user_data ->
+                    Runtime.protect "tileview activated" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind tileView "activated" token
+            Raven.Raw.Rtile_view_set_activated_callback(tileView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind tileView "activated" token then
+                    if tileView.IsCurrent then
+                        Raven.Raw.Rtile_view_set_activated_callback(tileView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user asks for the context menu of a tile.
     let onContext (tileView: Raven.Types.Widget) (handler: int -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TileContextCallback(fun _tile_view index x y _user_data ->
-                Runtime.protect "tileview context" (fun () -> handler (index) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind tileView "context" token
-        Raven.Raw.Rtile_view_set_context_callback(tileView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind tileView "context" token then
-                Raven.Raw.Rtile_view_set_context_callback(tileView.Value, null, 0n)) :> IDisposable
+        if not tileView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TileContextCallback(fun _tile_view index x y _user_data ->
+                    Runtime.protect "tileview context" (fun () -> handler (index) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind tileView "context" token
+            Raven.Raw.Rtile_view_set_context_callback(tileView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind tileView "context" token then
+                    if tileView.IsCurrent then
+                        Raven.Raw.Rtile_view_set_context_callback(tileView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user starts dragging the selected tiles out of the window.
     let onDragOut (tileView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TileEventCallback(fun _tile_view index _user_data ->
-                Runtime.protect "tileview dragOut" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind tileView "dragOut" token
-        Raven.Raw.Rtile_view_set_drag_out_callback(tileView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind tileView "dragOut" token then
-                Raven.Raw.Rtile_view_set_drag_out_callback(tileView.Value, null, 0n)) :> IDisposable
+        if not tileView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TileEventCallback(fun _tile_view index _user_data ->
+                    Runtime.protect "tileview dragOut" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind tileView "dragOut" token
+            Raven.Raw.Rtile_view_set_drag_out_callback(tileView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind tileView "dragOut" token then
+                    if tileView.IsCurrent then
+                        Raven.Raw.Rtile_view_set_drag_out_callback(tileView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user folds or unfolds a section; the index is the section.
     let onSectionToggled (tileView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TileEventCallback(fun _tile_view index _user_data ->
-                Runtime.protect "tileview sectionToggled" (fun () -> handler (index)))
-        let token = callback :> obj
-        EventTokens.rebind tileView "sectionToggled" token
-        Raven.Raw.Rtile_view_set_section_toggled_callback(tileView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind tileView "sectionToggled" token then
-                Raven.Raw.Rtile_view_set_section_toggled_callback(tileView.Value, null, 0n)) :> IDisposable
+        if not tileView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TileEventCallback(fun _tile_view index _user_data ->
+                    Runtime.protect "tileview sectionToggled" (fun () -> handler (index)))
+            let token = callback :> obj
+            EventTokens.rebind tileView "sectionToggled" token
+            Raven.Raw.Rtile_view_set_section_toggled_callback(tileView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind tileView "sectionToggled" token then
+                    if tileView.IsCurrent then
+                        Raven.Raw.Rtile_view_set_section_toggled_callback(tileView.Value, null, 0n)) :> IDisposable
 
     /// Called to give the data of a drag of the selected tiles instead of their indices; the returned text is copied by Raven.
     let onDragData (tileView: Raven.Types.Widget) (handler: unit -> string option) : IDisposable =
-        let mutable buffer = 0n
-        let callback =
-            Raven.Raw.TileDragDataCallback(fun _tile_view _user_data ->
-                Runtime.protectRet 0n "tileview dragData" (fun () ->
-                    let previous = buffer
-                    buffer <- 0n
-                    try
-                        match handler () with
-                        | Some text ->
-                            buffer <- Marshal.StringToCoTaskMemUTF8 text
-                            buffer
-                        | None -> 0n
-                    finally
-                        if previous <> 0n then
-                            Marshal.FreeCoTaskMem previous))
-        let token = callback :> obj
-        EventTokens.rebind tileView "dragData" token
-        Raven.Raw.Rtile_view_set_drag_data_callback(tileView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind tileView "dragData" token then
-                Raven.Raw.Rtile_view_set_drag_data_callback(tileView.Value, null, 0n)
-            if buffer <> 0n then
-                Marshal.FreeCoTaskMem buffer
-                buffer <- 0n) :> IDisposable
+        if not tileView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let mutable buffer = 0n
+            let callback =
+                Raven.Raw.TileDragDataCallback(fun _tile_view _user_data ->
+                    Runtime.protectRet 0n "tileview dragData" (fun () ->
+                        let previous = buffer
+                        buffer <- 0n
+                        try
+                            match handler () with
+                            | Some text ->
+                                buffer <- Marshal.StringToCoTaskMemUTF8 text
+                                buffer
+                            | None -> 0n
+                        finally
+                            if previous <> 0n then
+                                Marshal.FreeCoTaskMem previous))
+            let token = callback :> obj
+            EventTokens.rebind tileView "dragData" token
+            Raven.Raw.Rtile_view_set_drag_data_callback(tileView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind tileView "dragData" token then
+                    if tileView.IsCurrent then
+                        Raven.Raw.Rtile_view_set_drag_data_callback(tileView.Value, null, 0n)
+                if buffer <> 0n then
+                    Marshal.FreeCoTaskMem buffer
+                    buffer <- 0n) :> IDisposable
 
 module PlotView =
 
     /// Called when the visible range of the plot changes.
     let onViewChanged (plotView: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.PlotViewCallback(fun _plot _user_data ->
-                Runtime.protect "plotview viewChanged" (fun () -> handler ()))
-        let token = callback :> obj
-        EventTokens.rebind plotView "viewChanged" token
-        Raven.Raw.Rplot_set_view_changed_callback(plotView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind plotView "viewChanged" token then
-                Raven.Raw.Rplot_set_view_changed_callback(plotView.Value, null, 0n)) :> IDisposable
+        if not plotView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.PlotViewCallback(fun _plot _user_data ->
+                    Runtime.protect "plotview viewChanged" (fun () -> handler ()))
+            let token = callback :> obj
+            EventTokens.rebind plotView "viewChanged" token
+            Raven.Raw.Rplot_set_view_changed_callback(plotView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind plotView "viewChanged" token then
+                    if plotView.IsCurrent then
+                        Raven.Raw.Rplot_set_view_changed_callback(plotView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user drags a line of the plot.
     let onDragLine (plotView: Raven.Types.Widget) (handler: int -> float -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.PlotDragLineCallback(fun _plot line value _user_data ->
-                Runtime.protect "plotview dragLine" (fun () -> handler (line) (value)))
-        let token = callback :> obj
-        EventTokens.rebind plotView "dragLine" token
-        Raven.Raw.Rplot_set_drag_line_callback(plotView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind plotView "dragLine" token then
-                Raven.Raw.Rplot_set_drag_line_callback(plotView.Value, null, 0n)) :> IDisposable
+        if not plotView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.PlotDragLineCallback(fun _plot line value _user_data ->
+                    Runtime.protect "plotview dragLine" (fun () -> handler (line) (value)))
+            let token = callback :> obj
+            EventTokens.rebind plotView "dragLine" token
+            Raven.Raw.Rplot_set_drag_line_callback(plotView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind plotView "dragLine" token then
+                    if plotView.IsCurrent then
+                        Raven.Raw.Rplot_set_drag_line_callback(plotView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user shows or hides a series in the legend.
     let onSeriesToggled (plotView: Raven.Types.Widget) (handler: int -> bool -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.PlotSeriesCallback(fun _plot series visible _user_data ->
-                Runtime.protect "plotview seriesToggled" (fun () -> handler (series) ((visible <> 0))))
-        let token = callback :> obj
-        EventTokens.rebind plotView "seriesToggled" token
-        Raven.Raw.Rplot_set_series_toggled_callback(plotView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind plotView "seriesToggled" token then
-                Raven.Raw.Rplot_set_series_toggled_callback(plotView.Value, null, 0n)) :> IDisposable
+        if not plotView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.PlotSeriesCallback(fun _plot series visible _user_data ->
+                    Runtime.protect "plotview seriesToggled" (fun () -> handler (series) ((visible <> 0))))
+            let token = callback :> obj
+            EventTokens.rebind plotView "seriesToggled" token
+            Raven.Raw.Rplot_set_series_toggled_callback(plotView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind plotView "seriesToggled" token then
+                    if plotView.IsCurrent then
+                        Raven.Raw.Rplot_set_series_toggled_callback(plotView.Value, null, 0n)) :> IDisposable
 
 module Chart =
 
     /// Called when the user clicks a slice.
     let onSliceClicked (chart: Raven.Types.Widget) (handler: int -> bool -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ChartSliceCallback(fun _chart slice selected _user_data ->
-                Runtime.protect "chart sliceClicked" (fun () -> handler (slice) ((selected <> 0))))
-        let token = callback :> obj
-        EventTokens.rebind chart "sliceClicked" token
-        Raven.Raw.Rchart_set_slice_clicked_callback(chart.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind chart "sliceClicked" token then
-                Raven.Raw.Rchart_set_slice_clicked_callback(chart.Value, null, 0n)) :> IDisposable
+        if not chart.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ChartSliceCallback(fun _chart slice selected _user_data ->
+                    Runtime.protect "chart sliceClicked" (fun () -> handler (slice) ((selected <> 0))))
+            let token = callback :> obj
+            EventTokens.rebind chart "sliceClicked" token
+            Raven.Raw.Rchart_set_slice_clicked_callback(chart.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind chart "sliceClicked" token then
+                    if chart.IsCurrent then
+                        Raven.Raw.Rchart_set_slice_clicked_callback(chart.Value, null, 0n)) :> IDisposable
 
     /// Called when the user clicks a cell of a heatmap.
     let onCellClicked (chart: Raven.Types.Widget) (handler: int -> int -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ChartCellCallback(fun _chart row column value _user_data ->
-                Runtime.protect "chart cellClicked" (fun () -> handler (row) (column) (value)))
-        let token = callback :> obj
-        EventTokens.rebind chart "cellClicked" token
-        Raven.Raw.Rchart_set_cell_clicked_callback(chart.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind chart "cellClicked" token then
-                Raven.Raw.Rchart_set_cell_clicked_callback(chart.Value, null, 0n)) :> IDisposable
+        if not chart.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ChartCellCallback(fun _chart row column value _user_data ->
+                    Runtime.protect "chart cellClicked" (fun () -> handler (row) (column) (value)))
+            let token = callback :> obj
+            EventTokens.rebind chart "cellClicked" token
+            Raven.Raw.Rchart_set_cell_clicked_callback(chart.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind chart "cellClicked" token then
+                    if chart.IsCurrent then
+                        Raven.Raw.Rchart_set_cell_clicked_callback(chart.Value, null, 0n)) :> IDisposable
 
 module PdfView =
 
     /// Called when the shown page changes.
     let onPageChanged (pdfView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.PdfPageChangedCallback(fun _view page _user_data ->
-                Runtime.protect "pdfview pageChanged" (fun () -> handler (page)))
-        let token = callback :> obj
-        EventTokens.rebind pdfView "pageChanged" token
-        Raven.Raw.Rpdf_view_set_page_changed_callback(pdfView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind pdfView "pageChanged" token then
-                Raven.Raw.Rpdf_view_set_page_changed_callback(pdfView.Value, null, 0n)) :> IDisposable
+        if not pdfView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.PdfPageChangedCallback(fun _view page _user_data ->
+                    Runtime.protect "pdfview pageChanged" (fun () -> handler (page)))
+            let token = callback :> obj
+            EventTokens.rebind pdfView "pageChanged" token
+            Raven.Raw.Rpdf_view_set_page_changed_callback(pdfView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind pdfView "pageChanged" token then
+                    if pdfView.IsCurrent then
+                        Raven.Raw.Rpdf_view_set_page_changed_callback(pdfView.Value, null, 0n)) :> IDisposable
 
 module Carousel =
 
     /// Called when the shown page changes.
     let onPageChanged (carousel: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.CarouselPageChangedCallback(fun _carousel page _user_data ->
-                Runtime.protect "carousel pageChanged" (fun () -> handler (page)))
-        let token = callback :> obj
-        EventTokens.rebind carousel "pageChanged" token
-        Raven.Raw.Rcarousel_set_page_changed_callback(carousel.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind carousel "pageChanged" token then
-                Raven.Raw.Rcarousel_set_page_changed_callback(carousel.Value, null, 0n)) :> IDisposable
+        if not carousel.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.CarouselPageChangedCallback(fun _carousel page _user_data ->
+                    Runtime.protect "carousel pageChanged" (fun () -> handler (page)))
+            let token = callback :> obj
+            EventTokens.rebind carousel "pageChanged" token
+            Raven.Raw.Rcarousel_set_page_changed_callback(carousel.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind carousel "pageChanged" token then
+                    if carousel.IsCurrent then
+                        Raven.Raw.Rcarousel_set_page_changed_callback(carousel.Value, null, 0n)) :> IDisposable
 
 module MapView =
 
     /// Called when the user clicks a marker.
     let onMarkerClicked (mapView: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.MapMarkerCallback(fun _map marker _user_data ->
-                Runtime.protect "mapview markerClicked" (fun () -> handler (marker)))
-        let token = callback :> obj
-        EventTokens.rebind mapView "markerClicked" token
-        Raven.Raw.Rmap_view_set_marker_clicked_callback(mapView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind mapView "markerClicked" token then
-                Raven.Raw.Rmap_view_set_marker_clicked_callback(mapView.Value, null, 0n)) :> IDisposable
+        if not mapView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.MapMarkerCallback(fun _map marker _user_data ->
+                    Runtime.protect "mapview markerClicked" (fun () -> handler (marker)))
+            let token = callback :> obj
+            EventTokens.rebind mapView "markerClicked" token
+            Raven.Raw.Rmap_view_set_marker_clicked_callback(mapView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind mapView "markerClicked" token then
+                    if mapView.IsCurrent then
+                        Raven.Raw.Rmap_view_set_marker_clicked_callback(mapView.Value, null, 0n)) :> IDisposable
 
     /// Called for a tile the view needs, with its zoom, x and y.
     let onTile (mapView: Raven.Types.Widget) (handler: int -> int -> int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.MapTileCallback(fun _map z x y _user_data ->
-                Runtime.protect "mapview tile" (fun () -> handler (z) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind mapView "tile" token
-        Raven.Raw.Rmap_view_set_tile_callback(mapView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind mapView "tile" token then
-                Raven.Raw.Rmap_view_set_tile_callback(mapView.Value, null, 0n)) :> IDisposable
+        if not mapView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.MapTileCallback(fun _map z x y _user_data ->
+                    Runtime.protect "mapview tile" (fun () -> handler (z) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind mapView "tile" token
+            Raven.Raw.Rmap_view_set_tile_callback(mapView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind mapView "tile" token then
+                    if mapView.IsCurrent then
+                        Raven.Raw.Rmap_view_set_tile_callback(mapView.Value, null, 0n)) :> IDisposable
 
     /// Called when a tile asked for and not answered yet is no longer wanted.
     let onTileCancel (mapView: Raven.Types.Widget) (handler: int -> int -> int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.MapTileCallback(fun _map z x y _user_data ->
-                Runtime.protect "mapview tileCancel" (fun () -> handler (z) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind mapView "tileCancel" token
-        Raven.Raw.Rmap_view_set_tile_cancel_callback(mapView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind mapView "tileCancel" token then
-                Raven.Raw.Rmap_view_set_tile_cancel_callback(mapView.Value, null, 0n)) :> IDisposable
+        if not mapView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.MapTileCallback(fun _map z x y _user_data ->
+                    Runtime.protect "mapview tileCancel" (fun () -> handler (z) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind mapView "tileCancel" token
+            Raven.Raw.Rmap_view_set_tile_cancel_callback(mapView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind mapView "tileCancel" token then
+                    if mapView.IsCurrent then
+                        Raven.Raw.Rmap_view_set_tile_cancel_callback(mapView.Value, null, 0n)) :> IDisposable
 
     /// Called when the user moves the map, with the latitude, longitude and zoom shown.
     let onViewChanged (mapView: Raven.Types.Widget) (handler: float -> float -> float -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.MapViewCallback(fun _map latitude longitude zoom _user_data ->
-                Runtime.protect "mapview viewChanged" (fun () -> handler (latitude) (longitude) (zoom)))
-        let token = callback :> obj
-        EventTokens.rebind mapView "viewChanged" token
-        Raven.Raw.Rmap_view_set_view_changed_callback(mapView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind mapView "viewChanged" token then
-                Raven.Raw.Rmap_view_set_view_changed_callback(mapView.Value, null, 0n)) :> IDisposable
+        if not mapView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.MapViewCallback(fun _map latitude longitude zoom _user_data ->
+                    Runtime.protect "mapview viewChanged" (fun () -> handler (latitude) (longitude) (zoom)))
+            let token = callback :> obj
+            EventTokens.rebind mapView "viewChanged" token
+            Raven.Raw.Rmap_view_set_view_changed_callback(mapView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind mapView "viewChanged" token then
+                    if mapView.IsCurrent then
+                        Raven.Raw.Rmap_view_set_view_changed_callback(mapView.Value, null, 0n)) :> IDisposable
 
 module SystemWebView =
 
     /// Called with a message posted by the page.
     let onMessage (webView: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.SystemWebViewMessageCallback(fun _view message _user_data ->
-                Runtime.protect "systemwebview message" (fun () -> handler (Runtime.text message)))
-        let token = callback :> obj
-        EventTokens.rebind webView "message" token
-        Raven.Raw.Rsystem_web_view_set_message_callback(webView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind webView "message" token then
-                Raven.Raw.Rsystem_web_view_set_message_callback(webView.Value, null, 0n)) :> IDisposable
+        if not webView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.SystemWebViewMessageCallback(fun _view message _user_data ->
+                    Runtime.protect "systemwebview message" (fun () -> handler (Runtime.text message)))
+            let token = callback :> obj
+            EventTokens.rebind webView "message" token
+            Raven.Raw.Rsystem_web_view_set_message_callback(webView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind webView "message" token then
+                    if webView.IsCurrent then
+                        Raven.Raw.Rsystem_web_view_set_message_callback(webView.Value, null, 0n)) :> IDisposable
 
     /// Called when the state of the page changes.
     let onEvent (webView: Raven.Types.Widget) (handler: Raven.Types.SystemWebViewEvent -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.SystemWebViewEventCallback(fun _view event _user_data ->
-                Runtime.protect "systemwebview event" (fun () -> handler (enum<Raven.Types.SystemWebViewEvent> (int event))))
-        let token = callback :> obj
-        EventTokens.rebind webView "event" token
-        Raven.Raw.Rsystem_web_view_set_event_callback(webView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind webView "event" token then
-                Raven.Raw.Rsystem_web_view_set_event_callback(webView.Value, null, 0n)) :> IDisposable
+        if not webView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.SystemWebViewEventCallback(fun _view event _user_data ->
+                    Runtime.protect "systemwebview event" (fun () -> handler (enum<Raven.Types.SystemWebViewEvent> (int event))))
+            let token = callback :> obj
+            EventTokens.rebind webView "event" token
+            Raven.Raw.Rsystem_web_view_set_event_callback(webView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind webView "event" token then
+                    if webView.IsCurrent then
+                        Raven.Raw.Rsystem_web_view_set_event_callback(webView.Value, null, 0n)) :> IDisposable
 
 module Timeline =
 
     /// Called when the playhead moves.
     let onTime (timeline: Raven.Types.Widget) (handler: float -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TimelineTimeCallback(fun _timeline seconds _user_data ->
-                Runtime.protect "timeline time" (fun () -> handler (seconds)))
-        let token = callback :> obj
-        EventTokens.rebind timeline "time" token
-        Raven.Raw.Rtimeline_set_time_callback(timeline.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind timeline "time" token then
-                Raven.Raw.Rtimeline_set_time_callback(timeline.Value, null, 0n)) :> IDisposable
+        if not timeline.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TimelineTimeCallback(fun _timeline seconds _user_data ->
+                    Runtime.protect "timeline time" (fun () -> handler (seconds)))
+            let token = callback :> obj
+            EventTokens.rebind timeline "time" token
+            Raven.Raw.Rtimeline_set_time_callback(timeline.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind timeline "time" token then
+                    if timeline.IsCurrent then
+                        Raven.Raw.Rtimeline_set_time_callback(timeline.Value, null, 0n)) :> IDisposable
 
     /// Called when an item is double-clicked.
     let onActivated (timeline: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TimelineItemCallback(fun _timeline item _user_data ->
-                Runtime.protect "timeline activated" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind timeline "activated" token
-        Raven.Raw.Rtimeline_set_activated_callback(timeline.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind timeline "activated" token then
-                Raven.Raw.Rtimeline_set_activated_callback(timeline.Value, null, 0n)) :> IDisposable
+        if not timeline.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TimelineItemCallback(fun _timeline item _user_data ->
+                    Runtime.protect "timeline activated" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind timeline "activated" token
+            Raven.Raw.Rtimeline_set_activated_callback(timeline.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind timeline "activated" token then
+                    if timeline.IsCurrent then
+                        Raven.Raw.Rtimeline_set_activated_callback(timeline.Value, null, 0n)) :> IDisposable
 
     /// Called for each item the user moved, stretched or retimed, as it happens.
     let onChanged (timeline: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TimelineItemCallback(fun _timeline item _user_data ->
-                Runtime.protect "timeline changed" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind timeline "changed" token
-        Raven.Raw.Rtimeline_set_changed_callback(timeline.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind timeline "changed" token then
-                Raven.Raw.Rtimeline_set_changed_callback(timeline.Value, null, 0n)) :> IDisposable
+        if not timeline.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TimelineItemCallback(fun _timeline item _user_data ->
+                    Runtime.protect "timeline changed" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind timeline "changed" token
+            Raven.Raw.Rtimeline_set_changed_callback(timeline.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind timeline "changed" token then
+                    if timeline.IsCurrent then
+                        Raven.Raw.Rtimeline_set_changed_callback(timeline.Value, null, 0n)) :> IDisposable
 
     /// Called when the user deletes an item, before it is removed.
     let onRemoved (timeline: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TimelineItemCallback(fun _timeline item _user_data ->
-                Runtime.protect "timeline removed" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind timeline "removed" token
-        Raven.Raw.Rtimeline_set_removed_callback(timeline.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind timeline "removed" token then
-                Raven.Raw.Rtimeline_set_removed_callback(timeline.Value, null, 0n)) :> IDisposable
+        if not timeline.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TimelineItemCallback(fun _timeline item _user_data ->
+                    Runtime.protect "timeline removed" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind timeline "removed" token
+            Raven.Raw.Rtimeline_set_removed_callback(timeline.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind timeline "removed" token then
+                    if timeline.IsCurrent then
+                        Raven.Raw.Rtimeline_set_removed_callback(timeline.Value, null, 0n)) :> IDisposable
 
     /// Called when the selection changed; the index is the item just clicked, or 0.
     let onSelectionChanged (timeline: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TimelineItemCallback(fun _timeline item _user_data ->
-                Runtime.protect "timeline selectionChanged" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind timeline "selectionChanged" token
-        Raven.Raw.Rtimeline_set_selection_callback(timeline.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind timeline "selectionChanged" token then
-                Raven.Raw.Rtimeline_set_selection_callback(timeline.Value, null, 0n)) :> IDisposable
+        if not timeline.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TimelineItemCallback(fun _timeline item _user_data ->
+                    Runtime.protect "timeline selectionChanged" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind timeline "selectionChanged" token
+            Raven.Raw.Rtimeline_set_selection_callback(timeline.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind timeline "selectionChanged" token then
+                    if timeline.IsCurrent then
+                        Raven.Raw.Rtimeline_set_selection_callback(timeline.Value, null, 0n)) :> IDisposable
 
 module BlockEditor =
 
     /// Called when the selected block changes.
     let onChanged (blockEditor: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.BlockEditorCallback(fun _editor block _user_data ->
-                Runtime.protect "blockeditor changed" (fun () -> handler (block)))
-        let token = callback :> obj
-        EventTokens.rebind blockEditor "changed" token
-        Raven.Raw.Rblock_editor_set_changed_callback(blockEditor.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind blockEditor "changed" token then
-                Raven.Raw.Rblock_editor_set_changed_callback(blockEditor.Value, null, 0n)) :> IDisposable
+        if not blockEditor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.BlockEditorCallback(fun _editor block _user_data ->
+                    Runtime.protect "blockeditor changed" (fun () -> handler (block)))
+            let token = callback :> obj
+            EventTokens.rebind blockEditor "changed" token
+            Raven.Raw.Rblock_editor_set_changed_callback(blockEditor.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind blockEditor "changed" token then
+                    if blockEditor.IsCurrent then
+                        Raven.Raw.Rblock_editor_set_changed_callback(blockEditor.Value, null, 0n)) :> IDisposable
 
     /// Called when the user clicks a block.
     let onClicked (blockEditor: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.BlockEditorCallback(fun _editor block _user_data ->
-                Runtime.protect "blockeditor clicked" (fun () -> handler (block)))
-        let token = callback :> obj
-        EventTokens.rebind blockEditor "clicked" token
-        Raven.Raw.Rblock_editor_set_clicked_callback(blockEditor.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind blockEditor "clicked" token then
-                Raven.Raw.Rblock_editor_set_clicked_callback(blockEditor.Value, null, 0n)) :> IDisposable
+        if not blockEditor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.BlockEditorCallback(fun _editor block _user_data ->
+                    Runtime.protect "blockeditor clicked" (fun () -> handler (block)))
+            let token = callback :> obj
+            EventTokens.rebind blockEditor "clicked" token
+            Raven.Raw.Rblock_editor_set_clicked_callback(blockEditor.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind blockEditor "clicked" token then
+                    if blockEditor.IsCurrent then
+                        Raven.Raw.Rblock_editor_set_clicked_callback(blockEditor.Value, null, 0n)) :> IDisposable
 
     /// Called when the user asks for the context menu of a block.
     let onContext (blockEditor: Raven.Types.Widget) (handler: int -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.BlockEditorContextCallback(fun _editor block x y _user_data ->
-                Runtime.protect "blockeditor context" (fun () -> handler (block) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind blockEditor "context" token
-        Raven.Raw.Rblock_editor_set_context_callback(blockEditor.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind blockEditor "context" token then
-                Raven.Raw.Rblock_editor_set_context_callback(blockEditor.Value, null, 0n)) :> IDisposable
+        if not blockEditor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.BlockEditorContextCallback(fun _editor block x y _user_data ->
+                    Runtime.protect "blockeditor context" (fun () -> handler (block) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind blockEditor "context" token
+            Raven.Raw.Rblock_editor_set_context_callback(blockEditor.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind blockEditor "context" token then
+                    if blockEditor.IsCurrent then
+                        Raven.Raw.Rblock_editor_set_context_callback(blockEditor.Value, null, 0n)) :> IDisposable
 
 module DiffView =
 
     /// Called when the user clicks a line.
     let onLineClicked (diffView: Raven.Types.Widget) (handler: Raven.Types.DiffSide -> int -> bool -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.DiffViewLineCallback(fun _diff_view side line in_gutter _user_data ->
-                Runtime.protect "diffview lineClicked" (fun () -> handler (enum<Raven.Types.DiffSide> (int side)) (line) ((in_gutter <> 0))))
-        let token = callback :> obj
-        EventTokens.rebind diffView "lineClicked" token
-        Raven.Raw.Rdiff_view_set_line_clicked_callback(diffView.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind diffView "lineClicked" token then
-                Raven.Raw.Rdiff_view_set_line_clicked_callback(diffView.Value, null, 0n)) :> IDisposable
+        if not diffView.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.DiffViewLineCallback(fun _diff_view side line in_gutter _user_data ->
+                    Runtime.protect "diffview lineClicked" (fun () -> handler (enum<Raven.Types.DiffSide> (int side)) (line) ((in_gutter <> 0))))
+            let token = callback :> obj
+            EventTokens.rebind diffView "lineClicked" token
+            Raven.Raw.Rdiff_view_set_line_clicked_callback(diffView.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind diffView "lineClicked" token then
+                    if diffView.IsCurrent then
+                        Raven.Raw.Rdiff_view_set_line_clicked_callback(diffView.Value, null, 0n)) :> IDisposable
 
 module NodeGraph =
 
     /// Called when the user moves a node.
     let onMoved (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
-                Runtime.protect "nodegraph moved" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "moved" token
-        Raven.Raw.Rnode_graph_set_moved_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "moved" token then
-                Raven.Raw.Rnode_graph_set_moved_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
+                    Runtime.protect "nodegraph moved" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "moved" token
+            Raven.Raw.Rnode_graph_set_moved_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "moved" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_moved_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called when the user double-clicks a node.
     let onActivated (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
-                Runtime.protect "nodegraph activated" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "activated" token
-        Raven.Raw.Rnode_graph_set_activated_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "activated" token then
-                Raven.Raw.Rnode_graph_set_activated_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
+                    Runtime.protect "nodegraph activated" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "activated" token
+            Raven.Raw.Rnode_graph_set_activated_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "activated" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_activated_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called when the user double-clicks the empty canvas.
     let onCanvasActivated (nodeGraph: Raven.Types.Widget) (handler: int -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphPointCallback(fun _graph item x y _user_data ->
-                Runtime.protect "nodegraph canvasActivated" (fun () -> handler (item) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "canvasActivated" token
-        Raven.Raw.Rnode_graph_set_canvas_activated_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "canvasActivated" token then
-                Raven.Raw.Rnode_graph_set_canvas_activated_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphPointCallback(fun _graph item x y _user_data ->
+                    Runtime.protect "nodegraph canvasActivated" (fun () -> handler (item) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "canvasActivated" token
+            Raven.Raw.Rnode_graph_set_canvas_activated_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "canvasActivated" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_canvas_activated_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called before the user links an output pin to an input pin; return true to accept.
     let onConnect (nodeGraph: Raven.Types.Widget) (handler: int -> int -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphConnectCallback(fun _graph output_pin input_pin _user_data ->
-                Runtime.protectRet 0 "nodegraph connect" (fun () -> if handler (output_pin) (input_pin) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "connect" token
-        Raven.Raw.Rnode_graph_set_connect_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "connect" token then
-                Raven.Raw.Rnode_graph_set_connect_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphConnectCallback(fun _graph output_pin input_pin _user_data ->
+                    Runtime.protectRet 0 "nodegraph connect" (fun () -> if handler (output_pin) (input_pin) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "connect" token
+            Raven.Raw.Rnode_graph_set_connect_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "connect" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_connect_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called when the user asks for the context menu of a node or of the canvas.
     let onContext (nodeGraph: Raven.Types.Widget) (handler: int -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphContextCallback(fun _graph node x y _user_data ->
-                Runtime.protect "nodegraph context" (fun () -> handler (node) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "context" token
-        Raven.Raw.Rnode_graph_set_context_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "context" token then
-                Raven.Raw.Rnode_graph_set_context_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphContextCallback(fun _graph node x y _user_data ->
+                    Runtime.protect "nodegraph context" (fun () -> handler (node) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "context" token
+            Raven.Raw.Rnode_graph_set_context_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "context" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_context_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called after the user made a link.
     let onLinked (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
-                Runtime.protect "nodegraph linked" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "linked" token
-        Raven.Raw.Rnode_graph_set_linked_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "linked" token then
-                Raven.Raw.Rnode_graph_set_linked_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
+                    Runtime.protect "nodegraph linked" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "linked" token
+            Raven.Raw.Rnode_graph_set_linked_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "linked" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_linked_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called when the user clicks a pin without pulling a wire.
     let onPinClicked (nodeGraph: Raven.Types.Widget) (handler: int -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphPointCallback(fun _graph item x y _user_data ->
-                Runtime.protect "nodegraph pinClicked" (fun () -> handler (item) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "pinClicked" token
-        Raven.Raw.Rnode_graph_set_pin_clicked_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "pinClicked" token then
-                Raven.Raw.Rnode_graph_set_pin_clicked_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphPointCallback(fun _graph item x y _user_data ->
+                    Runtime.protect "nodegraph pinClicked" (fun () -> handler (item) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "pinClicked" token
+            Raven.Raw.Rnode_graph_set_pin_clicked_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "pinClicked" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_pin_clicked_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called when the user deletes a node, before it is removed.
     let onRemoved (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
-                Runtime.protect "nodegraph removed" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "removed" token
-        Raven.Raw.Rnode_graph_set_removed_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "removed" token then
-                Raven.Raw.Rnode_graph_set_removed_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
+                    Runtime.protect "nodegraph removed" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "removed" token
+            Raven.Raw.Rnode_graph_set_removed_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "removed" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_removed_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called when the selection changed; the item is the node just clicked, or 0.
     let onSelectionChanged (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
-                Runtime.protect "nodegraph selectionChanged" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "selectionChanged" token
-        Raven.Raw.Rnode_graph_set_selection_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "selectionChanged" token then
-                Raven.Raw.Rnode_graph_set_selection_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
+                    Runtime.protect "nodegraph selectionChanged" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "selectionChanged" token
+            Raven.Raw.Rnode_graph_set_selection_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "selectionChanged" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_selection_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called before a link the user removed goes; its pins can still be read.
     let onUnlinked (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
-                Runtime.protect "nodegraph unlinked" (fun () -> handler (item)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "unlinked" token
-        Raven.Raw.Rnode_graph_set_unlinked_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "unlinked" token then
-                Raven.Raw.Rnode_graph_set_unlinked_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
+                    Runtime.protect "nodegraph unlinked" (fun () -> handler (item)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "unlinked" token
+            Raven.Raw.Rnode_graph_set_unlinked_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "unlinked" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_unlinked_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
     /// Called when the user lets go of a wire on nothing.
     let onWireDropped (nodeGraph: Raven.Types.Widget) (handler: int -> float32 -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.NodeGraphPointCallback(fun _graph item x y _user_data ->
-                Runtime.protect "nodegraph wireDropped" (fun () -> handler (item) (x) (y)))
-        let token = callback :> obj
-        EventTokens.rebind nodeGraph "wireDropped" token
-        Raven.Raw.Rnode_graph_set_wire_dropped_callback(nodeGraph.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind nodeGraph "wireDropped" token then
-                Raven.Raw.Rnode_graph_set_wire_dropped_callback(nodeGraph.Value, null, 0n)) :> IDisposable
+        if not nodeGraph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphPointCallback(fun _graph item x y _user_data ->
+                    Runtime.protect "nodegraph wireDropped" (fun () -> handler (item) (x) (y)))
+            let token = callback :> obj
+            EventTokens.rebind nodeGraph "wireDropped" token
+            Raven.Raw.Rnode_graph_set_wire_dropped_callback(nodeGraph.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind nodeGraph "wireDropped" token then
+                    if nodeGraph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_wire_dropped_callback(nodeGraph.Value, null, 0n)) :> IDisposable
 
 module TextEditorEvents =
 
     /// Called after each change made by the user or by TextEditor.insertText.
     let onChanged (editor: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TextEditorChangedCallback(fun _editor _user_data ->
-                Runtime.protect "texteditorevents changed" (fun () -> handler ()))
-        let token = callback :> obj
-        EventTokens.rebind editor "changed" token
-        Raven.Raw.Rtext_editor_set_changed_callback(editor.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind editor "changed" token then
-                Raven.Raw.Rtext_editor_set_changed_callback(editor.Value, null, 0n)) :> IDisposable
+        if not editor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TextEditorChangedCallback(fun _editor _user_data ->
+                    Runtime.protect "texteditorevents changed" (fun () -> handler ()))
+            let token = callback :> obj
+            EventTokens.rebind editor "changed" token
+            Raven.Raw.Rtext_editor_set_changed_callback(editor.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind editor "changed" token then
+                    if editor.IsCurrent then
+                        Raven.Raw.Rtext_editor_set_changed_callback(editor.Value, null, 0n)) :> IDisposable
 
     /// Called each time the editor gathers its proposals, with the start of the word being typed.
     let onCompletion (editor: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.CompletionCallback(fun _editor prefix _user_data ->
-                Runtime.protect "texteditorevents completion" (fun () -> handler (Runtime.text prefix)))
-        let token = callback :> obj
-        EventTokens.rebind editor "completion" token
-        Raven.Raw.Rtext_editor_set_completion_callback(editor.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind editor "completion" token then
-                Raven.Raw.Rtext_editor_set_completion_callback(editor.Value, null, 0n)) :> IDisposable
+        if not editor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.CompletionCallback(fun _editor prefix _user_data ->
+                    Runtime.protect "texteditorevents completion" (fun () -> handler (Runtime.text prefix)))
+            let token = callback :> obj
+            EventTokens.rebind editor "completion" token
+            Raven.Raw.Rtext_editor_set_completion_callback(editor.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind editor "completion" token then
+                    if editor.IsCurrent then
+                        Raven.Raw.Rtext_editor_set_completion_callback(editor.Value, null, 0n)) :> IDisposable
 
     /// Called when the user zoomed.
     let onZoom (editor: Raven.Types.Widget) (handler: float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TextEditorZoomCallback(fun _editor zoom _user_data ->
-                Runtime.protect "texteditorevents zoom" (fun () -> handler (zoom)))
-        let token = callback :> obj
-        EventTokens.rebind editor "zoom" token
-        Raven.Raw.Rtext_editor_set_zoom_callback(editor.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind editor "zoom" token then
-                Raven.Raw.Rtext_editor_set_zoom_callback(editor.Value, null, 0n)) :> IDisposable
+        if not editor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TextEditorZoomCallback(fun _editor zoom _user_data ->
+                    Runtime.protect "texteditorevents zoom" (fun () -> handler (zoom)))
+            let token = callback :> obj
+            EventTokens.rebind editor "zoom" token
+            Raven.Raw.Rtext_editor_set_zoom_callback(editor.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind editor "zoom" token then
+                    if editor.IsCurrent then
+                        Raven.Raw.Rtext_editor_set_zoom_callback(editor.Value, null, 0n)) :> IDisposable
 
     /// Called while the pointer moves over text without a marker; the returned text is shown as a tooltip.
     let onHover (editor: Raven.Types.Widget) (handler: int -> int -> string option) : IDisposable =
-        let mutable buffer = 0n
-        let callback =
-            Raven.Raw.TextEditorHoverCallback(fun _editor line column _user_data ->
-                Runtime.protectRet 0n "texteditorevents hover" (fun () ->
-                    let previous = buffer
-                    buffer <- 0n
-                    try
-                        match handler (line) (column) with
-                        | Some text ->
-                            buffer <- Marshal.StringToCoTaskMemUTF8 text
-                            buffer
-                        | None -> 0n
-                    finally
-                        if previous <> 0n then
-                            Marshal.FreeCoTaskMem previous))
-        let token = callback :> obj
-        EventTokens.rebind editor "hover" token
-        Raven.Raw.Rtext_editor_set_hover_callback(editor.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind editor "hover" token then
-                Raven.Raw.Rtext_editor_set_hover_callback(editor.Value, null, 0n)
-            if buffer <> 0n then
-                Marshal.FreeCoTaskMem buffer
-                buffer <- 0n) :> IDisposable
+        if not editor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let mutable buffer = 0n
+            let callback =
+                Raven.Raw.TextEditorHoverCallback(fun _editor line column _user_data ->
+                    Runtime.protectRet 0n "texteditorevents hover" (fun () ->
+                        let previous = buffer
+                        buffer <- 0n
+                        try
+                            match handler (line) (column) with
+                            | Some text ->
+                                buffer <- Marshal.StringToCoTaskMemUTF8 text
+                                buffer
+                            | None -> 0n
+                        finally
+                            if previous <> 0n then
+                                Marshal.FreeCoTaskMem previous))
+            let token = callback :> obj
+            EventTokens.rebind editor "hover" token
+            Raven.Raw.Rtext_editor_set_hover_callback(editor.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind editor "hover" token then
+                    if editor.IsCurrent then
+                        Raven.Raw.Rtext_editor_set_hover_callback(editor.Value, null, 0n)
+                if buffer <> 0n then
+                    Marshal.FreeCoTaskMem buffer
+                    buffer <- 0n) :> IDisposable
 
 module DockArea =
 
     /// Called when a panel was moved, resized, shown or hidden.
     let onChanged (dockArea: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.DockChangedCallback(fun _area _user_data ->
-                Runtime.protect "dockarea changed" (fun () -> handler ()))
-        let token = callback :> obj
-        EventTokens.rebind dockArea "changed" token
-        Raven.Raw.Rdock_area_set_changed_callback(dockArea.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind dockArea "changed" token then
-                Raven.Raw.Rdock_area_set_changed_callback(dockArea.Value, null, 0n)) :> IDisposable
+        if not dockArea.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.DockChangedCallback(fun _area _user_data ->
+                    Runtime.protect "dockarea changed" (fun () -> handler ()))
+            let token = callback :> obj
+            EventTokens.rebind dockArea "changed" token
+            Raven.Raw.Rdock_area_set_changed_callback(dockArea.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind dockArea "changed" token then
+                    if dockArea.IsCurrent then
+                        Raven.Raw.Rdock_area_set_changed_callback(dockArea.Value, null, 0n)) :> IDisposable
 
     /// Called when the user closes a panel; return true to close it.
     let onClose (dockArea: Raven.Types.Widget) (handler: Raven.Types.Widget -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.DockCloseCallback(fun _area panel _user_data ->
-                Runtime.protectRet 0 "dockarea close" (fun () -> if handler (Raven.Types.Widget panel) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind dockArea "close" token
-        Raven.Raw.Rdock_area_set_close_callback(dockArea.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind dockArea "close" token then
-                Raven.Raw.Rdock_area_set_close_callback(dockArea.Value, null, 0n)) :> IDisposable
+        if not dockArea.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.DockCloseCallback(fun _area panel _user_data ->
+                    Runtime.protectRet 0 "dockarea close" (fun () -> if handler (Raven.Types.Widget.FromRaw panel) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind dockArea "close" token
+            Raven.Raw.Rdock_area_set_close_callback(dockArea.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind dockArea "close" token then
+                    if dockArea.IsCurrent then
+                        Raven.Raw.Rdock_area_set_close_callback(dockArea.Value, null, 0n)) :> IDisposable
 
 module FileBrowser =
 
     /// Called with the chosen path when the user accepts.
     let onAccepted (fileBrowser: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.FileBrowserCallback(fun _browser path _user_data ->
-                Runtime.protect "filebrowser accepted" (fun () -> handler (Runtime.text path)))
-        let token = callback :> obj
-        EventTokens.rebind fileBrowser "accepted" token
-        Raven.Raw.Rfile_browser_set_accepted_callback(fileBrowser.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind fileBrowser "accepted" token then
-                Raven.Raw.Rfile_browser_set_accepted_callback(fileBrowser.Value, null, 0n)) :> IDisposable
+        if not fileBrowser.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.FileBrowserCallback(fun _browser path _user_data ->
+                    Runtime.protect "filebrowser accepted" (fun () -> handler (Runtime.text path)))
+            let token = callback :> obj
+            EventTokens.rebind fileBrowser "accepted" token
+            Raven.Raw.Rfile_browser_set_accepted_callback(fileBrowser.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind fileBrowser "accepted" token then
+                    if fileBrowser.IsCurrent then
+                        Raven.Raw.Rfile_browser_set_accepted_callback(fileBrowser.Value, null, 0n)) :> IDisposable
 
     /// Called with the current path when the user cancels.
     let onCancelled (fileBrowser: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.FileBrowserCallback(fun _browser path _user_data ->
-                Runtime.protect "filebrowser cancelled" (fun () -> handler (Runtime.text path)))
-        let token = callback :> obj
-        EventTokens.rebind fileBrowser "cancelled" token
-        Raven.Raw.Rfile_browser_set_cancelled_callback(fileBrowser.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind fileBrowser "cancelled" token then
-                Raven.Raw.Rfile_browser_set_cancelled_callback(fileBrowser.Value, null, 0n)) :> IDisposable
+        if not fileBrowser.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.FileBrowserCallback(fun _browser path _user_data ->
+                    Runtime.protect "filebrowser cancelled" (fun () -> handler (Runtime.text path)))
+            let token = callback :> obj
+            EventTokens.rebind fileBrowser "cancelled" token
+            Raven.Raw.Rfile_browser_set_cancelled_callback(fileBrowser.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind fileBrowser "cancelled" token then
+                    if fileBrowser.IsCurrent then
+                        Raven.Raw.Rfile_browser_set_cancelled_callback(fileBrowser.Value, null, 0n)) :> IDisposable
 
     /// Called when the selection changes, with the entry under the cursor.
     let onSelectionChanged (fileBrowser: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.FileBrowserCallback(fun _browser path _user_data ->
-                Runtime.protect "filebrowser selectionChanged" (fun () -> handler (Runtime.text path)))
-        let token = callback :> obj
-        EventTokens.rebind fileBrowser "selectionChanged" token
-        Raven.Raw.Rfile_browser_set_selection_changed_callback(fileBrowser.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind fileBrowser "selectionChanged" token then
-                Raven.Raw.Rfile_browser_set_selection_changed_callback(fileBrowser.Value, null, 0n)) :> IDisposable
+        if not fileBrowser.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.FileBrowserCallback(fun _browser path _user_data ->
+                    Runtime.protect "filebrowser selectionChanged" (fun () -> handler (Runtime.text path)))
+            let token = callback :> obj
+            EventTokens.rebind fileBrowser "selectionChanged" token
+            Raven.Raw.Rfile_browser_set_selection_changed_callback(fileBrowser.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind fileBrowser "selectionChanged" token then
+                    if fileBrowser.IsCurrent then
+                        Raven.Raw.Rfile_browser_set_selection_changed_callback(fileBrowser.Value, null, 0n)) :> IDisposable
 
 module Island =
 
     /// Called when the island is expanded or collapsed.
     let onChanged (island: Raven.Types.Widget) (handler: bool -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.IslandChangedCallback(fun _island expanded _user_data ->
-                Runtime.protect "island changed" (fun () -> handler ((expanded <> 0))))
-        let token = callback :> obj
-        EventTokens.rebind island "changed" token
-        Raven.Raw.Risland_set_changed_callback(island.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind island "changed" token then
-                Raven.Raw.Risland_set_changed_callback(island.Value, null, 0n)) :> IDisposable
+        if not island.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.IslandChangedCallback(fun _island expanded _user_data ->
+                    Runtime.protect "island changed" (fun () -> handler ((expanded <> 0))))
+            let token = callback :> obj
+            EventTokens.rebind island "changed" token
+            Raven.Raw.Risland_set_changed_callback(island.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind island "changed" token then
+                    if island.IsCurrent then
+                        Raven.Raw.Risland_set_changed_callback(island.Value, null, 0n)) :> IDisposable
 
 module ViewportEvents =
 
     /// Called when the size of the viewport changed, in pixels.
     let onResize (viewport: Raven.Types.Widget) (handler: int -> int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.ViewportResizeCallback(fun _viewport width height _user_data ->
-                Runtime.protect "viewportevents resize" (fun () -> handler (width) (height)))
-        let token = callback :> obj
-        EventTokens.rebind viewport "resize" token
-        Raven.Raw.Rviewport_set_resize_callback(viewport.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind viewport "resize" token then
-                Raven.Raw.Rviewport_set_resize_callback(viewport.Value, null, 0n)) :> IDisposable
+        if not viewport.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.ViewportResizeCallback(fun _viewport width height _user_data ->
+                    Runtime.protect "viewportevents resize" (fun () -> handler (width) (height)))
+            let token = callback :> obj
+            EventTokens.rebind viewport "resize" token
+            Raven.Raw.Rviewport_set_resize_callback(viewport.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind viewport "resize" token then
+                    if viewport.IsCurrent then
+                        Raven.Raw.Rviewport_set_resize_callback(viewport.Value, null, 0n)) :> IDisposable
 
 module CoreEvents =
 
@@ -1434,160 +1762,212 @@ module TrayEvents =
 
     /// Called when the tray icon is clicked.
     let onClicked (tray: Raven.Types.Resource) (handler: Raven.Types.MouseButton -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.TrayClickedCallback(fun _tray button _user_data ->
-                Runtime.protect "trayevents clicked" (fun () -> handler (enum<Raven.Types.MouseButton> (int button))))
-        let token = callback :> obj
-        ResourceEventTokens.rebind tray "clicked" token
-        Raven.Raw.Rtray_set_clicked_callback(tray.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if ResourceEventTokens.unbind tray "clicked" token then
-                Raven.Raw.Rtray_set_clicked_callback(tray.Value, null, 0n)) :> IDisposable
+        if not tray.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TrayClickedCallback(fun _tray button _user_data ->
+                    Runtime.protect "trayevents clicked" (fun () -> handler (enum<Raven.Types.MouseButton> (int button))))
+            let token = callback :> obj
+            ResourceEventTokens.rebind tray "clicked" token
+            Raven.Raw.Rtray_set_clicked_callback(tray.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if ResourceEventTokens.unbind tray "clicked" token then
+                    if tray.IsCurrent then
+                        Raven.Raw.Rtray_set_clicked_callback(tray.Value, null, 0n)) :> IDisposable
 
 module WindowEvents =
 
     /// Called when the user asks to close the window; return true to let it close.
     let onClose (window: Raven.Types.Window) (handler: unit -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.WindowCloseCallback(fun _window _user_data ->
-                Runtime.protectRet 1 "windowevents close" (fun () -> if handler () then 1 else 0))
-        let token = callback :> obj
-        WindowEventTokens.rebind window "close" token
-        Raven.Raw.Rwindow_set_close_callback(window.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if WindowEventTokens.unbind window "close" token then
-                Raven.Raw.Rwindow_set_close_callback(window.Value, null, 0n)) :> IDisposable
+        if not window.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.WindowCloseCallback(fun _window _user_data ->
+                    Runtime.protectRet 1 "windowevents close" (fun () -> if handler () then 1 else 0))
+            let token = callback :> obj
+            WindowEventTokens.rebind window "close" token
+            Raven.Raw.Rwindow_set_close_callback(window.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if WindowEventTokens.unbind window "close" token then
+                    if window.IsCurrent then
+                        Raven.Raw.Rwindow_set_close_callback(window.Value, null, 0n)) :> IDisposable
 
     /// Called after the window was resized, with its logical size.
     let onResize (window: Raven.Types.Window) (handler: int -> int -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.WindowResizeCallback(fun _window width height _user_data ->
-                Runtime.protect "windowevents resize" (fun () -> handler (width) (height)))
-        let token = callback :> obj
-        WindowEventTokens.rebind window "resize" token
-        Raven.Raw.Rwindow_set_resize_callback(window.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if WindowEventTokens.unbind window "resize" token then
-                Raven.Raw.Rwindow_set_resize_callback(window.Value, null, 0n)) :> IDisposable
+        if not window.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.WindowResizeCallback(fun _window width height _user_data ->
+                    Runtime.protect "windowevents resize" (fun () -> handler (width) (height)))
+            let token = callback :> obj
+            WindowEventTokens.rebind window "resize" token
+            Raven.Raw.Rwindow_set_resize_callback(window.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if WindowEventTokens.unbind window "resize" token then
+                    if window.IsCurrent then
+                        Raven.Raw.Rwindow_set_resize_callback(window.Value, null, 0n)) :> IDisposable
 
     /// Called when the on-screen keyboard appears, changes height or goes away.
     let onKeyboard (window: Raven.Types.Window) (handler: bool -> float32 -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.KeyboardCallback(fun _window visible height _user_data ->
-                Runtime.protect "windowevents keyboard" (fun () -> handler ((visible <> 0)) (height)))
-        let token = callback :> obj
-        WindowEventTokens.rebind window "keyboard" token
-        Raven.Raw.Rwindow_set_keyboard_callback(window.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if WindowEventTokens.unbind window "keyboard" token then
-                Raven.Raw.Rwindow_set_keyboard_callback(window.Value, null, 0n)) :> IDisposable
+        if not window.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.KeyboardCallback(fun _window visible height _user_data ->
+                    Runtime.protect "windowevents keyboard" (fun () -> handler ((visible <> 0)) (height)))
+            let token = callback :> obj
+            WindowEventTokens.rebind window "keyboard" token
+            Raven.Raw.Rwindow_set_keyboard_callback(window.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if WindowEventTokens.unbind window "keyboard" token then
+                    if window.IsCurrent then
+                        Raven.Raw.Rwindow_set_keyboard_callback(window.Value, null, 0n)) :> IDisposable
 
     /// Called for every window event before any widget; return true when the hook handled it.
     let onEventHook (window: Raven.Types.Window) (handler: Raven.Types.InputEvent -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.WindowEventHook(fun _window event _user_data ->
-                Runtime.protectRet 0 "windowevents eventHook" (fun () -> if handler (EventMarshal.input event) then 1 else 0))
-        let token = callback :> obj
-        WindowEventTokens.rebind window "eventHook" token
-        Raven.Raw.Rwindow_set_event_hook(window.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if WindowEventTokens.unbind window "eventHook" token then
-                Raven.Raw.Rwindow_set_event_hook(window.Value, null, 0n)) :> IDisposable
+        if not window.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.WindowEventHook(fun _window event _user_data ->
+                    Runtime.protectRet 0 "windowevents eventHook" (fun () -> if handler (EventMarshal.input event) then 1 else 0))
+            let token = callback :> obj
+            WindowEventTokens.rebind window "eventHook" token
+            Raven.Raw.Rwindow_set_event_hook(window.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if WindowEventTokens.unbind window "eventHook" token then
+                    if window.IsCurrent then
+                        Raven.Raw.Rwindow_set_event_hook(window.Value, null, 0n)) :> IDisposable
 
     /// Called when the system asks to go back; return true when the application handled it.
     let onBack (window: Raven.Types.Window) (handler: unit -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.BackCallback(fun _window _user_data ->
-                Runtime.protectRet 0 "windowevents back" (fun () -> if handler () then 1 else 0))
-        let token = callback :> obj
-        WindowEventTokens.rebind window "back" token
-        Raven.Raw.Rwindow_set_back_callback(window.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if WindowEventTokens.unbind window "back" token then
-                Raven.Raw.Rwindow_set_back_callback(window.Value, null, 0n)) :> IDisposable
+        if not window.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.BackCallback(fun _window _user_data ->
+                    Runtime.protectRet 0 "windowevents back" (fun () -> if handler () then 1 else 0))
+            let token = callback :> obj
+            WindowEventTokens.rebind window "back" token
+            Raven.Raw.Rwindow_set_back_callback(window.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if WindowEventTokens.unbind window "back" token then
+                    if window.IsCurrent then
+                        Raven.Raw.Rwindow_set_back_callback(window.Value, null, 0n)) :> IDisposable
 
     /// Called when files or text are dragged over the window; return true to accept.
     let onDrop (window: Raven.Types.Window) (handler: Raven.Types.DropEvent -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.DropCallback(fun _target event _user_data ->
-                Runtime.protectRet 0 "windowevents drop" (fun () -> if handler (EventMarshal.drop event) then 1 else 0))
-        let token = callback :> obj
-        WindowEventTokens.rebind window "drop" token
-        Raven.Raw.Rwindow_set_drop_callback(window.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if WindowEventTokens.unbind window "drop" token then
-                Raven.Raw.Rwindow_set_drop_callback(window.Value, null, 0n)) :> IDisposable
+        if not window.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.DropCallback(fun _target event _user_data ->
+                    Runtime.protectRet 0 "windowevents drop" (fun () -> if handler (EventMarshal.drop event) then 1 else 0))
+            let token = callback :> obj
+            WindowEventTokens.rebind window "drop" token
+            Raven.Raw.Rwindow_set_drop_callback(window.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if WindowEventTokens.unbind window "drop" token then
+                    if window.IsCurrent then
+                        Raven.Raw.Rwindow_set_drop_callback(window.Value, null, 0n)) :> IDisposable
 
 module WidgetEvents =
 
     /// Called for each touch on the widget; return true to take the finger.
     let onTouch (widget: Raven.Types.Widget) (handler: Raven.Types.TouchEvent -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.TouchCallback(fun _widget event _user_data ->
-                Runtime.protectRet 0 "widgetevents touch" (fun () -> if handler (EventMarshal.touch event) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind widget "touch" token
-        Raven.Raw.Rwidget_set_touch_callback(widget.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind widget "touch" token then
-                Raven.Raw.Rwidget_set_touch_callback(widget.Value, null, 0n)) :> IDisposable
+        if not widget.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TouchCallback(fun _widget event _user_data ->
+                    Runtime.protectRet 0 "widgetevents touch" (fun () -> if handler (EventMarshal.touch event) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind widget "touch" token
+            Raven.Raw.Rwidget_set_touch_callback(widget.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind widget "touch" token then
+                    if widget.IsCurrent then
+                        Raven.Raw.Rwidget_set_touch_callback(widget.Value, null, 0n)) :> IDisposable
 
     /// Called for each pen event on the widget; return true to take the stroke.
     let onPen (widget: Raven.Types.Widget) (handler: Raven.Types.PenEvent -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.PenCallback(fun _widget event _user_data ->
-                Runtime.protectRet 0 "widgetevents pen" (fun () -> if handler (EventMarshal.pen event) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind widget "pen" token
-        Raven.Raw.Rwidget_set_pen_callback(widget.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind widget "pen" token then
-                Raven.Raw.Rwidget_set_pen_callback(widget.Value, null, 0n)) :> IDisposable
+        if not widget.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.PenCallback(fun _widget event _user_data ->
+                    Runtime.protectRet 0 "widgetevents pen" (fun () -> if handler (EventMarshal.pen event) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind widget "pen" token
+            Raven.Raw.Rwidget_set_pen_callback(widget.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind widget "pen" token then
+                    if widget.IsCurrent then
+                        Raven.Raw.Rwidget_set_pen_callback(widget.Value, null, 0n)) :> IDisposable
 
     /// Called for each gesture on the widget; return true to take it.
     let onGesture (widget: Raven.Types.Widget) (handler: Raven.Types.GestureEvent -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.GestureCallback(fun _widget event _user_data ->
-                Runtime.protectRet 0 "widgetevents gesture" (fun () -> if handler (EventMarshal.gesture event) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind widget "gesture" token
-        Raven.Raw.Rwidget_set_gesture_callback(widget.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind widget "gesture" token then
-                Raven.Raw.Rwidget_set_gesture_callback(widget.Value, null, 0n)) :> IDisposable
+        if not widget.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.GestureCallback(fun _widget event _user_data ->
+                    Runtime.protectRet 0 "widgetevents gesture" (fun () -> if handler (EventMarshal.gesture event) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind widget "gesture" token
+            Raven.Raw.Rwidget_set_gesture_callback(widget.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind widget "gesture" token then
+                    if widget.IsCurrent then
+                        Raven.Raw.Rwidget_set_gesture_callback(widget.Value, null, 0n)) :> IDisposable
 
     /// Called when files or text are dragged over the widget; return true to accept.
     let onDrop (widget: Raven.Types.Widget) (handler: Raven.Types.DropEvent -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.DropCallback(fun _target event _user_data ->
-                Runtime.protectRet 0 "widgetevents drop" (fun () -> if handler (EventMarshal.drop event) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind widget "drop" token
-        Raven.Raw.Rwidget_set_drop_callback(widget.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind widget "drop" token then
-                Raven.Raw.Rwidget_set_drop_callback(widget.Value, null, 0n)) :> IDisposable
+        if not widget.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.DropCallback(fun _target event _user_data ->
+                    Runtime.protectRet 0 "widgetevents drop" (fun () -> if handler (EventMarshal.drop event) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind widget "drop" token
+            Raven.Raw.Rwidget_set_drop_callback(widget.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind widget "drop" token then
+                    if widget.IsCurrent then
+                        Raven.Raw.Rwidget_set_drop_callback(widget.Value, null, 0n)) :> IDisposable
 
     /// Called before the widget handles an input event; return true to consume it.
     let onEvent (widget: Raven.Types.Widget) (handler: Raven.Types.InputEvent -> bool) : IDisposable =
-        let callback =
-            Raven.Raw.WidgetEventCallback(fun _widget event _user_data ->
-                Runtime.protectRet 0 "widgetevents event" (fun () -> if handler (EventMarshal.input event) then 1 else 0))
-        let token = callback :> obj
-        EventTokens.rebind widget "event" token
-        Raven.Raw.Rwidget_set_event_callback(widget.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind widget "event" token then
-                Raven.Raw.Rwidget_set_event_callback(widget.Value, null, 0n)) :> IDisposable
+        if not widget.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.WidgetEventCallback(fun _widget event _user_data ->
+                    Runtime.protectRet 0 "widgetevents event" (fun () -> if handler (EventMarshal.input event) then 1 else 0))
+            let token = callback :> obj
+            EventTokens.rebind widget "event" token
+            Raven.Raw.Rwidget_set_event_callback(widget.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind widget "event" token then
+                    if widget.IsCurrent then
+                        Raven.Raw.Rwidget_set_event_callback(widget.Value, null, 0n)) :> IDisposable
 
     /// Called when the widget is destroyed.
     let onDestroy (widget: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
-        let callback =
-            Raven.Raw.WidgetDestroyCallback(fun _widget _user_data ->
-                Runtime.protect "widgetevents destroy" (fun () -> handler ()))
-        let token = callback :> obj
-        EventTokens.rebind widget "destroy" token
-        Raven.Raw.Rwidget_set_destroy_callback(widget.Value, callback, 0n)
-        Subscription.Create(token, fun () ->
-            if EventTokens.unbind widget "destroy" token then
-                Raven.Raw.Rwidget_set_destroy_callback(widget.Value, null, 0n)) :> IDisposable
+        if not widget.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.WidgetDestroyCallback(fun _widget _user_data ->
+                    Runtime.protect "widgetevents destroy" (fun () -> handler ()))
+            let token = callback :> obj
+            EventTokens.rebind widget "destroy" token
+            Raven.Raw.Rwidget_set_destroy_callback(widget.Value, callback, 0n)
+            Subscription.Create(token, fun () ->
+                if EventTokens.unbind widget "destroy" token then
+                    if widget.IsCurrent then
+                        Raven.Raw.Rwidget_set_destroy_callback(widget.Value, null, 0n)) :> IDisposable
