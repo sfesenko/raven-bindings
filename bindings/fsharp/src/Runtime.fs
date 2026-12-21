@@ -13,12 +13,15 @@ module internal Runtime =
     open System.Runtime.InteropServices
     open System.Threading
 
+    /// Reports a callback exception once, with its full managed stack.
+    let report (what: string) (error: exn) =
+        Console.Error.WriteLine(sprintf "raven: %s: %s" what (error.ToString()))
+
     /// Runs a callback body; an exception is reported instead of unwinding
     /// into Raven's C frames.
     let protect (what: string) (body: unit -> unit) =
         try body ()
-        with error ->
-            Console.Error.WriteLine(sprintf "raven: %s: %s" what error.Message)
+        with error -> report what error
 
     /// Runs a value-returning callback body; on exception reports it and
     /// returns [fallback] instead of unwinding into Raven's C frames. Use
@@ -27,7 +30,7 @@ module internal Runtime =
     let protectRet (fallback: 'T) (what: string) (body: unit -> 'T) : 'T =
         try body ()
         with error ->
-            Console.Error.WriteLine(sprintf "raven: %s: %s" what error.Message)
+            report what error
             fallback
 
     /// The text at an address of Raven; "" for a null address.
@@ -65,9 +68,28 @@ module internal Runtime =
         | Resource = 6
         | Timer = 7
 
-    let private destroyActions : (uint64 -> uint32 -> unit) option[] =
+    let mutable private sessionEpoch = 0u
+    let mutable private uiThreadId = -1
+
+    /// Registration/mutation boundary check. Wrong-thread or uninitialized
+    /// calls are programmer errors and raise before any native call is made.
+    let assertUiThread (what: string) =
+        if sessionEpoch = 0u || uiThreadId < 0 then
+            raise (InvalidOperationException(
+                sprintf "Raven.%s requires an initialized Raven session" what))
+        elif uiThreadId <> Thread.CurrentThread.ManagedThreadId then
+            raise (InvalidOperationException(
+                sprintf "Raven.%s must be called from the UI thread" what))
+
+    let private destroyActions : (uint64 -> uint32 -> bool) option[] =
         Array.create 16 None
-    let private resourceDestroyers = Dictionary<uint64, unit -> unit>()
+    let mutable private windowDestroyFlush : unit -> unit = ignore
+
+    /// Installs the typed layer's deferred-prune hook, run after a window is
+    /// destroyed so ghosts destroyed with it are pruned before observation.
+    let setWindowDestroyFlush (flush: unit -> unit) =
+        windowDestroyFlush <- flush
+    let private resourceDestroyers = Dictionary<uint64, unit -> bool>()
     let private resourceLock = obj()
     let private handleCleanups = Dictionary<uint64, ResizeArray<IDisposable>>()
     let private handleLock = obj()
@@ -90,13 +112,13 @@ module internal Runtime =
 
     let private clearDisposedHandles () = disposedHandles.Clear()
 
-    let registerDestroy (kind: HandleKind) (action: uint64 -> uint32 -> unit) =
+    let registerDestroy (kind: HandleKind) (action: uint64 -> uint32 -> bool) =
         destroyActions[int kind] <- Some action
 
     /// Registers the native destroy action of a Resource. Resource handles
     /// cover more than one native type (tray, PDF document), so the creator
     /// supplies the matching destroy function for its handle.
-    let registerResourceDestroy (packed: uint64) (destroy: unit -> unit) =
+    let registerResourceDestroy (packed: uint64) (destroy: unit -> bool) =
         lock resourceLock (fun () -> resourceDestroyers[packed] <- destroy)
 
     /// A callback pruner for a destroyed handle. Listeners are registered
@@ -147,10 +169,22 @@ module internal Runtime =
                     Console.Error.WriteLine(
                         sprintf "raven: handle subscription cleanup: %s" error.Message)
 
-    /// Destroys one typed handle through the registered native destroy action
-    /// and prunes every managed callback/subscription retained for it.
-    let destroyHandle (kind: HandleKind) (packed: uint64) (raw: uint32) =
-        try
+    /// True when a raw Rid is a TreeView item handle (type tag 6), which
+    /// shares the public Widget struct with widgets (type tag 2). Dispatch on
+    /// the raw tag rather than introducing a separate public handle type.
+    let isTreeItemRaw (raw: uint32) = (raw >>> 28) = 6u
+
+    /// Destroys one live typed handle through its native destroy action and
+    /// prunes every managed callback/subscription retained for it only when
+    /// the native object is confirmed gone. Returns true when the handle was
+    /// destroyed and invalidated. Wrong-thread/uninitialized calls raise
+    /// before any native call and leave the handle intact. The post-destroy
+    /// validity read-back is a deliberate low-frequency exception to the
+    /// no-per-call-FFI-validation rule: it keeps a refused native destroy from
+    /// invalidating a still-live handle.
+    let destroyHandle (kind: HandleKind) (packed: uint64) (raw: uint32) : bool =
+        assertUiThread (sprintf "%s.destroy" (kind.ToString()))
+        let destroyed =
             if kind = HandleKind.Resource then
                 let action =
                     lock resourceLock (fun () ->
@@ -161,13 +195,17 @@ module internal Runtime =
                         | _ -> None)
                 match action with
                 | Some action -> action ()
-                | None -> ()
+                | None -> false
             else
                 match destroyActions[int kind] with
                 | Some action -> action packed raw
-                | None -> ()
-        finally
-            notifyHandleDestroyed packed
+                | None -> false
+        if kind = HandleKind.Window then
+            try windowDestroyFlush ()
+            with error -> Console.Error.WriteLine(
+                sprintf "raven: window destroy flush: %s" error.Message)
+        if destroyed then notifyHandleDestroyed packed
+        destroyed
 
     let private cleanupKeys = HashSet<string>()
     let private cleanups = ResizeArray<string * (unit -> unit)>()
@@ -203,8 +241,6 @@ module internal Runtime =
             count)
 
     let mutable private nextSessionEpoch = 0u
-    let mutable private sessionEpoch = 0u
-    let mutable private uiThreadId = -1
     // Shared with UiDispatcher/Core.shutdown so an off-thread post cannot
     // race past shutdown into Rtask_post after the session is gone.
     let private postGate = obj()
@@ -221,15 +257,21 @@ module internal Runtime =
 
     let currentSessionSerial () = lock postGate (fun () -> sessionSerial)
 
-    /// Stops accepting new cross-thread posts before Rshutdown starts.
-    /// Returns true when there was a live session being shut down.
+    /// Stops accepting new cross-thread posts before Rshutdown starts and
+    /// advances the session serial so tasks already queued for the old serial
+    /// cannot run during Rshutdown's native task drain (which happens after
+    /// windows have been destroyed). Returns true when a live session was
+    /// being shut down.
     let beginShutdown () =
         lock postGate (fun () ->
             let live = acceptingPosts && sessionEpoch <> 0u
             acceptingPosts <- false
+            if live then sessionSerial <- sessionSerial + 1L
             live)
 
     /// Restores post acceptance if Rshutdown unexpectedly refused to stop.
+    /// The serial is not restored: already-queued callbacks stay rooted and
+    /// no-op until after Rshutdown; only new posts use the new serial.
     let abortShutdown () =
         lock postGate (fun () ->
             if sessionEpoch <> 0u then acceptingPosts <- true)
@@ -239,16 +281,6 @@ module internal Runtime =
 
     let isUiThread () =
         sessionEpoch <> 0u && uiThreadId = Thread.CurrentThread.ManagedThreadId
-
-    /// Registration/mutation boundary check. Wrong-thread or uninitialized
-    /// calls are programmer errors and raise before any native call is made.
-    let assertUiThread (what: string) =
-        if sessionEpoch = 0u || uiThreadId < 0 then
-            raise (InvalidOperationException(
-                sprintf "Raven.%s requires an initialized Raven session" what))
-        elif uiThreadId <> Thread.CurrentThread.ManagedThreadId then
-            raise (InvalidOperationException(
-                sprintf "Raven.%s must be called from the UI thread" what))
 
     /// Starts a new session and returns the epoch stamped into every typed
     /// handle created from now on. Epoch 0 means "not in a session".

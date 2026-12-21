@@ -1,6 +1,7 @@
 (** The callback installed for one object and event, and the handler slot it
-    reads. The native callback is installed once and never cleared before
-    shutdown; disposing a subscription only empties the slot. *)
+    reads. The stable callback value is created once per key and installed
+    once; rebinding replaces only the handler slot and disposing a
+    subscription only empties it. *)
 
 type key =
   | Widget of Raven_common.Types.rid * string
@@ -20,11 +21,11 @@ val get : slot -> Obj.t option
 val with_active : slot -> (unit -> 'a) -> 'a
 
 (** Installs [handler] for [key]. The event name in the key must identify one
-    callback shape: binding the same key again replaces its handler and reuses
-    the native callback the first binding installed. A key whose widget or
-    window is already gone returns an inert subscription. When [widget_type] is
-    given, a live widget of another type raises [Invalid_argument] instead of
-    installing a callback Raven would refuse.
+    callback shape: binding the same key again replaces its handler and
+    reuses the stable callback value without calling the raw setter again. A
+    key whose widget or window is already gone returns an inert subscription.
+    When [widget_type] is given, a live widget of another type raises
+    [Invalid_argument] instead of installing a callback Raven would refuse.
 
     Typed event and custom-widget subscriptions must be created on the UI
     thread after {!Core.init}; otherwise this raises [Invalid_argument].

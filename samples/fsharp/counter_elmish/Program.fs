@@ -59,10 +59,10 @@ let private view (mounted: Ui) : Model -> Dispatch<Msg> -> unit =
 
     fun model _dispatch -> Bindings.apply bindings model
 
-let private subscribe (mounted: Ui) (dispatch: Dispatch<Msg>) : IDisposable list =
-    [ Sub.buttonClicked dispatch mounted.Increment Increment
-      Sub.sliderChanged dispatch mounted.Volume SliderChanged
-      Sub.action dispatch "counter.setVolume" (SetVolume 0.75f) ]
+let private subscribe (mounted: Ui) (dispatch: Dispatch<Msg>) (scope: SubscriptionScope) =
+    scope.Add(Sub.buttonClicked dispatch mounted.Increment Increment)
+    scope.Add(Sub.sliderChanged dispatch mounted.Volume SliderChanged)
+    scope.Add(Sub.action dispatch "counter.setVolume" (SetVolume 0.75f))
 
 let createProgram (mounted: Ui) : Program<Model, Msg> =
     { Init = init
@@ -124,7 +124,12 @@ let private runTests (mounted: Ui) =
 
     Host.stop host |> ignore
     Testing.testClick increment |> ignore
-    Host.step host |> ignore
+    let stoppedStepRaised =
+        try
+            Host.step host |> ignore
+            false
+        with :? InvalidOperationException -> true
+    check "host.step after stop raises" stoppedStepRaised
     check "a stopped host receives no button messages" ((currentModel ()).Count = 2)
 
     if failures.Value = 0 then 0 else 1

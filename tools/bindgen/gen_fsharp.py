@@ -235,7 +235,7 @@ def emit_types(api):
     w("")
     ownership = {
         "Window": "An owned window. Window.create* returns an owned window; call Dispose (or Window.destroy) once. Handles returned by Window.getOwner are borrowed.",
-        "Widget": "A widget handle. Dispose destroys the widget and its subtree; use it only for a root widget returned by a creator, not for a borrowed child.",
+        "Widget": "A widget or TreeView item handle. Dispose destroys the widget/item and its descendants; use it only for a root widget returned by a creator, not for a borrowed child.",
         "Font": "A font resource. Dispose destroys a font created by Resources.fontCreate*; the default and borrowed fonts must not be disposed.",
         "Texture": "A texture resource. Dispose destroys a texture created by Resources.textureCreate*; borrowed textures must not be disposed.",
         "Document": "An XML document. Dispose destroys a document returned by Xml.documentCreate; nodes and widgets obtained from it are borrowed.",
@@ -274,15 +274,14 @@ def emit_types(api):
           % (name, core.HANDLE_EPOCH_SHIFT))
         if name in owning:
             w("    /// Destroys the owned native object once and invalidates this")
-            w("    /// handle locally; repeated disposal is safe and makes later")
-            w("    /// calls on this handle inert.")
+            w("    /// handle locally after Raven confirms it is gone; repeated")
+            w("    /// disposal is safe and makes later calls on this handle inert.")
             w("    member this.Dispose() =")
             w("        let packed = this.value")
             w("        if packed <> 0UL then")
             w("            let current = this.IsCurrent")
-            w("            this.value <- 0UL")
-            w("            if current then")
-            w("                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.%s packed (uint32 packed)" % name)
+            w("            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.%s packed (uint32 packed) then" % name)
+            w("                this.value <- 0UL")
             w("    interface IDisposable with")
             w("        member this.Dispose() = this.Dispose()")
         w("")
@@ -299,6 +298,29 @@ def emit_types(api):
         for item, value, item_doc in e.items:
             doc(out, item_doc, "    ")
             w("    | %s = %d" % (enum_member(e, item), value))
+        w("")
+    for source, target in (("RError", "ErrorCode"), ("RSeverity", "ErrorSeverity")):
+        enum = next((e for e in api.enums if e.name == source), None)
+        if enum is None:
+            continue
+        known = enum_name(source)
+        w("/// %s, including values newer headers may add." % target)
+        w("type %s =" % target)
+        w("    | Known of %s" % known)
+        w("    | Unknown of int")
+        w("")
+        w("[<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]")
+        w("module %s =" % target)
+        w("    let ofInt (value: int) : %s =" % target)
+        w("        match value with")
+        for item, value, _item_doc in enum.items:
+            w("        | %d -> Known %s.%s" % (value, known, enum_member(enum, item)))
+        w("        | value -> Unknown value")
+        w("")
+        w("    let toInt (value: %s) : int =" % target)
+        w("        match value with")
+        w("        | Known known -> int known")
+        w("        | Unknown value -> value")
         w("")
     w("/// A kind of file in a file dialog (Raven.Raw.FileFilter keeps the")
     w("/// native structure).")
@@ -496,7 +518,7 @@ FS_TEXT_SIZE_PAIRS = {
 FS_OVERRIDES = {
     "core": {
         "defaultInitDesc", "init", "shutdown", "memoryStats",
-        "timerStart", "timerStop",
+        "timerStart", "timerStop", "drawFrame", "waitFrame",
     },
     "window": {
         "create", "createFromXml", "createFromXmlFile", "destroy", "getSize",
@@ -516,7 +538,7 @@ FS_OVERRIDES = {
     },
     "controls": {
         "labelCreate", "labelGetText", "labelSetText", "buttonSetText",
-        "treeViewClearItems",
+        "treeViewClearItems", "treeItemDestroy", "windowClosePopups",
         "buttonSetStyle", "checkboxGetText", "checkboxIsChecked",
         "sliderGetValue", "sliderSetValue", "spinBoxGetValue",
         "comboBoxGetText", "comboBoxGetSelected", "textInputGetText",
@@ -535,14 +557,22 @@ FS_OVERRIDES = {
         "fontCreateFromFile", "fontDestroy", "textureDestroy", "iconGetName",
     },
     "dialogs": {
-        "messageBox",
+        "messageBox", "dialogClose", "popupClose",
     },
     "xml": {
         "windowFromXml", "windowFromXmlFile", "widgetFromXml", "nodeGetWidget",
+        "documentCreateWindow", "documentDestroy",
     },
     "shell": {
-        "windowSetIsland", "windowClosePopups",
+        "windowSetIsland", "dockAreaClosePanel", "dockAreaFloatPanel",
     },
+}
+
+# Hand-written public aliases kept for compatibility in a module that does not
+# own the implementation (for example Shell.windowClosePopups forwarding to
+# ControlsImpl.windowClosePopups). At most a plain alias, never a wrapper.
+FS_MODULE_ALIASES = {
+    "shell": [("windowClosePopups", "ControlsImpl.windowClosePopups")],
 }
 
 # Generated module aliases that forward to a deprecated hand-written binding.
@@ -565,7 +595,7 @@ TYPE_ALIASES = {
 # Api.fs, which pins the structures and keeps callbacks alive.
 FS_EXTRA_MODULES = [
     ("FileDialogs", "FileDialogsImpl",
-     ["openFile", "saveFile", "selectFolder"],
+     ["openFile", "tryOpenFile", "saveFile", "selectFolder"],
      "The file dialogs that wait for the user: desktops only. Phones use DeviceFiles."),
     ("DeviceFiles", "DeviceFilesImpl",
      ["openFileAsync", "saveFileAsync", "exportFileAsync", "selectFolderAsync"],
@@ -2171,9 +2201,12 @@ FS_DESTROY_KINDS = {
 
 # Resource creators whose native type needs its matching destroy function
 # registered with the returned handle. Resource covers trays and PDF documents.
+# Tray handles can be read back with Rtray_is_valid; PDF documents have no
+# Rpdf_document_is_valid query, so their destroyer reports success after the
+# native guarded delete call.
 FS_RESOURCE_DESTROYERS = {
-    "Rtray_create": "Rtray_destroy",
-    "Rpdf_document_create": "Rpdf_document_delete",
+    "Rtray_create": ("Rtray_destroy", "Rtray_is_valid"),
+    "Rpdf_document_create": ("Rpdf_document_delete", None),
 }
 
 
@@ -2387,18 +2420,35 @@ def fs_default_expr(type_name, what, api):
         return "Error (Raven.Error.invalidHandle %s)" % ocaml.quote(what)
     if text == "byte[]":
         return "[||]"
+    if text in ("Raven.Types.ErrorCode", "Raven.Types.ErrorSeverity"):
+        return "%s.ofInt 0" % text
     if text.startswith("Raven.Types."):
         suffix = text[len("Raven.Types."):]
         for enum in api.enums:
             if enum_name(enum.name) == suffix:
-                zero = next((item for item in enum.items if item[1] == 0), enum.items[0])
-                return "enum<%s> %d" % (text, zero[1])
-    return "Unchecked.defaultof<%s>" % text
+                # Match OCaml's of_int 0: zero is the empty flag set and the
+                # default stale value even for enums that do not name 0.
+                return "enum<%s> 0" % text
+    raise ValueError("cannot express stale-handle default for %s of %s"
+                     % (text, what))
+
+
+def is_tree_item_param(f, p):
+    if p is None:
+        return False
+    if f.name.startswith("Rtree_item_"):
+        return True
+    return f.name.startswith("Rtree_view_") and p.name in ("item", "parent_item")
 
 
 def fs_handle_guard(f, p, local):
     handle = fs_param_handle(f, p) if p is not None else "widget"
     optional = p is not None and (f.name, p.name) in OPTION_PARAMS
+    if handle == "widget" and is_tree_item_param(f, p):
+        if optional:
+            return ("(match %s with None -> true | Some value ->"
+                    " value.IsCurrent && Raven.Runtime.isTreeItemRaw value.Value)" % local)
+        return "(%s.IsCurrent && Raven.Runtime.isTreeItemRaw %s.Value)" % (local, local)
     if handle == "target":
         pattern = (
             "| Some (Raven.Types.WindowTarget window) -> window.IsCurrent"
@@ -2558,10 +2608,15 @@ def emit_wrapper(out, api, f, wrapper):
         line("    Error (Raven.Error.lastOr %s)" % ocaml.quote(wrapper["raw_name"]))
         if (wrapper["handle"] == "resource"
                 and wrapper["raw_name"] in FS_RESOURCE_DESTROYERS):
+            destroy, validity = FS_RESOURCE_DESTROYERS[wrapper["raw_name"]]
             line("else")
             line("    let handle = %s.FromRaw raw_value" % handle_type(wrapper["handle"]))
-            line("    Runtime.registerResourceDestroy handle.Packed (fun () -> R.%s raw_value)"
-                 % FS_RESOURCE_DESTROYERS[wrapper["raw_name"]])
+            if validity is not None:
+                line("    Runtime.registerResourceDestroy handle.Packed (fun () -> R.%s raw_value; R.%s raw_value = 0)"
+                     % (destroy, validity))
+            else:
+                line("    Runtime.registerResourceDestroy handle.Packed (fun () -> R.%s raw_value; true)"
+                     % destroy)
             line("    Ok handle")
         else:
             line("else Ok (%s.FromRaw raw_value)" % handle_type(wrapper["handle"]))
@@ -2570,16 +2625,7 @@ def emit_wrapper(out, api, f, wrapper):
         line("if raw_value = R.R_INVALID_ID then ValueNone")
         line("else ValueSome (%s.FromRaw raw_value)" % handle_type(wrapper["handle"]))
     elif not results:
-        if wrapper["raw_name"] == "Rtree_item_destroy":
-            line(call)
-            rid_params = [local for local, raw_type in
-                          ((local, wrapper["param_raw"].get(find_param(f, local).name))
-                           for local, _ in wrapper["params"])
-                          if raw_type == "rid"]
-            if len(rid_params) != 1:
-                return False
-            line("Runtime.notifyHandleDestroyed %s.Packed" % safe(rid_params[0]))
-        elif wrapper["raw_name"] in FS_DESTROY_KINDS:
+        if wrapper["raw_name"] in FS_DESTROY_KINDS:
             rid_params = []
             for local, _ in wrapper["params"]:
                 p = find_param(f, local)
@@ -2588,7 +2634,7 @@ def emit_wrapper(out, api, f, wrapper):
             if len(rid_params) != 1:
                 return False
             local = safe(rid_params[0])
-            line("Runtime.destroyHandle Runtime.HandleKind.%s %s.Packed %s.Value"
+            line("Runtime.destroyHandle Runtime.HandleKind.%s %s.Packed %s.Value |> ignore"
                  % (FS_DESTROY_KINDS[wrapper["raw_name"]], local, local))
         else:
             line(call)
@@ -2662,9 +2708,13 @@ def emit_idiomatic(api):
             wrapper = fs_wrapper(api, file, f)
             if wrapper is not None:
                 wrappers.append(wrapper)
+        for wrapper in wrappers:
+            if wrapper["raw_name"] == "Rtree_item_destroy":
+                raise ValueError("Rtree_item_destroy must be a hand override (treeItemDestroy)")
         overrides = FS_OVERRIDES.get(file, set())
         buffers = FS_BUFFER_WRAPPERS.get(file, [])
-        if not wrappers and not overrides and not buffers:
+        aliases = FS_MODULE_ALIASES.get(file, [])
+        if not wrappers and not overrides and not buffers and not aliases:
             continue
         fs_module = module_name(module)
         w("module %s =" % fs_module)
@@ -2680,9 +2730,13 @@ def emit_idiomatic(api):
             w("    let %s = %s.%s" % (safe(name), IMPL_MODULE[file], safe(name)))
             if obsolete is not None:
                 w('    #warnon "44"')
-        if overrides:
+        for alias_name, target in aliases:
+            w("    let %s = %s" % (safe(alias_name), target))
+        if overrides or aliases:
             w("")
         seen = set(overrides)
+        for alias_name, _target in aliases:
+            seen.add(alias_name)
         for wrapper in wrappers:
             if wrapper["name"] in seen:
                 raise ValueError("%s: duplicate F# name %s" % (file, wrapper["name"]))
@@ -3280,7 +3334,7 @@ def emit_events(api):
         if entry["setter"] == "Rwindow_set_close_callback":
             add_wrapper(entry, names, [
                 "Runtime.protectRet 0 %s (fun () ->" % ocaml.quote(what),
-                "    if Runtime.protectRet true %s (fun () -> handler ()) then" % ocaml.quote(what),
+                "    if handler () then",
                 "        Raven.DestroyImpl.pruneWindowTree window",
                 "        1",
                 "    else 0)",

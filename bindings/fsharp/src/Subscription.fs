@@ -9,6 +9,7 @@ open System.Collections.Generic
 /// posted callback runs or Core.shutdown clears it.
 module internal UiDispatcher =
     let private posted = ConcurrentDictionary<int64, Raven.Raw.TaskCallback>()
+    let private cancelled = ConcurrentDictionary<int64, byte>()
     let private counterLock = obj()
     let mutable private nextId = 0L
 
@@ -21,7 +22,10 @@ module internal UiDispatcher =
     /// queued, and None when rejected.
     let post (isValid: unit -> bool) (work: unit -> unit) : int64 option =
         if Runtime.isUiThread() then
-            if Runtime.isSessionActive() && isValid() then
+            let allowed =
+                Runtime.withPostGate (fun () ->
+                    Runtime.postingAllowedUnsafe() && isValid())
+            if allowed then
                 work ()
                 Some 0L
             else None
@@ -29,6 +33,7 @@ module internal UiDispatcher =
             testBeforePost ()
             let mutable id = 0L
             let mutable accepted = false
+            let mutable submitted = false
             Runtime.withPostGate (fun () ->
                 if Runtime.postingAllowedUnsafe () && isValid() then
                     id <-
@@ -38,15 +43,24 @@ module internal UiDispatcher =
                     let serial = Runtime.currentSessionSerialUnsafe()
                     let callback =
                         Raven.Raw.TaskCallback(fun _ ->
-                            let active, _ = posted.TryRemove id
-                            // A task cancelled or queued for an old session
-                            // must never run against a later session.
-                            if active && Runtime.currentSessionSerial () = serial
-                               && Runtime.isSessionActive() then
+                            // A task of an old serial (shutdown started) stays
+                            // rooted and does nothing until Rshutdown and the
+                            // successful-session cleanup clear posted; a task
+                            // cancelled or from an old session never runs.
+                            let shouldRun =
+                                Runtime.withPostGate (fun () ->
+                                    if Runtime.currentSessionSerialUnsafe () = serial
+                                       && Runtime.isSessionActive() then
+                                        let active, _ = posted.TryRemove id
+                                        let wasCancelled, _ = cancelled.TryRemove id
+                                        active && not wasCancelled
+                                    else false)
+                            if shouldRun then
                                 Runtime.protect "posted UI work" work)
                     posted[id] <- callback
                     try
                         Raven.Raw.Rtask_post(callback, 0n)
+                        submitted <- true
                         // Recheck under the same gate after Rtask_post; session
                         // shutdown changes postingAllowed/serial under postGate.
                         accepted <-
@@ -55,18 +69,32 @@ module internal UiDispatcher =
                     with error ->
                         Console.Error.WriteLine(
                             sprintf "raven: post to UI thread: %s" error.Message))
-            if not accepted && id <> 0L then
+            // Only drop the root when Rtask_post did not queue the callback;
+            // a submitted task stays rooted (and no-ops by serial) until the
+            // successful shutdown cleanup clears posted.
+            if not accepted && not submitted && id <> 0L then
                 posted.TryRemove id |> ignore
             if accepted then Some id else None
 
     let cancel (id: int64) =
         if id <> 0L then
-            Runtime.withPostGate (fun () -> posted.TryRemove id |> ignore)
+            Runtime.withPostGate (fun () ->
+                // Keep the delegate rooted until the native task runs or
+                // shutdown cleanup clears posted; mark it so it does not run.
+                // If the callback already removed the task, there is nothing
+                // to cancel: recording it would leak until shutdown clear.
+                if posted.ContainsKey id then
+                    cancelled[id] <- 0uy)
 
     let clear () =
-        Runtime.withPostGate (fun () -> posted.Clear())
+        Runtime.withPostGate (fun () ->
+            posted.Clear()
+            cancelled.Clear())
 
     let count () = posted.Count
+
+    /// Test hook: number of cancelled markers awaiting their callback/clear.
+    let internal cancelledCount () = cancelled.Count
 
     do Runtime.addCleanupOnce "ui-dispatcher" (fun () -> clear ())
 

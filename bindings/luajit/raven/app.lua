@@ -94,6 +94,10 @@ function M.init(options)
 	return app
 end
 
+-- Reads and clears Raven's single process-global last-error slot. Read it
+-- immediately after a failed native call, before any other native call; the
+-- slot is not per-thread and returns RVN_ERROR_UNKNOWN / RVN_SEVERITY_UNKNOWN
+-- for values newer than the headers.
 function App:last_error()
 	local detail = ffi.new("const char*[1]")
 	local severity = ffi.new("RSeverity[1]")
@@ -150,7 +154,7 @@ function App:_release(callback)
 end
 
 function App:_drain_callbacks()
-	if runtime.in_callback() then
+	if runtime.in_callback() or self._pending_shutdown then
 		self._pending_drain = #self._to_free > 0
 		return
 	end
@@ -164,48 +168,79 @@ function App:_drain_callbacks()
 end
 
 function App:_finish_pending_shutdown()
-	if not self._pending_shutdown then return end
-	if runtime.in_callback() then
-		self:_drain_callbacks()
-		return
-	end
+	if not self._pending_shutdown or runtime.in_callback() then return false end
 	local raw = self._raw
+	local exit_code = raw.Rget_exit_code()
 	raw.Rshutdown()
 	if raw.Ris_initialized() ~= 0 then
+		self._closed = false
+		self._pending_shutdown = false
+		self._pending_drain = #self._to_free > 0
 		error("App:shutdown: Raven refused to shut down", 2)
 	end
-	self._pending_shutdown = false
-	self:_drain_callbacks()
+	local callbacks = self._callbacks
+	local actions = self._actions
+	local frame = self._frame
+	self._callbacks = {}
+	self._actions = {}
+	self._wrappers = setmetatable({}, { __mode = "v" })
+	self._frame = nil
 	self._epoch = 0
+	self._pending_shutdown = false
+	self._pending_drain = false
+	self._exit_code = exit_code
 	if M.active == self then M.active = nil end
+	for _, registry in pairs(callbacks) do
+		for _, bound in pairs(registry) do
+			self:_release(bound.callback)
+		end
+	end
+	for _, bound in pairs(actions) do
+		self:_release(bound.callback)
+	end
+	self:_release(frame)
+	self:_drain_callbacks()
+	return true
 end
 
 function App:step(timeout)
 	if self._pending_shutdown then
-		self:_finish_pending_shutdown()
-	else
-		self:_drain_callbacks()
+		if not runtime.in_callback() then self:_finish_pending_shutdown() end
+		return false
 	end
-	if self._closed then return false end
+	if self._closed then
+		self:_drain_callbacks()
+		return false
+	end
+	self:_drain_callbacks()
 	local running = self._raw.Rwait_frame(timeout or 0) ~= 0
+	if self._pending_shutdown then
+		if not runtime.in_callback() then self:_finish_pending_shutdown() end
+		return false
+	end
+	if self._closed then
+		self:_drain_callbacks()
+		return false
+	end
 	runtime.prune_dead(self)
 	self:_drain_callbacks()
-	if not self._closed then self:_drain_error() end
+	if not self._closed and not self._pending_shutdown then self:_drain_error() end
 	return running
 end
 
 function App:run()
 	if self._closed then
-		self:_finish_pending_shutdown()
+		if self._pending_shutdown and not runtime.in_callback() then
+			self:_finish_pending_shutdown()
+		end
 		self:_drain_callbacks()
 		return self._exit_code or 0
 	end
 	local ok, err = xpcall(function()
 		while self:step(-1) do end
 	end, debug.traceback)
-	local code = self._raw.Rget_exit_code()
-	self._exit_code = code
 	self:shutdown()
+	local code = self._exit_code or 0
 	if not ok then error(err, 0) end
 	return code
 end
@@ -224,44 +259,21 @@ function App:shutdown()
 		end
 		return self
 	end
-	local raw = self._raw
 	runtime.assert_ui_thread(self, "App:shutdown")
-	local deferred = runtime.in_callback()
-	if deferred then
-		self._closed = true
-		self._pending_shutdown = true
-	else
-		raw.Rshutdown()
-		if raw.Ris_initialized() ~= 0 then
-			error("App:shutdown: Raven refused to shut down", 2)
-		end
-		self._closed = true
+	self._closed = true
+	self._pending_shutdown = true
+	if runtime.in_callback() then
+		return self
 	end
-	for _, registry in pairs(self._callbacks) do
-		for _, bound in pairs(registry) do
-			self:_release(bound.callback)
-		end
-	end
-	for _, bound in pairs(self._actions) do
-		self:_release(bound.callback)
-	end
-	self:_release(self._frame)
-	self._frame = nil
-	self._callbacks = {}
-	self._actions = {}
-	self._wrappers = setmetatable({}, { __mode = "v" })
-	if deferred then
-		self:_drain_callbacks()
-	else
-		self:_drain_callbacks()
-		self._epoch = 0
-		if M.active == self then M.active = nil end
-	end
+	self:_finish_pending_shutdown()
 	return self
 end
 
 function App:on_frame(handler)
-	if handler == nil and self._closed then
+	if handler ~= nil and type(handler) ~= "function" then
+		error("on_frame expects a function or nil", 2)
+	end
+	if handler == nil and self._closed and not self._pending_shutdown then
 		local previous = self._frame
 		self._frame = nil
 		self:_release(previous)
@@ -275,17 +287,31 @@ function App:on_frame(handler)
 		self:_release(previous)
 		return self
 	end
-	if type(handler) ~= "function" then error("on_frame expects a function or nil", 2) end
 	local trampoline = function(delta, user_data)
+		if self._closed or self._pending_shutdown then return end
 		runtime.enter_callback()
 		local ok, err = xpcall(function()
 			local inner_ok, inner_err = xpcall(function()
 				handler(delta)
 			end, debug.traceback)
-			if not inner_ok then self:_report_lua_error(inner_err) end
+			if not inner_ok then
+				local report_ok, report_err = pcall(function()
+					self:_report_lua_error(inner_err)
+				end)
+				if not report_ok then
+					io.stderr:write("[raven] error handler failed: ", tostring(report_err), "\n")
+				end
+			end
 		end, debug.traceback)
+		if not ok then
+			local report_ok, report_err = pcall(function()
+				self:_report_lua_error(tostring(err))
+			end)
+			if not report_ok then
+				io.stderr:write("[raven] error handler failed: ", tostring(report_err), "\n")
+			end
+		end
 		runtime.leave_callback()
-		if not ok then io.stderr:write("[raven] frame callback failed: ", tostring(err), "\n") end
 	end
 	off(trampoline)
 	local callback = ffi.cast("RFrameCallback", trampoline)
@@ -296,37 +322,179 @@ function App:on_frame(handler)
 	return self
 end
 
-function App:on(action, handler)
-	runtime.assert_ui_thread(self, "App:on")
-	if handler == nil then return self:off(action) end
-	if type(handler) ~= "function" then error("on expects a function or nil", 2) end
-	if type(action) ~= "string" or action == "" then
+local function action_context(app, raw, raw_context, state)
+	local context = {}
+	local function check(what)
+		if not state.active then
+			error(("ActionContext.%s: used after the action callback returned"):format(what), 3)
+		end
+	end
+	local function method(name, fn)
+		return function(first, second)
+			if first == context then return fn(second) end
+			return fn(first)
+		end
+	end
+	local function to_index(value)
+		local index = tonumber(value)
+		if not index or index ~= math.floor(index) or index < 1 then
+			error("argument index must be a positive integer (1-based)", 2)
+		end
+		return index - 1
+	end
+	context.sender = app:wrap(raw.Raction_get_sender(raw_context))
+	context.name = values.text(raw.Raction_get_name(raw_context))
+	context.argument_count = raw.Raction_get_argument_count(raw_context)
+	context.get_number = method("get_number", function(index)
+		check("get_number")
+		return raw.Raction_get_number(raw_context, to_index(index))
+	end)
+	context.get_text = method("get_text", function(index)
+		check("get_text")
+		return values.text(raw.Raction_get_string(raw_context, to_index(index)))
+	end)
+	context.get_flag = method("get_flag", function(index)
+		check("get_flag")
+		return raw.Raction_get_bool(raw_context, to_index(index)) ~= 0
+	end)
+	context.return_number = method("return_number", function(value)
+		check("return_number")
+		local number = tonumber(value)
+		if not number then error("return_number expects a number", 2) end
+		raw.Raction_return_number(raw_context, number)
+	end)
+	context.return_text = method("return_text", function(value)
+		check("return_text")
+		if type(value) ~= "string" then error("return_text expects a string", 2) end
+		raw.Raction_return_string(raw_context, value)
+	end)
+	context.return_flag = method("return_flag", function(value)
+		check("return_flag")
+		raw.Raction_return_bool(raw_context, values.bool(value) and 1 or 0)
+	end)
+	context.fail = method("fail", function(message)
+		check("fail")
+		if type(message) ~= "string" then error("fail expects a string", 2) end
+		raw.Raction_fail(raw_context, message)
+	end)
+	return context
+end
+
+function App:on(action, signature, handler)
+	if type(action) ~= "string" or action:match("^%s*$") then
 		error("App:on expects a non-empty action name", 2)
 	end
+	if type(signature) == "function" and handler == nil then
+		handler = signature
+		signature = nil
+	end
+	if signature ~= nil and type(signature) ~= "string" then
+		error("App:on signature must be a string", 2)
+	end
+	if handler == nil then
+		if signature == nil then
+			return self:off(action)
+		end
+		error("App:on expects a function handler", 2)
+	end
+	if type(handler) ~= "function" then
+		error("App:on expects a function handler", 2)
+	end
+	runtime.assert_ui_thread(self, "App:on")
 
-	local trampoline = function(sender, name, user_data)
-		runtime.enter_callback()
-		local ok, err = xpcall(function()
-			local widget = self:wrap(sender)
-			local action_name = values.text(name)
-			local inner_ok, inner_err = xpcall(function()
-				return handler(widget, action_name)
+	local previous = self._actions[action]
+	if signature == nil then
+		local trampoline = function(sender, name, user_data)
+			if self._closed or self._pending_shutdown then return end
+			runtime.enter_callback()
+			local ok, err = xpcall(function()
+				local widget = self:wrap(sender)
+				local action_name = values.text(name)
+				local inner_ok, inner_err = xpcall(function()
+					return handler(widget, action_name)
+				end, debug.traceback)
+				if not inner_ok then
+					local report_ok, report_err = pcall(function()
+						self:_report_lua_error(inner_err)
+					end)
+					if not report_ok then
+						io.stderr:write("[raven] error handler failed: ", tostring(report_err), "\n")
+					end
+				end
 			end, debug.traceback)
-			if not inner_ok then self:_report_lua_error(inner_err) end
+			if not ok then
+				local report_ok, report_err = pcall(function()
+					self:_report_lua_error(tostring(err))
+				end)
+				if not report_ok then
+					io.stderr:write("[raven] error handler failed: ", tostring(report_err), "\n")
+				end
+			end
+			runtime.leave_callback()
+		end
+		off(trampoline)
+		local callback = ffi.cast("RActionCallback", trampoline)
+		self._raw.Raction_bind(action, callback, nil)
+		self._actions[action] = { callback = callback, handler = handler }
+		if previous then self:_release(previous.callback) end
+		return self
+	end
+
+	local trampoline = function(raw_context, user_data)
+		if self._closed or self._pending_shutdown then return end
+		runtime.enter_callback()
+		local state = { active = true }
+		local message
+		local ok, trace = xpcall(function()
+			local context = action_context(self, self._raw, raw_context, state)
+			local inner_ok, inner_trace = xpcall(function()
+				handler(context)
+			end, function(err)
+				message = tostring(err)
+				return debug.traceback(message, 2)
+			end)
+			if not inner_ok then
+				local report_ok, report_err = pcall(function()
+					self:_report_lua_error(inner_trace)
+				end)
+				if not report_ok then
+					io.stderr:write("[raven] error handler failed: ", tostring(report_err), "\n")
+				end
+				pcall(self._raw.Raction_fail, raw_context,
+					message ~= nil and message or "action handler failed")
+			end
 		end, debug.traceback)
+		if not ok then
+			local detail = tostring(trace)
+			local report_ok, report_err = pcall(function()
+				self:_report_lua_error(detail)
+			end)
+			if not report_ok then
+				io.stderr:write("[raven] error handler failed: ", tostring(report_err), "\n")
+			end
+			pcall(self._raw.Raction_fail, raw_context, detail)
+		end
+		state.active = false
 		runtime.leave_callback()
-		if not ok then io.stderr:write("[raven] action callback failed: ", tostring(err), "\n") end
 	end
 	off(trampoline)
-	local callback = ffi.cast("RActionCallback", trampoline)
-	local previous = self._actions[action]
-	self._raw.Raction_bind(action, callback, nil)
-	self._actions[action] = { callback = callback, handler = handler }
+	local callback = ffi.cast("RActionParametersCallback", trampoline)
+	local accepted = self._raw.Raction_bind_with_parameters(action, signature, callback, nil)
+	if tonumber(accepted) == 0 then
+		local info = self:last_error()
+		self:_release(callback)
+		error(("cannot bind action '%s': %s"):format(action,
+			info and (info.code .. ": " .. info.detail) or "unknown error"), 2)
+	end
+	self._actions[action] = { callback = callback, handler = handler, signature = signature }
 	if previous then self:_release(previous.callback) end
 	return self
 end
 
 function App:off(action)
+	if type(action) ~= "string" or action:match("^%s*$") then
+		error("App:off expects a non-empty action name", 2)
+	end
 	runtime.assert_ui_thread(self, "App:off")
 	local bound = self._actions[action]
 	if bound then
@@ -352,12 +520,14 @@ end
 
 function App:window(xml)
 	if type(xml) ~= "string" then error("window expects an XML string", 2) end
+	runtime.assert_ui_thread(self, "App:window")
 	local id = check_created(self, self._raw.Rwindow_create_from_xml(xml, #xml), "window")
 	return self:wrap(id)
 end
 
 function App:window_file(path)
 	if type(path) ~= "string" then error("window_file expects a path", 2) end
+	runtime.assert_ui_thread(self, "App:window_file")
 	local id = check_created(self, self._raw.Rwindow_create_from_xml_file(path), "window")
 	return self:wrap(id)
 end

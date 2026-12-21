@@ -25,6 +25,10 @@ val bits_typ : int typ
     zeros rather than uninitialised memory. *)
 val make_zeroed : ('a, 's) structured typ -> ('a, 's) structured
 
+(** [log_exception what exception_] reports [exception_] on standard error,
+    with the OCaml backtrace when backtrace recording is enabled. *)
+val log_exception : string -> exn -> unit
+
 (** [protect what function_] runs [function_] and reports an exception on
     standard error instead of letting it unwind into Raven's C frames. *)
 val protect : string -> (unit -> unit) -> unit

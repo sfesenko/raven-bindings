@@ -1707,23 +1707,44 @@ IDIOMATIC_SKIP = {
     "Rxml_node_get_widget",
 }
 
-# The functions that destroy a typed handle. Their generated wrappers mark
-# the handle destroyed in the client-side set (so later calls are inert without
-# a native call) and prune the matching event-registry entries. Keeping the
-# hook here makes destroy ownership part of the typed layer, not each caller.
-DESTROY_HOOKS = {
-    "Rwidget_destroy": ["Internal.after_widget_destroy widget"],
-    "Rtree_item_destroy": ["Internal.after_widget_destroy item"],
-    "Rwindow_destroy": ["Internal.after_window_destroy window"],
-    "Rwidget_clear_children": ["Internal.after_destroy ()"],
-    "Rwindow_set_content": ["Internal.after_destroy ()"],
-    "Rtree_view_clear_items": ["Internal.after_destroy ()"],
-    "Rfont_destroy": ["Internal.mark_font_destroyed font"],
-    "Rtexture_destroy": ["Internal.mark_texture_destroyed texture"],
-    "Rshader_destroy": ["Internal.mark_shader_destroyed shader"],
-    "Rtray_destroy": ["Internal.mark_resource_destroyed tray"],
-    "Rpdf_document_delete": ["Internal.mark_resource_destroyed document"],
-    "Rxml_document_destroy": ["Internal.mark_document_destroyed document"],
+# Generated wrappers whose body is hand-specified because the operation is
+# transactional: destroy/clear/content/owner/add-child mutate native state and
+# only invalidate the handles the native call actually removed. Internal owns
+# the UI-thread guard, snapshot, success check and pruning so every target
+# wrapper follows one lifecycle contract. Each entry is a list of OCaml body
+# lines (rendered after the generated handle-validity guards).
+WRAPPER_BODIES = {
+    "Rwidget_destroy": ["Internal.destroy_widget widget"],
+    "Rtree_item_destroy": ["Internal.destroy_tree_item item"],
+    "Rwindow_destroy": ["Internal.destroy_window window"],
+    "Rwindow_close": ["Internal.close_window window"],
+    "Rwidget_clear_children": ["Internal.clear_widget_children parent"],
+    "Rwindow_set_content": ["Internal.set_window_content ~window ~widget"],
+    "Rtree_view_clear_items": ["Internal.clear_tree_view_items tree_view"],
+    "Rfont_destroy": ["Internal.destroy_font font"],
+    "Rtexture_destroy": ["Internal.destroy_texture texture"],
+    "Rshader_destroy": ["Internal.destroy_shader shader"],
+    "Rtray_destroy": ["Internal.destroy_tray tray"],
+    "Rpdf_document_delete": ["Internal.destroy_pdf_document document"],
+    "Rxml_document_destroy": ["Internal.destroy_document document"],
+    "Rwindow_set_owner": ["Internal.set_window_owner ~window ~owner"],
+    "Rwindow_set_island": ["Internal.set_window_island ~window ~widget"],
+    "Rwidget_add_child": [
+        'Internal.require_ui_thread "Rwidget_add_child";',
+        "let stale = Internal.collect_replaced_children (Internal.widget_raw_rid parent) (Internal.widget_raw_rid child) in",
+        "let rid = Raw_widget.rwidget_add_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) in",
+        "Internal.prune_destroyed_widgets stale;",
+        "if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)",
+        'else Error (Error.last_or "Rwidget_add_child")',
+    ],
+    "Rwidget_insert_child": [
+        'Internal.require_ui_thread "Rwidget_insert_child";',
+        "let stale = Internal.collect_replaced_children (Internal.widget_raw_rid parent) (Internal.widget_raw_rid child) in",
+        "let rid = Raw_widget.rwidget_insert_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) (index) in",
+        "Internal.prune_destroyed_widgets stale;",
+        "if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)",
+        'else Error (Error.last_or "Rwidget_insert_child")',
+    ],
 }
 
 # The functions whose Rid return uses R_INVALID_ID for absence, and the
@@ -1827,6 +1848,8 @@ def enum_items(enum):
 
 def enum_common_prefix(enum):
     stripped = [item[2:] if item.startswith("R_") else item for item, _ in enum_items(enum)]
+    if len(stripped) < 2:
+        return ""
     prefix = os.path.commonprefix(stripped)
     cut = prefix.rfind("_")
     return prefix[:cut + 1] if cut >= 0 else ""
@@ -2060,12 +2083,17 @@ def is_creator(f):
     return any(f.name.endswith(suffix) for suffix in CREATOR_SUFFIXES)
 
 
-def ocaml_default_expr(type_name, what):
-    """The value a read returns when a typed handle argument is stale."""
+def ocaml_default_expr(type_name, what, full_type=None):
+    """The value a read returns when a typed handle argument is stale.
+
+    Generation fails on a result type without an explicit default instead of
+    silently emitting an unsafe [Obj.magic 0]."""
     text = type_name.strip()
+    context = text if full_type is None else full_type
     if " * " in text:
         return "(" + ", ".join(
-            ocaml_default_expr(part, what) for part in text.split(" * ")) + ")"
+            ocaml_default_expr(part, what, context)
+            for part in text.split(" * ")) + ")"
     if text == "unit":
         return "()"
     if text == "bool":
@@ -2087,7 +2115,9 @@ def ocaml_default_expr(type_name, what):
         return "Internal.%s_of_rid Raven_common.Types.r_invalid_id" % handle
     if text.startswith("Raven_common.Types.") and text.endswith(" structure"):
         return "Raven_common.Helpers.make_zeroed %s" % text[:-len(" structure")]
-    return "Obj.magic 0"
+    raise ValueError(
+        "%s: no OCaml default for unsupported result type %s"
+        % (what, context))
 
 
 def ocaml_handle_guard(f, p, local):
@@ -2159,7 +2189,7 @@ def idiomatic_function(api, file, f):
         "create": create,
         "optional": optional,
         "handle": return_handle(f),
-        "after_call": DESTROY_HOOKS.get(f.name),
+        "body": WRAPPER_BODIES.get(f.name),
         "doc": f.doc,
     }
 
@@ -2179,17 +2209,14 @@ def render_idiomatic(api, f, wrapper):
         call += " ()"
     body = []
     results = wrapper["results"]
-    after_call = wrapper.get("after_call")
-    if after_call is not None:
-        if results:
-            raise AssertionError(
-                "%s: destroy hook needs a unit-returning wrapper" % f.name)
-        body.append("  begin")
-        body.append("    " + call + ";")
-        for index, hook in enumerate(after_call):
-            suffix = ";" if index + 1 < len(after_call) else ""
-            body.append("    " + hook + suffix)
-        body.append("  end")
+    custom_body = wrapper.get("body")
+    if custom_body is not None:
+        if len(custom_body) == 1:
+            body.append("  " + custom_body[0])
+        else:
+            body.append("  begin")
+            body.extend("    " + line for line in custom_body)
+            body.append("  end")
     elif not results:
         body.append("  " + call)
     else:

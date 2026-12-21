@@ -38,8 +38,26 @@ let last_or what =
     }
 
 let to_string error =
-  let severity = Raw_core.rseverity_to_string (Types.Severity.to_int error.severity) in
-  let code = Raw_core.rerror_to_string (Types.Error.to_int error.code) in
+  let severity =
+    match error.severity with
+    | Types.Severity.Unknown value -> Printf.sprintf "S%d" value
+    | known ->
+        let value = Types.Severity.to_int known in
+        let text = Raw_core.rseverity_to_string value in
+        if text = "" || text = "RVN_SEVERITY_UNKNOWN" then
+          Printf.sprintf "S%d" value
+        else text
+  in
+  let code =
+    match error.code with
+    | Types.Error.Unknown value -> Printf.sprintf "E%d" value
+    | known ->
+        let value = Types.Error.to_int known in
+        let text = Raw_core.rerror_to_string value in
+        if text = "" || text = "RVN_ERROR_UNKNOWN" then
+          Printf.sprintf "E%d" value
+        else text
+  in
   if error.detail = "" then severity ^ ": " ^ code
   else severity ^ ": " ^ code ^ " (" ^ error.detail ^ ")"
 

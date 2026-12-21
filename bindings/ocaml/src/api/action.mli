@@ -18,6 +18,52 @@
 val bind :
   string -> (Types.widget -> string -> unit) -> (Subscription.t, Error.t) result
 
+(** The argument and return context of [bind_with_parameters]. A value is
+    valid only while its handler runs; using it afterwards raises
+    [Invalid_argument] locally without calling Raven. *)
+module Context : sig
+  type t
+
+  (** The widget whose event fired the action, or an invalid handle when a
+      script fired it. *)
+  val sender : t -> Types.widget
+
+  val name : t -> string
+
+  (** How many arguments the caller supplied. *)
+  val argument_count : t -> int
+
+  (** Argument [index] (0-based) as a number. A wrong index or type is
+      reported by Raven and yields the C default 0. *)
+  val get_number : t -> int -> float
+
+  (** Argument [index] (0-based) as text. A wrong index or type is reported
+      by Raven and yields the C default [""]. *)
+  val get_text : t -> int -> string
+
+  (** Argument [index] (0-based) as a flag. A wrong index or type is
+      reported by Raven and yields the C default [false]. *)
+  val get_flag : t -> int -> bool
+
+  val return_number : t -> float -> unit
+  val return_text : t -> string -> unit
+  val return_flag : t -> bool -> unit
+
+  (** Reports that the handler failed with [message]. *)
+  val fail : t -> string -> unit
+end
+
+(** [bind_with_parameters name ~signature handler] binds an action with a
+    typed parameter signature, as [bind] does, and calls [handler] with a
+    [Context.t] valid only during the call. A handler exception is logged
+    once and reported to Raven with [Context.fail]. A blank name returns
+    [Error_invalid_value] without calling Raven or clearing its last error;
+    a signature Raven refuses returns the error from Raven. Wrong-thread or
+    uninitialized calls raise [Invalid_argument]. *)
+val bind_with_parameters :
+  string -> signature:string -> (Context.t -> unit)
+  -> (Subscription.t, Error.t) result
+
 (** [set_default_handler handler] installs the handler for the actions no
     binding takes. Raises [Invalid_argument] off the UI thread or before
     [Core.init]. Dispose the subscription to clear it, from any thread; a

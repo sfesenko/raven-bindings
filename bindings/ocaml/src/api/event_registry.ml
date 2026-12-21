@@ -43,7 +43,7 @@ let with_active slot function_ =
 type entry = {
   id : int;
   mutable token : int;
-  installed : bool Atomic.t;
+  mutable installed : bool;
   slot : slot;
   callback : Obj.t;
   install : Obj.t -> unit;
@@ -130,7 +130,7 @@ let rebind ?widget_type key ~make_callback ~install handler =
            invalid_arg
              "Events: the widget type does not match this subscription"
      | _ -> ());
-    let entry, token, needs_install =
+    let entry, token =
       with_lock (fun () ->
           sweep_retired_locked ();
           let entry =
@@ -145,7 +145,7 @@ let rebind ?widget_type key ~make_callback ~install handler =
                 let entry = {
                   id = !next_entry_id;
                   token = 0;
-                  installed = Atomic.make false;
+                  installed = false;
                   slot;
                   callback = make_callback slot;
                   install;
@@ -160,20 +160,18 @@ let rebind ?widget_type key ~make_callback ~install handler =
           (* The slot is set before the native pointer: a callback that fires
              immediately already sees the handler. *)
           Atomic.set entry.slot.handler (Some handler);
-          let needs_install = not (Atomic.get entry.installed) in
-          (entry, token, needs_install))
+          (entry, token))
     in
     (* Install outside the lock: a refused handle reports through the error
        callback, which may call back into this module. The entry (and so the
        callback Raven is about to store) stays reachable here and in the table.
-       The stable callback is installed once per entry: a rebind only swaps the
-       slot, instead of allocating a new Ctypes trampoline each time. *)
-    if needs_install then begin
+       The callback value is stable, and a raw setter allocates a fresh Ctypes
+       trampoline on every call, so install it once per entry: later rebinds
+       reuse the already-installed callback and only replace the handler slot.
+       A raising install leaves [installed] false so a later rebind retries. *)
+    if not entry.installed then begin
       entry.install entry.callback;
-      (* [install] is a foreign call: it can be refused (unknown handle)
-         without raising. Mark installed only when the call ran on the UI
-         thread; the entry guard above already ensures that on this path. *)
-      if Raw_core.ris_ui_thread () then Atomic.set entry.installed true
+      entry.installed <- true
     end;
     Subscription.create (fun () ->
         with_lock (fun () ->

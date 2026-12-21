@@ -18,11 +18,13 @@ module Core =
     type MemoryStats = CoreImpl.MemoryStats
 
     let defaultInitDesc = CoreImpl.defaultInitDesc
+    let drawFrame = CoreImpl.drawFrame
     let init = CoreImpl.init
     let memoryStats = CoreImpl.memoryStats
     let shutdown = CoreImpl.shutdown
     let timerStart = CoreImpl.timerStart
     let timerStop = CoreImpl.timerStop
+    let waitFrame = CoreImpl.waitFrame
 
     let isInitialized () : bool =
         let raw_value = R.Ris_initialized()
@@ -43,23 +45,6 @@ module Core =
     /// Returns to the OS the regions of the heap that hold nothing. Thread-safe.
     let memoryTrim () : unit =
         R.Rmemory_trim()
-
-    /// Produces one frame: processes the pending OS events without
-    /// waiting, runs the posted tasks and the timers, then lays out, paints and
-    /// submits every window that changed. A window in which nothing changed is
-    /// not drawn again, so the call is cheap when the UI is idle.
-    /// Returns: R_FALSE once Rquit was called or the last window is closed.
-    let drawFrame () : bool =
-        let raw_value = R.Rdraw_frame()
-        (raw_value <> 0)
-
-    /// Same as Rdraw_frame, but first sleeps until there is something to
-    /// do: an OS event, a posted task, a timer, an animation, a pending redraw.
-    /// timeout_seconds Longest sleep. Negative sleeps without limit, 0
-    /// does not sleep.
-    let waitFrame (timeout_seconds: float) : bool =
-        let raw_value = R.Rwait_frame(timeout_seconds)
-        (raw_value <> 0)
 
     /// Makes Rdraw_frame and Rwait_frame return R_FALSE. Thread-safe.
     let quit (exit_code: int) : unit =
@@ -419,7 +404,7 @@ module Window =
 
     let getBackdrop (window: Raven.Types.Window) : Raven.Types.Backdrop =
         if not ((window.IsCurrent)) then
-            enum<Raven.Types.Backdrop> 1024
+            enum<Raven.Types.Backdrop> 0
         else
             let raw_value = R.Rwindow_get_backdrop(window.Value)
             enum<Raven.Types.Backdrop> (int raw_value)
@@ -712,7 +697,7 @@ module Window =
     /// Modifiers (RModifier) of the last input event.
     let getModifiers (window: Raven.Types.Window) : Raven.Types.Modifier =
         if not ((window.IsCurrent)) then
-            enum<Raven.Types.Modifier> 1
+            enum<Raven.Types.Modifier> 0
         else
             let raw_value = R.Rwindow_get_modifiers(window.Value)
             enum<Raven.Types.Modifier> (int raw_value)
@@ -960,7 +945,7 @@ module Window =
 
     let widgetGetRemember (widget: Raven.Types.Widget) : Raven.Types.Remember =
         if not ((widget.IsCurrent)) then
-            enum<Raven.Types.Remember> 3344
+            enum<Raven.Types.Remember> 0
         else
             let raw_value = R.Rwidget_get_remember(widget.Value)
             enum<Raven.Types.Remember> (int raw_value)
@@ -1006,7 +991,7 @@ module Touch =
 
     let widgetGetTouchMode (widget: Raven.Types.Widget) : Raven.Types.TouchMode =
         if not ((widget.IsCurrent)) then
-            enum<Raven.Types.TouchMode> 1152
+            enum<Raven.Types.TouchMode> 0
         else
             let raw_value = R.Rwidget_get_touch_mode(widget.Value)
             enum<Raven.Types.TouchMode> (int raw_value)
@@ -1809,7 +1794,7 @@ module Widget =
 
     let getVisibility (widget: Raven.Types.Widget) : Raven.Types.Visibility =
         if not ((widget.IsCurrent)) then
-            enum<Raven.Types.Visibility> 608
+            enum<Raven.Types.Visibility> 0
         else
             let raw_value = R.Rwidget_get_visibility(widget.Value)
             enum<Raven.Types.Visibility> (int raw_value)
@@ -2031,7 +2016,7 @@ module Widget =
     /// Returns: The material the widget is drawn with: its own, or the one of the theme.
     let getMaterial (widget: Raven.Types.Widget) : Raven.Types.Material =
         if not ((widget.IsCurrent)) then
-            enum<Raven.Types.Material> 736
+            enum<Raven.Types.Material> 0
         else
             let raw_value = R.Rwidget_get_material(widget.Value)
             enum<Raven.Types.Material> (int raw_value)
@@ -2328,7 +2313,7 @@ module Layout =
 
     let backgroundBlurGetStyle (blur: Raven.Types.Widget) : Raven.Types.BlurStyle =
         if not ((blur.IsCurrent)) then
-            enum<Raven.Types.BlurStyle> 1088
+            enum<Raven.Types.BlurStyle> 0
         else
             let raw_value = R.Rbackground_blur_get_style(blur.Value)
             enum<Raven.Types.BlurStyle> (int raw_value)
@@ -2541,9 +2526,11 @@ module Controls =
     let textInputGetText = ControlsImpl.textInputGetText
     let toastClear = ControlsImpl.toastClear
     let toastShow = ControlsImpl.toastShow
+    let treeItemDestroy = ControlsImpl.treeItemDestroy
     let treeItemGetText = ControlsImpl.treeItemGetText
     let treeViewClearItems = ControlsImpl.treeViewClearItems
     let treeViewGetSelectedItem = ControlsImpl.treeViewGetSelectedItem
+    let windowClosePopups = ControlsImpl.windowClosePopups
 
     /// R_INVALID_ID uses the theme font.
     let labelSetFont (label: Raven.Types.Widget) (font: Raven.Types.Font option) : unit =
@@ -2937,7 +2924,7 @@ module Controls =
 
     let textInputGetInputType (text_input: Raven.Types.Widget) : Raven.Types.TextInputType =
         if not ((text_input.IsCurrent)) then
-            enum<Raven.Types.TextInputType> 2912
+            enum<Raven.Types.TextInputType> 0
         else
             let raw_value = R.Rtext_input_get_input_type(text_input.Value)
             enum<Raven.Types.TextInputType> (int raw_value)
@@ -2951,7 +2938,7 @@ module Controls =
 
     let textInputGetReturnKey (text_input: Raven.Types.Widget) : Raven.Types.ReturnKey =
         if not ((text_input.IsCurrent)) then
-            enum<Raven.Types.ReturnKey> 2928
+            enum<Raven.Types.ReturnKey> 0
         else
             let raw_value = R.Rtext_input_get_return_key(text_input.Value)
             enum<Raven.Types.ReturnKey> (int raw_value)
@@ -3254,7 +3241,7 @@ module Controls =
     /// parent_item Item to add under, or R_INVALID_ID for a top-level item.
     /// Returns: The handle of the new item.
     let treeViewAddItem (tree_view: Raven.Types.Widget) (parent_item: Raven.Types.Widget option) (text: string) : Result<Raven.Types.Widget, RavenError> =
-        if not ((tree_view.IsCurrent) && ((match parent_item with None -> true | Some value -> value.IsCurrent))) then
+        if not ((tree_view.IsCurrent) && ((match parent_item with None -> true | Some value -> value.IsCurrent && Raven.Runtime.isTreeItemRaw value.Value))) then
             Error (Raven.Error.invalidHandle "Rtree_view_add_item")
         else
             let raw_value = R.Rtree_view_add_item(tree_view.Value, (match parent_item with Some value -> value.Value | None -> R.R_INVALID_ID), text)
@@ -3262,35 +3249,27 @@ module Controls =
                 Error (Raven.Error.lastOr "Rtree_view_add_item")
             else Ok (Raven.Types.Widget.FromRaw raw_value)
 
-    /// Deletes an item and its descendants.
-    let treeItemDestroy (item: Raven.Types.Widget) : unit =
-        if not ((item.IsCurrent)) then
-            ()
-        else
-            R.Rtree_item_destroy(item.Value)
-            Runtime.notifyHandleDestroyed item.Packed
-
     let treeItemIsValid (item: Raven.Types.Widget) : bool =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             false
         else
             let raw_value = R.Rtree_item_is_valid(item.Value)
             (raw_value <> 0)
 
     let treeItemSetText (item: Raven.Types.Widget) (text: string) : unit =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             ()
         else
             R.Rtree_item_set_text(item.Value, text)
 
     let treeItemSetExpanded (item: Raven.Types.Widget) (expanded: bool) : unit =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             ()
         else
             R.Rtree_item_set_expanded(item.Value, (if expanded then 1 else 0))
 
     let treeItemIsExpanded (item: Raven.Types.Widget) : bool =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             false
         else
             let raw_value = R.Rtree_item_is_expanded(item.Value)
@@ -3314,7 +3293,7 @@ module Controls =
 
     /// Returns: The parent item, or R_INVALID_ID for a top-level item.
     let treeItemGetParent (item: Raven.Types.Widget) : Raven.Types.Widget voption =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             ValueNone
         else
             let raw_value = R.Rtree_item_get_parent(item.Value)
@@ -3322,14 +3301,14 @@ module Controls =
             else ValueSome (Raven.Types.Widget.FromRaw raw_value)
 
     let treeItemGetChildCount (item: Raven.Types.Widget) : int =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             0
         else
             let raw_value = R.Rtree_item_get_child_count(item.Value)
             raw_value
 
     let treeItemGetChild (item: Raven.Types.Widget) (index: int) : Raven.Types.Widget voption =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             ValueNone
         else
             let raw_value = R.Rtree_item_get_child(item.Value, index)
@@ -3338,7 +3317,7 @@ module Controls =
 
     /// Selects an item. R_INVALID_ID selects nothing.
     let treeViewSetSelectedItem (tree_view: Raven.Types.Widget) (item: Raven.Types.Widget option) : unit =
-        if not ((tree_view.IsCurrent) && ((match item with None -> true | Some value -> value.IsCurrent))) then
+        if not ((tree_view.IsCurrent) && ((match item with None -> true | Some value -> value.IsCurrent && Raven.Runtime.isTreeItemRaw value.Value))) then
             ()
         else
             R.Rtree_view_set_selected_item(tree_view.Value, (match item with Some value -> value.Value | None -> R.R_INVALID_ID))
@@ -3346,14 +3325,14 @@ module Controls =
     /// Icon drawn before the text of the item (a region u0,v0,u1,v1 of the texture). R_INVALID_ID removes it.
     /// An SVG in currentColor (Ricon_get) takes the color of the text. XML: Icon on an Item.
     let treeItemSetIcon (item: Raven.Types.Widget) (texture: Raven.Types.Texture option) (u0: float32) (v0: float32) (u1: float32) (v1: float32) : unit =
-        if not ((item.IsCurrent) && ((match texture with None -> true | Some value -> value.IsCurrent))) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value)) && ((match texture with None -> true | Some value -> value.IsCurrent))) then
             ()
         else
             R.Rtree_item_set_icon(item.Value, (match texture with Some value -> value.Value | None -> R.R_INVALID_ID), u0, v0, u1, v1)
 
     /// Color of the text of the item; alpha 0 goes back to the theme.
     let treeItemSetTextColor (item: Raven.Types.Widget) (r: float32) (g: float32) (b: float32) (a: float32) : unit =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             ()
         else
             R.Rtree_item_set_text_color(item.Value, r, g, b, a)
@@ -3368,13 +3347,13 @@ module Controls =
             R.Rtree_view_set_multi_select(tree_view.Value, (if enabled then 1 else 0))
 
     let treeItemSetSelected (item: Raven.Types.Widget) (selected: bool) : unit =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             ()
         else
             R.Rtree_item_set_selected(item.Value, (if selected then 1 else 0))
 
     let treeItemIsSelected (item: Raven.Types.Widget) : bool =
-        if not ((item.IsCurrent)) then
+        if not (((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             false
         else
             let raw_value = R.Rtree_item_is_selected(item.Value)
@@ -3403,7 +3382,7 @@ module Controls =
             else ValueSome (Raven.Types.Widget.FromRaw raw_value)
 
     let treeViewScrollToItem (tree_view: Raven.Types.Widget) (item: Raven.Types.Widget) : unit =
-        if not ((tree_view.IsCurrent) && (item.IsCurrent)) then
+        if not ((tree_view.IsCurrent) && ((item.IsCurrent && Raven.Runtime.isTreeItemRaw item.Value))) then
             ()
         else
             R.Rtree_view_scroll_to_item(tree_view.Value, item.Value)
@@ -3428,7 +3407,7 @@ module Controls =
 
     /// Highlights where a drop would go: an item, or the whole tree (`whole_tree`). R_INVALID_ID, 0 removes it.
     let treeViewSetDropHighlight (tree_view: Raven.Types.Widget) (item: Raven.Types.Widget option) (whole_tree: bool) : unit =
-        if not ((tree_view.IsCurrent) && ((match item with None -> true | Some value -> value.IsCurrent))) then
+        if not ((tree_view.IsCurrent) && ((match item with None -> true | Some value -> value.IsCurrent && Raven.Runtime.isTreeItemRaw value.Value))) then
             ()
         else
             R.Rtree_view_set_drop_highlight(tree_view.Value, (match item with Some value -> value.Value | None -> R.R_INVALID_ID), (if whole_tree then 1 else 0))
@@ -3580,13 +3559,6 @@ module Controls =
             ()
         else
             R.Rmenu_open(menu.Value, window.Value, x, y)
-
-    /// Closes every open menu and popup of the window.
-    let windowClosePopups (window: Raven.Types.Window) : unit =
-        if not ((window.IsCurrent)) then
-            ()
-        else
-            R.Rwindow_close_popups(window.Value)
 
     /// Draws the tiles again (their description changed, not their number).
     let tileViewRefresh (tile_view: Raven.Types.Widget) : unit =
@@ -3852,7 +3824,7 @@ module Controls =
 
     let tableGetSelectionMode (table: Raven.Types.Widget) : Raven.Types.TableSelectionMode =
         if not ((table.IsCurrent)) then
-            enum<Raven.Types.TableSelectionMode> 3008
+            enum<Raven.Types.TableSelectionMode> 0
         else
             let raw_value = R.Rtable_get_selection_mode(table.Value)
             enum<Raven.Types.TableSelectionMode> (int raw_value)
@@ -4060,7 +4032,7 @@ module Controls =
 
     let tableGetColumnKind (table: Raven.Types.Widget) (column: int) : Raven.Types.TableColumnKind =
         if not ((table.IsCurrent)) then
-            enum<Raven.Types.TableColumnKind> 3024
+            enum<Raven.Types.TableColumnKind> 0
         else
             let raw_value = R.Rtable_get_column_kind(table.Value, column)
             enum<Raven.Types.TableColumnKind> (int raw_value)
@@ -4201,7 +4173,7 @@ module Controls =
 
     let timePickerGetClock (time_picker: Raven.Types.Widget) : Raven.Types.Clock =
         if not ((time_picker.IsCurrent)) then
-            enum<Raven.Types.Clock> 3120
+            enum<Raven.Types.Clock> 0
         else
             let raw_value = R.Rtime_picker_get_clock(time_picker.Value)
             enum<Raven.Types.Clock> (int raw_value)
@@ -4317,7 +4289,7 @@ module Controls =
 
     let toastGetQueue (toast: Raven.Types.Widget) : Raven.Types.ToastQueue =
         if not ((toast.IsCurrent)) then
-            enum<Raven.Types.ToastQueue> 1280
+            enum<Raven.Types.ToastQueue> 0
         else
             let raw_value = R.Rtoast_get_queue(toast.Value)
             enum<Raven.Types.ToastQueue> (int raw_value)
@@ -4637,7 +4609,7 @@ module Controls =
 
     let plotGetAxisScale (plot: Raven.Types.Widget) (axis: Raven.Types.PlotAxis) : Raven.Types.PlotScale =
         if not ((plot.IsCurrent)) then
-            enum<Raven.Types.PlotScale> 1328
+            enum<Raven.Types.PlotScale> 0
         else
             let raw_value = R.Rplot_get_axis_scale(plot.Value, enum<R.PlotAxis> (int axis))
             enum<Raven.Types.PlotScale> (int raw_value)
@@ -4838,7 +4810,7 @@ module Controls =
 
     let chartGetKind (chart: Raven.Types.Widget) : Raven.Types.ChartKind =
         if not ((chart.IsCurrent)) then
-            enum<Raven.Types.ChartKind> 1424
+            enum<Raven.Types.ChartKind> 0
         else
             let raw_value = R.Rchart_get_kind(chart.Value)
             enum<Raven.Types.ChartKind> (int raw_value)
@@ -5177,7 +5149,7 @@ module Controls =
 
     let pdfViewGetStatus (view: Raven.Types.Widget) : Raven.Types.PdfStatus =
         if not ((view.IsCurrent)) then
-            enum<Raven.Types.PdfStatus> 1488
+            enum<Raven.Types.PdfStatus> 0
         else
             let raw_value = R.Rpdf_view_get_status(view.Value)
             enum<Raven.Types.PdfStatus> (int raw_value)
@@ -5237,7 +5209,7 @@ module Controls =
 
     let pdfViewGetFit (view: Raven.Types.Widget) : Raven.Types.PdfFit =
         if not ((view.IsCurrent)) then
-            enum<Raven.Types.PdfFit> 1472
+            enum<Raven.Types.PdfFit> 0
         else
             let raw_value = R.Rpdf_view_get_fit(view.Value)
             enum<Raven.Types.PdfFit> (int raw_value)
@@ -5371,7 +5343,7 @@ module Controls =
 
     let carouselGetOrientation (carousel: Raven.Types.Widget) : Raven.Types.Orientation =
         if not ((carousel.IsCurrent)) then
-            enum<Raven.Types.Orientation> 624
+            enum<Raven.Types.Orientation> 0
         else
             let raw_value = R.Rcarousel_get_orientation(carousel.Value)
             enum<Raven.Types.Orientation> (int raw_value)
@@ -5514,7 +5486,7 @@ module Controls =
 
     let mapViewGetTileState (map: Raven.Types.Widget) (z: int) (x: int) (y: int) : Raven.Types.MapTileState =
         if not ((map.IsCurrent)) then
-            enum<Raven.Types.MapTileState> 1536
+            enum<Raven.Types.MapTileState> 0
         else
             let raw_value = R.Rmap_view_get_tile_state(map.Value, z, x, y)
             enum<Raven.Types.MapTileState> (int raw_value)
@@ -5689,14 +5661,14 @@ module Controls =
             Error (Raven.Error.lastOr "Rpdf_document_create")
         else
             let handle = Raven.Types.Resource.FromRaw raw_value
-            Runtime.registerResourceDestroy handle.Packed (fun () -> R.Rpdf_document_delete raw_value)
+            Runtime.registerResourceDestroy handle.Packed (fun () -> R.Rpdf_document_delete raw_value; true)
             Ok handle
 
     let pdfDocumentDelete (document: Raven.Types.Resource) : unit =
         if not ((document.IsCurrent)) then
             ()
         else
-            Runtime.destroyHandle Runtime.HandleKind.Resource document.Packed document.Value
+            Runtime.destroyHandle Runtime.HandleKind.Resource document.Packed document.Value |> ignore
 
     /// The information of the document, shown by readers (the title in their window).
     let pdfDocumentSetTitle (document: Raven.Types.Resource) (title: string) : unit =
@@ -6268,7 +6240,7 @@ module TextEditor =
     /// position: the colors come from it. R_TOKEN_TEXT without a language.
     let getToken (editor: Raven.Types.Widget) (line: int) (column: int) : Raven.Types.Token =
         if not ((editor.IsCurrent)) then
-            enum<Raven.Types.Token> 928
+            enum<Raven.Types.Token> 0
         else
             let raw_value = R.Rtext_editor_get_token(editor.Value, line, column)
             enum<Raven.Types.Token> (int raw_value)
@@ -6377,7 +6349,7 @@ module TextEditor =
     /// Returns: The RSearchFlags of the search.
     let getSearchFlags (editor: Raven.Types.Widget) : Raven.Types.SearchFlags =
         if not ((editor.IsCurrent)) then
-            enum<Raven.Types.SearchFlags> 1
+            enum<Raven.Types.SearchFlags> 0
         else
             let raw_value = R.Rtext_editor_get_search_flags(editor.Value)
             enum<Raven.Types.SearchFlags> (int raw_value)
@@ -6516,8 +6488,10 @@ module TextEditor =
 
 
 module Shell =
-    let windowClosePopups = ShellImpl.windowClosePopups
+    let dockAreaClosePanel = ShellImpl.dockAreaClosePanel
+    let dockAreaFloatPanel = ShellImpl.dockAreaFloatPanel
     let windowSetIsland = ShellImpl.windowSetIsland
+    let windowClosePopups = ControlsImpl.windowClosePopups
 
     /// title Text shown in the bar; NULL shows the title of the window.
     let headerBarCreate (title: string option) : Result<Raven.Types.Widget, RavenError> =
@@ -6599,13 +6573,6 @@ module Shell =
             ()
         else
             R.Rdock_area_move_panel(area.Value, panel.Value, enum<R.DockSide> (int side), (match relative with Some value -> value.Value | None -> R.R_INVALID_ID), size)
-
-    /// Removes a panel and deletes it.
-    let dockAreaClosePanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) : unit =
-        if not ((area.IsCurrent) && (panel.IsCurrent)) then
-            ()
-        else
-            R.Rdock_area_close_panel(area.Value, panel.Value)
 
     let dockAreaSetPanelTitle (area: Raven.Types.Widget) (panel: Raven.Types.Widget) (title: string) : unit =
         if not ((area.IsCurrent) && (panel.IsCurrent)) then
@@ -6735,16 +6702,6 @@ module Shell =
             ()
         else
             R.Rdock_area_set_float_mode(area.Value, enum<R.DockFloatMode> (int mode))
-
-    /// Floats a panel. Native mode: screen x/y; in-window mode: window-local logical x/y. Returns its containing window.
-    let dockAreaFloatPanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) (x: int) (y: int) : Result<Raven.Types.Window, RavenError> =
-        if not ((area.IsCurrent) && (panel.IsCurrent)) then
-            Error (Raven.Error.invalidHandle "Rdock_area_float_panel")
-        else
-            let raw_value = R.Rdock_area_float_panel(area.Value, panel.Value, x, y)
-            if raw_value = R.R_INVALID_ID then
-                Error (Raven.Error.lastOr "Rdock_area_float_panel")
-            else Ok (Raven.Types.Window.FromRaw raw_value)
 
     /// A floating panel goes back where it was in the area.
     let dockAreaDockPanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) : unit =
@@ -6917,14 +6874,14 @@ module Shell =
             Error (Raven.Error.lastOr "Rtray_create")
         else
             let handle = Raven.Types.Resource.FromRaw raw_value
-            Runtime.registerResourceDestroy handle.Packed (fun () -> R.Rtray_destroy raw_value)
+            Runtime.registerResourceDestroy handle.Packed (fun () -> R.Rtray_destroy raw_value; R.Rtray_is_valid raw_value = 0)
             Ok handle
 
     let trayDestroy (tray: Raven.Types.Resource) : unit =
         if not ((tray.IsCurrent)) then
             ()
         else
-            Runtime.destroyHandle Runtime.HandleKind.Resource tray.Packed tray.Value
+            Runtime.destroyHandle Runtime.HandleKind.Resource tray.Packed tray.Value |> ignore
 
     let trayIsValid (tray: Raven.Types.Resource) : bool =
         if not ((tray.IsCurrent)) then
@@ -7371,7 +7328,7 @@ module Tools =
 
     let timelineGetItemType (timeline: Raven.Types.Widget) (item: int) : Raven.Types.TimelineItem =
         if not ((timeline.IsCurrent)) then
-            enum<Raven.Types.TimelineItem> 1120
+            enum<Raven.Types.TimelineItem> 0
         else
             let raw_value = R.Rtimeline_get_item_type(timeline.Value, item)
             enum<Raven.Types.TimelineItem> (int raw_value)
@@ -7445,7 +7402,7 @@ module Tools =
 
     let timelineGetPreset (timeline: Raven.Types.Widget) : Raven.Types.VisualPreset =
         if not ((timeline.IsCurrent)) then
-            enum<Raven.Types.VisualPreset> 1296
+            enum<Raven.Types.VisualPreset> 0
         else
             let raw_value = R.Rtimeline_get_preset(timeline.Value)
             enum<Raven.Types.VisualPreset> (int raw_value)
@@ -7881,7 +7838,7 @@ module Tools =
 
     let nodeGraphGetPreset (graph: Raven.Types.Widget) : Raven.Types.VisualPreset =
         if not ((graph.IsCurrent)) then
-            enum<Raven.Types.VisualPreset> 1296
+            enum<Raven.Types.VisualPreset> 0
         else
             let raw_value = R.Rnode_graph_get_preset(graph.Value)
             enum<Raven.Types.VisualPreset> (int raw_value)
@@ -8355,7 +8312,7 @@ module Tools =
 
     let diffViewGetMode (diff_view: Raven.Types.Widget) : Raven.Types.DiffViewMode =
         if not ((diff_view.IsCurrent)) then
-            enum<Raven.Types.DiffViewMode> 3152
+            enum<Raven.Types.DiffViewMode> 0
         else
             let raw_value = R.Rdiff_view_get_mode(diff_view.Value)
             enum<Raven.Types.DiffViewMode> (int raw_value)
@@ -8384,7 +8341,7 @@ module Tools =
 
     let diffViewGetFlags (diff_view: Raven.Types.Widget) : Raven.Types.DiffFlags =
         if not ((diff_view.IsCurrent)) then
-            enum<Raven.Types.DiffFlags> 1
+            enum<Raven.Types.DiffFlags> 0
         else
             let raw_value = R.Rdiff_view_get_flags(diff_view.Value)
             enum<Raven.Types.DiffFlags> (int raw_value)
@@ -8477,7 +8434,7 @@ module Tools =
     /// has no line of). A fold gives the first line it hides on each side.
     let diffViewGetRow (diff_view: Raven.Types.Widget) (row: int) : Raven.Types.DiffRowKind * int * int =
         if not ((diff_view.IsCurrent)) then
-            (enum<Raven.Types.DiffRowKind> 3160, 0, 0)
+            (enum<Raven.Types.DiffRowKind> 0, 0, 0)
         else
             let mutable out_left_line = 0
             let mutable out_right_line = 0
@@ -8570,7 +8527,7 @@ module Tools =
     /// The kind of diagram read; R_MERMAID_NONE for an empty text or an error.
     let mermaidViewGetKind (view: Raven.Types.Widget) : Raven.Types.MermaidKind =
         if not ((view.IsCurrent)) then
-            enum<Raven.Types.MermaidKind> 3312
+            enum<Raven.Types.MermaidKind> 0
         else
             let raw_value = R.Rmermaid_view_get_kind(view.Value)
             enum<Raven.Types.MermaidKind> (int raw_value)
@@ -8663,7 +8620,7 @@ module Tools =
 
     let mermaidViewGetFit (view: Raven.Types.Widget) : Raven.Types.MermaidFit =
         if not ((view.IsCurrent)) then
-            enum<Raven.Types.MermaidFit> 3320
+            enum<Raven.Types.MermaidFit> 0
         else
             let raw_value = R.Rmermaid_view_get_fit(view.Value)
             enum<Raven.Types.MermaidFit> (int raw_value)
@@ -8719,16 +8676,9 @@ module Tools =
 
 
 module Dialogs =
+    let dialogClose = DialogsImpl.dialogClose
     let messageBox = DialogsImpl.messageBox
-
-    /// Closes the dialog that contains a widget (the content itself or
-    /// anything inside it: the button that was clicked).
-    /// result Passed to the closed callback and returned by Rdialog_run.
-    let dialogClose (widget: Raven.Types.Widget) (result: int) : unit =
-        if not ((widget.IsCurrent)) then
-            ()
-        else
-            R.Rdialog_close(widget.Value, result)
+    let popupClose = DialogsImpl.popupClose
 
     /// Shows a dialog and waits until it closes. Returns its result.
     let dialogRun (window: Raven.Types.Window) (content: Raven.Types.Widget) : int =
@@ -8737,13 +8687,6 @@ module Dialogs =
         else
             let raw_value = R.Rdialog_run(window.Value, content.Value)
             raw_value
-
-    /// Closes the popup that contains a widget (the content or anything inside it).
-    let popupClose (widget: Raven.Types.Widget) (result: int) : unit =
-        if not ((widget.IsCurrent)) then
-            ()
-        else
-            R.Rpopup_close(widget.Value, result)
 
     /// Returns: R_TRUE while the widget is shown as a popup.
     let popupIsOpen (content: Raven.Types.Widget) : bool =
@@ -9041,7 +8984,7 @@ module Shader =
         if not ((shader.IsCurrent)) then
             ()
         else
-            Runtime.destroyHandle Runtime.HandleKind.Shader shader.Packed shader.Value
+            Runtime.destroyHandle Runtime.HandleKind.Shader shader.Packed shader.Value |> ignore
 
     let isValid (shader: Raven.Types.Shader) : bool =
         if not ((shader.IsCurrent)) then
@@ -9052,7 +8995,7 @@ module Shader =
 
     let getFlags (shader: Raven.Types.Shader) : Raven.Types.ShaderFlags =
         if not ((shader.IsCurrent)) then
-            enum<Raven.Types.ShaderFlags> 1
+            enum<Raven.Types.ShaderFlags> 0
         else
             let raw_value = R.Rshader_get_flags(shader.Value)
             enum<Raven.Types.ShaderFlags> (int raw_value)
@@ -9083,6 +9026,8 @@ module Shader =
 
 
 module Xml =
+    let documentCreateWindow = XmlImpl.documentCreateWindow
+    let documentDestroy = XmlImpl.documentDestroy
     let nodeGetWidget = XmlImpl.nodeGetWidget
     let widgetFromXml = XmlImpl.widgetFromXml
     let windowFromXml = XmlImpl.windowFromXml
@@ -9213,13 +9158,6 @@ module Xml =
             Error (Raven.Error.lastOr "Rxml_document_load")
         else Ok (Raven.Types.Document.FromRaw raw_value)
 
-    /// Releases a document and its nodes. What was built from it lives on.
-    let documentDestroy (document: Raven.Types.Document) : unit =
-        if not ((document.IsCurrent)) then
-            ()
-        else
-            Runtime.destroyHandle Runtime.HandleKind.Document document.Packed document.Value
-
     let documentIsValid (document: Raven.Types.Document) : bool =
         if not ((document.IsCurrent)) then
             false
@@ -9263,16 +9201,6 @@ module Xml =
             if raw_value = R.R_INVALID_ID then
                 Error (Raven.Error.lastOr "Rxml_document_create_widget")
             else Ok (Raven.Types.Widget.FromRaw raw_value)
-
-    /// Builds the window the document describes, as Rwindow_create_from_xml does.
-    let documentCreateWindow (document: Raven.Types.Document) : Result<Raven.Types.Window, RavenError> =
-        if not ((document.IsCurrent)) then
-            Error (Raven.Error.invalidHandle "Rxml_document_create_window")
-        else
-            let raw_value = R.Rxml_document_create_window(document.Value)
-            if raw_value = R.R_INVALID_ID then
-                Error (Raven.Error.lastOr "Rxml_document_create_window")
-            else Ok (Raven.Types.Window.FromRaw raw_value)
 
     let nodeIsValid (node: Raven.Types.XmlNode) : bool =
         if not ((node.IsCurrent)) then
@@ -10238,6 +10166,7 @@ module Testing =
 /// The file dialogs that wait for the user: desktops only. Phones use DeviceFiles.
 module FileDialogs =
     let openFile = FileDialogsImpl.openFile
+    let tryOpenFile = FileDialogsImpl.tryOpenFile
     let saveFile = FileDialogsImpl.saveFile
     let selectFolder = FileDialogsImpl.selectFolder
 

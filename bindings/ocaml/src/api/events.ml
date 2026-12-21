@@ -19,13 +19,20 @@ let dispatch slot what run =
       | Some handler ->
           Raven_common.Helpers.protect what (fun () -> run (Obj.obj handler)))
 
-let dispatch_ret slot what ~absent ~failed run =
+(* The close callback keeps its registry slot pinned until after pruning:
+   [Internal.prune_window_tree_raw] forgets the window's event entries, and
+   the wrapper must stay reachable while Raven still executes it. *)
+let dispatch_close slot ~prune run =
   Event_registry.with_active slot (fun () ->
-      match Event_registry.get slot with
-      | None -> absent
-      | Some handler ->
-          Raven_common.Helpers.protect_ret what
-            (fun () -> run (Obj.obj handler)) failed)
+      let allowed =
+        match Event_registry.get slot with
+        | None -> 1
+        | Some handler ->
+            Raven_common.Helpers.protect_ret "window close"
+              (fun () -> run (Obj.obj handler)) 0
+      in
+      if allowed <> 0 then prune ();
+      allowed)
 
 let require_ui_thread () =
   if not (Raw_core.ris_ui_thread ()) then
@@ -42,7 +49,8 @@ let subscribe_widget ?widget_type widget event ~make_callback ~install handler =
         install (Internal.widget_to_rid widget) (Some (Obj.obj callback)) Ctypes.null)
       (Obj.repr handler)
 
-let subscribe_window window event ~make_callback ~install handler =
+let subscribe_window ?(user_data = Ctypes.null) window event ~make_callback
+    ~install handler =
   require_ui_thread ();
   if not (Internal.is_valid_window window) then
     Subscription.create (fun () -> ())
@@ -50,7 +58,8 @@ let subscribe_window window event ~make_callback ~install handler =
     Event_registry.rebind (window_key window event)
       ~make_callback
       ~install:(fun callback ->
-        install (Internal.window_to_rid window) (Some (Obj.obj callback)) Ctypes.null)
+        install (Internal.window_to_rid window) (Some (Obj.obj callback))
+          user_data)
       (Obj.repr handler)
 
 let subscribe_global event ~make_callback ~install handler =
@@ -134,15 +143,34 @@ module List_view = struct
 end
 
 module Window = struct
+  (* Raven stores this pointer as the close callback's user data. A non-null
+     value marks a real native close; [Testing.test_event_close] calls the
+     callback with [Ctypes.null] to ask for the decision without pruning or
+     otherwise mutating the window. *)
+  let real_close_user =
+    Ctypes.to_voidp (Ctypes.allocate Ctypes.int 0)
+
   let on_close window handler =
-    subscribe_window window Internal.event_window_close
+    subscribe_window ~user_data:real_close_user window
+      Internal.event_window_close
       ~make_callback:(fun slot ->
-        Obj.repr (fun _window _user ->
+        Obj.repr (fun raw_window user ->
             (* An exception keeps the window open: closing on a failed save
-               would lose data. No handler means Raven's default: allow it. *)
-            dispatch_ret slot "window close" ~absent:1 ~failed:0 (fun handler ->
-                if (handler : unit -> bool) () then 1 else 0)))
-      ~install:Raw_window.rwindow_set_close_callback
+               would lose data. No handler means Raven's default: allow it.
+               An allowed real close prunes the typed window tree before
+               Raven destroys the window, so no stale handle is left behind.
+               The whole call, including the prune, is pinned in the
+               registry. *)
+            let dry_run = Ctypes.is_null user in
+            dispatch_close slot
+              ~prune:(fun () ->
+                if not dry_run then
+                  Internal.prune_window_tree_raw raw_window)
+              (fun handler ->
+                 if (handler : unit -> bool) () then 1 else 0)))
+      ~install:(fun rid callback user_data ->
+        Raw_window.rwindow_set_close_callback rid callback user_data;
+        Internal.detach_default_window_close_hook rid)
       handler
 
   let on_resize window handler =

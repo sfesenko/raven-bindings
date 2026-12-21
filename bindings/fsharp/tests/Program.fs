@@ -2092,17 +2092,17 @@ let main _ =
             next.Dispose()
             throwing.Dispose())
 
-        withMountedWidget WidgetType.Label "pipeline.widget" (fun label ->
-            label |> Pipeline.Widget.setEnabled false
-            check "Pipeline.Widget.setEnabled disables a label" (not (Widget.isEnabled label))
-            label |> Pipeline.Widget.setEnabled true
-            check "Pipeline.Widget.setEnabled enables a label" (Widget.isEnabled label)
-            label |> Pipeline.Widget.setVisible Visibility.Hidden
-            check "Pipeline.Widget.setVisible hides a label"
+        withMountedWidget WidgetType.Label "widget.rename" (fun label ->
+            Widget.setEnabled label false
+            check "Widget.setEnabled disables a label" (not (Widget.isEnabled label))
+            Widget.setEnabled label true
+            check "Widget.setEnabled enables a label" (Widget.isEnabled label)
+            Widget.setVisibility label Visibility.Hidden
+            check "Widget.setVisibility hides a label"
                 (Widget.getVisibility label = Visibility.Hidden)
-            label |> Pipeline.Widget.setName "pipeline.renamed"
-            check "Pipeline.Widget.setName renames a label"
-                (Widget.getName label = "pipeline.renamed"))
+            Widget.setName label "widget.renamed"
+            check "Widget.setName renames a label"
+                (Widget.getName label = "widget.renamed"))
 
         let mutable scopedWindow : Window voption = ValueNone
         let scopedResult =
@@ -2506,6 +2506,65 @@ let main _ =
                     newSub.Dispose()
                 | _ -> check "setContent replacement setup" false; Window.destroy window
 
+            // A refused native setContent (replacement raw-destroyed while its
+            // typed handle still looks current) keeps old content/subscriptions.
+            match Window.create "implicit.content.refused" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "setContent refusal setup" false
+            | Ok window ->
+                match Widget.create WidgetType.Button, Widget.create WidgetType.Label with
+                | Ok oldContent, Ok fresh ->
+                    Window.setContent window oldContent
+                    let activeBefore = Subscription.ActiveCount ()
+                    let oldSub = WidgetEvents.onDestroy oldContent (fun () -> ())
+                    let freshSub = WidgetEvents.onDestroy fresh (fun () -> ())
+                    Raven.Raw.Rwidget_destroy fresh.Value
+                    Window.setContent window fresh
+                    let contentSame =
+                        match Window.getContent window with
+                        | ValueSome current -> Widget.equal current oldContent
+                        | ValueNone -> false
+                    check "setContent refusal keeps old content valid and subscribed"
+                        (contentSame && Widget.isValid oldContent
+                         && (EventTestHooks.widget oldContent "destroy").IsSome
+                         && (EventTestHooks.widget fresh "destroy").IsSome
+                         && Subscription.ActiveCount () = activeBefore + 2)
+                    freshSub.Dispose()
+                    oldSub.Dispose()
+                    Window.destroy window
+                    check "setContent refusal leaves no retained subscriptions"
+                        (Subscription.ActiveCount () = activeBefore)
+                    ignore (Error.getLast ())
+                | _ -> check "setContent refusal setup" false; Window.destroy window
+
+            // A refused native windowSetIsland keeps the old island/state intact.
+            match Window.create "implicit.island.refused" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "setIsland refusal setup" false
+            | Ok window ->
+                match Shell.islandCreate (), Shell.islandCreate () with
+                | Ok oldIsland, Ok fresh ->
+                    Shell.windowSetIsland window (Some oldIsland)
+                    let activeBefore = Subscription.ActiveCount ()
+                    let oldSub = WidgetEvents.onDestroy oldIsland (fun () -> ())
+                    let freshSub = WidgetEvents.onDestroy fresh (fun () -> ())
+                    Raven.Raw.Rwidget_destroy fresh.Value
+                    Shell.windowSetIsland window (Some fresh)
+                    let islandSame =
+                        match Shell.windowGetIsland window with
+                        | ValueSome current -> Widget.equal current oldIsland
+                        | ValueNone -> false
+                    check "setIsland refusal keeps old island valid and subscribed"
+                        (islandSame && Widget.isValid oldIsland
+                         && (EventTestHooks.widget oldIsland "destroy").IsSome
+                         && (EventTestHooks.widget fresh "destroy").IsSome
+                         && Subscription.ActiveCount () = activeBefore + 2)
+                    freshSub.Dispose()
+                    oldSub.Dispose()
+                    Window.destroy window
+                    check "setIsland refusal leaves no retained subscriptions"
+                        (Subscription.ActiveCount () = activeBefore)
+                    ignore (Error.getLast ())
+                | _ -> check "setIsland refusal setup" false; Window.destroy window
+
             // Window.setIsland replacement prunes the old island subtree.
             match Window.create "implicit.island" 120 90 WindowFlags.Hidden with
             | Error _ -> check "setIsland replacement setup" false
@@ -2572,6 +2631,84 @@ let main _ =
                         ((EventTestHooks.widget newChild "link").IsNone)
                     newSub.Dispose()
                 | _ -> check "single child replacement setup" false; button.Dispose()
+
+            // Refused addChild/insertChild (replacement raw-destroyed while its
+            // typed handle still looks current) keep the old child and its state.
+            let singleChildRefusals = [
+                "addChild", fun parent child -> Widget.addChild parent child
+                "insertChild", fun parent child -> Widget.insertChild parent child 0 ]
+            for (name, add) in singleChildRefusals do
+                match Widget.create WidgetType.Border,
+                      Widget.create WidgetType.Button,
+                      Widget.create WidgetType.Label with
+                | Ok parent, Ok oldChild, Ok fresh ->
+                    Widget.addChild parent oldChild |> ignore
+                    let activeBefore = Subscription.ActiveCount ()
+                    let oldSub = WidgetEvents.onDestroy oldChild (fun () -> ())
+                    let freshSub = WidgetEvents.onDestroy fresh (fun () -> ())
+                    Raven.Raw.Rwidget_destroy fresh.Value
+                    let refused =
+                        match add parent fresh with
+                        | Error _ -> true
+                        | Ok _ -> false
+                    let childSame =
+                        match Widget.getChild parent 0 with
+                        | ValueSome child -> Widget.equal child oldChild
+                        | ValueNone -> false
+                    check (name + " refusal keeps old child valid and subscribed")
+                        (refused && childSame && Widget.isValid oldChild
+                         && (EventTestHooks.widget oldChild "destroy").IsSome
+                         && (EventTestHooks.widget fresh "destroy").IsSome
+                         && Subscription.ActiveCount () = activeBefore + 2)
+                    freshSub.Dispose()
+                    oldSub.Dispose()
+                    parent.Dispose()
+                    check (name + " refusal leaves no retained subscriptions")
+                        (Subscription.ActiveCount () = activeBefore)
+                    ignore (Error.getLast ())
+                | _ -> check (name + " refusal setup") false
+
+            // clearChildren prunes each gone handle independently: a child
+            // destroy callback detaching the surviving sibling leaves it valid,
+            // subscribed and usable while the destroyed trigger and its
+            // descendants are pruned automatically.
+            match Widget.create WidgetType.Vbox,
+                  Widget.create WidgetType.Label,
+                  Widget.create WidgetType.Vbox,
+                  Widget.create WidgetType.Label with
+            | Ok box, Ok kept, Ok trigger, Ok triggerChild ->
+                Widget.addChild box kept |> ignore
+                Widget.addChild box trigger |> ignore
+                Widget.addChild trigger triggerChild |> ignore
+                let activeBefore = Subscription.ActiveCount ()
+                let keptSub = WidgetEvents.onDestroy kept (fun () -> ())
+                let triggerSub = WidgetEvents.onDestroy trigger (fun () ->
+                    Widget.removeChild box kept)
+                let triggerChildSub =
+                    WidgetEvents.onDestroy triggerChild (fun () -> ())
+                Widget.clearChildren box
+                check "clearChildren interrupted by detach keeps surviving child"
+                    (Widget.isValid kept
+                     && (EventTestHooks.widget kept "destroy").IsSome
+                     && Widget.getChildCount box = 0
+                     && (match Widget.getChild box 0 with
+                         | ValueNone -> true
+                         | ValueSome _ -> false))
+                check "clearChildren interrupted prunes gone trigger and descendants"
+                    (not (Widget.isValid trigger)
+                     && not (Widget.isValid triggerChild)
+                     && (EventTestHooks.widget trigger "destroy").IsNone
+                     && (EventTestHooks.widget triggerChild "destroy").IsNone
+                     && Subscription.ActiveCount () = activeBefore + 1)
+                triggerSub.Dispose()
+                triggerChildSub.Dispose()
+                keptSub.Dispose()
+                kept.Dispose()
+                box.Dispose()
+                check "clearChildren interrupted path leaves no subscriptions"
+                    (Subscription.ActiveCount () = activeBefore)
+                ignore (Error.getLast ())
+            | _ -> check "clearChildren interrupted setup" false
 
             // A multi-child parent keeps the old child when adding another.
             match Widget.create WidgetType.Vbox with
@@ -3207,6 +3344,1069 @@ let main _ =
                 check "reinstalled error callback fires"
                     (newErrorCalls > 0 && oldErrorCalls = callsBeforeShutdown)
                 Error.setCallback None
+                Core.shutdown ()
+            end
+        end
+
+        if initPhase1 () then begin
+            // Phase 3: error policy, unknown values, window close, dialogs and
+            // parameterized actions.
+            ignore (Error.getLast ())
+            Raven.Raw.Rwidget_set_tooltip(Raven.Raw.R_INVALID_ID, "phase3.stale")
+            let blankAction = Action.bind "   " (fun _ _ -> ())
+            check "blank Action.bind is local invalid value"
+                (match blankAction with
+                 | Error error -> error.Code = ErrorCode.Known Error.ErrorInvalidValue
+                 | Ok _ -> false)
+            check "blank Action.bind preserves the stale Raven error"
+                (match Error.getLast () with
+                 | Some stale -> stale.Code = ErrorCode.Known Error.ErrorInvalidId
+                 | None -> false)
+            ignore (Error.getLast ())
+            Raven.Raw.Rwidget_set_tooltip(Raven.Raw.R_INVALID_ID, "phase3.stale.params")
+            let blankParams = Action.bindWithParameters "" "(value: number)" (fun _ -> ())
+            check "blank Action.bindWithParameters is local invalid value"
+                (match blankParams with
+                 | Error error -> error.Code = ErrorCode.Known Error.ErrorInvalidValue
+                 | Ok _ -> false)
+            check "blank Action.bindWithParameters preserves stale error"
+                (match Error.getLast () with
+                 | Some stale -> stale.Code = ErrorCode.Known Error.ErrorInvalidId
+                 | None -> false)
+            ignore (Error.getLast ())
+            Raven.Raw.Rwidget_set_tooltip(Raven.Raw.R_INVALID_ID, "phase3.stale.timer")
+            check "negative timer interval is local invalid value"
+                (match Core.timerStart -1.0 false (fun () -> ()) with
+                 | Error error -> error.Code = ErrorCode.Known Error.ErrorInvalidValue
+                 | Ok timer -> Core.timerStop timer; false)
+            check "NaN timer interval is local invalid value"
+                (match Core.timerStart Double.NaN false (fun () -> ()) with
+                 | Error error -> error.Code = ErrorCode.Known Error.ErrorInvalidValue
+                 | Ok timer -> Core.timerStop timer; false)
+            check "invalid timer preserves the stale Raven error"
+                (match Error.getLast () with
+                 | Some stale -> stale.Code = ErrorCode.Known Error.ErrorInvalidId
+                 | None -> false)
+
+            let unknown =
+                { Code = ErrorCode.Unknown 999
+                  Severity = ErrorSeverity.Unknown 998
+                  Detail = "" }
+            check "unknown error formats E%d/S%d"
+                (Error.toString unknown = "S998: E999")
+            check "raw unknown error strings are not NULL"
+                (let code =
+                    Raven.Raw.Rerror_to_string(enum<Raven.Raw.Error> 999)
+                    |> Runtime.text
+                 let severity =
+                    Raven.Raw.Rseverity_to_string(enum<Raven.Raw.Severity> 999)
+                    |> Runtime.text
+                 code = "RVN_ERROR_UNKNOWN" && severity = "RVN_SEVERITY_UNKNOWN")
+
+            let stats = Core.memoryStats ()
+            let used : uint64 = stats.UsedBytes
+            let peak : uint64 = stats.PeakBytes
+            let reserved : uint64 = stats.ReservedBytes
+            let allocations : uint64 = stats.AllocationCount
+            let total : uint64 = stats.TotalAllocations
+            check "MemoryStats counters are uint64"
+                (used <= peak && total >= allocations && reserved >= used)
+
+            match Window.create "phase3.close.throw" 120 80 WindowFlags.Hidden with
+            | Error error ->
+                eprintfn "FAIL phase3 close setup: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok window ->
+                let closeSub = WindowEvents.onClose window (fun () -> failwith "close failure")
+                Raven.Raw.Rwindow_close window.Value
+                check "window close handler exception keeps the window open"
+                    (Window.isValid window)
+                closeSub.Dispose()
+                Window.destroy window
+
+            withMountedWidget WidgetType.Custom "phase3.measure.keep" (fun widget ->
+                Widget.slotSetHalign widget HAlign.Left
+                Widget.slotSetValign widget VAlign.Top
+                let mutable failing = false
+                let measureSub =
+                    Custom.onMeasure widget (fun () ->
+                        if failing then failwith "phase3 measure failure"
+                        40.0f, 20.0f)
+                Core.drawFrame() |> ignore
+                let _x, _y, width, height = Widget.getRect widget
+                failing <- true
+                Widget.invalidate widget
+                Core.drawFrame() |> ignore
+                let _x, _y, width2, height2 = Widget.getRect widget
+                check "throwing measure handler keeps the last measured size"
+                    (abs (width - 40.0f) <= 1.0f && abs (height - 20.0f) <= 1.0f
+                     && abs (width2 - 40.0f) <= 1.0f && abs (height2 - 20.0f) <= 1.0f)
+                measureSub.Dispose())
+
+            let dialogDesc : FileDialogDesc =
+                { Parent = None
+                  Title = None
+                  Directory = None
+                  FileName = None
+                  Filters = []
+                  DefaultExtension = None
+                  Flags = FileDialogFlags.Raven }
+            ignore (Error.getLast ())
+            Raven.Raw.Rwidget_set_tooltip(Raven.Raw.R_INVALID_ID, "phase3.stale.dialog")
+            let wrongThreadTry =
+                System.Threading.Tasks.Task.Run(fun () ->
+                    FileDialogs.tryOpenFile dialogDesc).Result
+            check "tryOpenFile from wrong thread returns ErrorWrongThread"
+                (match wrongThreadTry with
+                 | Error error -> error.Code = ErrorCode.Known Error.ErrorWrongThread
+                 | Ok _ -> false)
+            check "tryOpenFile guard preserves stale Raven error"
+                (match Error.getLast () with
+                 | Some stale -> stale.Code = ErrorCode.Known Error.ErrorInvalidId
+                 | None -> false)
+            ignore (Error.getLast ())
+            Raven.Raw.Rwidget_set_tooltip(Raven.Raw.R_INVALID_ID, "phase3.stale.open")
+            let wrongThreadOpen =
+                System.Threading.Tasks.Task.Run(fun () ->
+                    try
+                        FileDialogs.openFile dialogDesc |> ignore
+                        false
+                    with :? InvalidOperationException -> true).Result
+            check "openFile from wrong thread raises" wrongThreadOpen
+            check "openFile guard preserves stale Raven error"
+                (match Error.getLast () with
+                 | Some stale -> stale.Code = ErrorCode.Known Error.ErrorInvalidId
+                 | None -> false)
+
+            withTestWindow (fun window ->
+                let cancelDesc =
+                    { dialogDesc with Parent = Some window; Flags = FileDialogFlags.Raven ||| FileDialogFlags.ShowHidden }
+                let timedCancel (call: unit -> 'T) : 'T =
+                    match Core.timerStart 0.01 false (fun () ->
+                        Testing.testKey (WindowTarget window) Key.Escape
+                            (enum<Modifier> 0) |> ignore) with
+                    | Ok timer ->
+                        try call ()
+                        finally Core.timerStop timer
+                    | Error error ->
+                        failwith $"timer setup: {Error.toString error}"
+                let tryResult = timedCancel (fun () -> FileDialogs.tryOpenFile cancelDesc)
+                check "tryOpenFile returns Ok [] on cancellation"
+                    (match tryResult with Ok [] -> true | _ -> false)
+                let openResult = timedCancel (fun () -> FileDialogs.openFile cancelDesc)
+                check "openFile returns [] on cancellation" (openResult.IsEmpty))
+
+            match Window.create "phase3.tryWithWindow" 200 120 WindowFlags.Hidden with
+            | Error _ -> ()
+            | Ok ignoredWindow -> Window.destroy ignoredWindow
+            let tryScope = App.tryWithWindow (fun _ -> 7)
+            check "App.tryWithWindow returns the body value"
+                (match tryScope with Ok value -> value = 7 | Error _ -> false)
+            let tryScopeWrong =
+                System.Threading.Tasks.Task.Run(fun () ->
+                    App.tryWithWindow (fun _ -> 1)).Result
+            check "App.tryWithWindow wrong thread returns ErrorWrongThread"
+                (match tryScopeWrong with
+                 | Error error -> error.Code = ErrorCode.Known Error.ErrorWrongThread
+                 | Ok _ -> false)
+            let bodyThrew =
+                try
+                    App.tryWithWindow (fun _ -> failwith "phase3 body") |> ignore
+                    false
+                with _ -> true
+            check "App.tryWithWindow body exceptions propagate" bodyThrew
+
+            // Parameterized action context: getters, returns, failure and
+            // post-callback validity.
+            match Window.createFromXml
+                    "<Window Title='phase3.actions' Width='240' Height='120'><Label Name='out' Text='before'/></Window>" with
+            | Error error ->
+                eprintfn "FAIL phase3 action window: %s" (Error.toString error)
+                failures <- failures + 1
+            | Ok window ->
+                let label =
+                    match Widget.find (WindowTarget window) "out" with
+                    | ValueSome widget -> widget
+                    | ValueNone -> failwith "phase3 label missing"
+                let mutable captured : ActionContext option = None
+                let mutable lastSender : Widget = Widget.FromRaw Raven.Raw.R_INVALID_ID
+                let mutable lastCount = -1
+                let mutable lastName = ""
+                match Action.bindWithParameters "phase3.add" "(value: number): number" (fun context ->
+                        captured <- Some context
+                        lastSender <- context.Sender
+                        lastCount <- context.ArgumentCount
+                        lastName <- context.Name
+                        context.ReturnNumber(context.GetNumber 0 + 1.0)) with
+                | Error error ->
+                    eprintfn "FAIL phase3 bindWithParameters: %s" (Error.toString error)
+                    failures <- failures + 1
+                | Ok addSub ->
+                    let scriptLoaded =
+                        Script.load
+                            "fn phase3.call_add() { ui.setText(\"out\", phase3.add(41).toString()); }"
+                            (Some "phase3.rvs")
+                    check "phase3 script with typed action loads" scriptLoaded
+                    if scriptLoaded then
+                        Action.fire "phase3.call_add"
+                        check "parameterized action returns a value to scripts"
+                            (Controls.labelGetText label = "42")
+                        check "parameterized action context exposes sender/name/count"
+                            (Widget.isValid lastSender = false
+                             && lastCount = 1
+                             && lastName = "phase3.add")
+                        check "context used after callback raises InvalidOperationException"
+                            (try
+                                captured.Value.GetNumber 0 |> ignore
+                                false
+                             with :? InvalidOperationException -> true)
+                    addSub.Dispose()
+                    match Action.bindWithParameters "phase3.greet" "(text: string, flag: bool): string" (fun context ->
+                            let text = context.GetText 0
+                            let flag = context.GetFlag 1
+                            context.ReturnText(text + (if flag then "!" else "."))) with
+                    | Error error ->
+                        eprintfn "FAIL phase3 bind greet action: %s" (Error.toString error)
+                        failures <- failures + 1
+                    | Ok greetSub ->
+                        let loaded =
+                            Script.load
+                                "fn phase3.call_greet() { ui.setText(\"out\", phase3.greet(\"Raven\", true)); }"
+                                (Some "phase3_greet.rvs")
+                        if loaded then
+                            Action.fire "phase3.call_greet"
+                            check "parameterized action reads text and flag and returns text"
+                                (Controls.labelGetText label = "Raven!")
+                        else
+                            check "phase3 greet script loads" false
+                        greetSub.Dispose()
+                    match Action.bindWithParameters "phase3.flag" "(flag: bool): bool" (fun context ->
+                            context.ReturnFlag(context.GetFlag 0)) with
+                    | Error error ->
+                        eprintfn "FAIL phase3 bind flag action: %s" (Error.toString error)
+                        failures <- failures + 1
+                    | Ok flagSub ->
+                        let loaded =
+                            Script.load
+                                "fn phase3.call_flag() { if (phase3.flag(true)) { ui.setText(\"out\", \"flag_ok\"); } else { ui.setText(\"out\", \"flag_bad\"); } }"
+                                (Some "phase3_flag.rvs")
+                        if loaded then
+                            Action.fire "phase3.call_flag"
+                            check "parameterized action returns a flag to scripts"
+                                (Controls.labelGetText label = "flag_ok")
+                        else
+                            check "phase3 flag script loads" false
+                        flagSub.Dispose()
+                    match Action.bindWithParameters "phase3.explicit_fail" "()" (fun context ->
+                            context.Fail "phase3 explicit fail") with
+                    | Error error ->
+                        eprintfn "FAIL phase3 bind explicit fail action: %s" (Error.toString error)
+                        failures <- failures + 1
+                    | Ok explicitFailSub ->
+                        let loaded =
+                            Script.load
+                                "fn phase3.call_explicit_fail() { ui.setText(\"out\", \"before_explicit_fail\"); phase3.explicit_fail(); ui.setText(\"out\", \"after_explicit_fail\"); }"
+                                (Some "phase3_explicit_fail.rvs")
+                        if loaded then
+                            Action.fire "phase3.call_explicit_fail"
+                            check "explicit ActionContext.Fail stops the script"
+                                (Controls.labelGetText label = "before_explicit_fail")
+                        else
+                            check "phase3 explicit fail script loads" false
+                        explicitFailSub.Dispose()
+                    match Action.bindWithParameters "phase3.fail" "(value: number)" (fun _ ->
+                            failwith "phase3 handler boom") with
+                    | Error error ->
+                        eprintfn "FAIL phase3 bind failing action: %s" (Error.toString error)
+                        failures <- failures + 1
+                    | Ok failSub ->
+                        let scriptLoaded =
+                            Script.load
+                                "fn phase3.call_fail() { ui.setText(\"out\", \"before_fail\"); phase3.fail(1); ui.setText(\"out\", \"after_fail\"); }"
+                                (Some "phase3_fail.rvs")
+                        if scriptLoaded then
+                            Action.fire "phase3.call_fail"
+                            check "parameterized action exception calls Raction_fail"
+                                (Controls.labelGetText label = "before_fail")
+                        else
+                            check "phase3 failing script loads" false
+                        failSub.Dispose()
+                Script.reset ()
+                Window.destroy window
+
+            Core.shutdown ()
+            let uninitializedDialogTry =
+                FileDialogs.tryOpenFile dialogDesc
+            check "tryOpenFile before init returns ErrorInvalidOperation"
+                (match uninitializedDialogTry with
+                 | Error error ->
+                     error.Code = ErrorCode.Known Error.ErrorInvalidOperation
+                 | Ok _ -> false)
+            let uninitializedTryWithWindow = App.tryWithWindow (fun _ -> 1)
+            check "App.tryWithWindow before init returns ErrorInvalidOperation"
+                (match uninitializedTryWithWindow with
+                 | Error error ->
+                     error.Code = ErrorCode.Known Error.ErrorInvalidOperation
+                 | Ok _ -> false)
+        end
+
+        // DeviceFiles pure validation comes before session/UI-thread guards.
+        let exceptionOf (task: System.Threading.Tasks.Task) =
+            if task.IsFaulted then
+                let flat = task.Exception.Flatten()
+                if flat.InnerExceptions.Count > 0 then Some flat.InnerExceptions[0] else None
+            else None
+        let emptyUninit =
+            Async.StartImmediateAsTask(DeviceFiles.exportFileAsync dialogDesc "")
+        check "exportFileAsync empty path before init completes" (waitCompleted emptyUninit)
+        check "exportFileAsync empty path before init is ArgumentException"
+            (match exceptionOf emptyUninit with
+             | Some (:? ArgumentException) -> true
+             | _ -> false)
+        check "exportFileAsync empty path before init leaves no pins"
+            (DeviceFilesImpl.activeRequestCount () = 0)
+
+        if initPhase1 () then begin
+            let runWorker (work: unit -> unit) =
+                let mutable caught : exn option = None
+                let thread =
+                    System.Threading.Thread(System.Threading.ThreadStart(fun () ->
+                        try work ()
+                        with error -> caught <- Some error))
+                thread.Start()
+                thread.Join()
+                caught
+            let isInvalidOp (error: exn option) =
+                match error with
+                | Some (:? InvalidOperationException) -> true
+                | _ -> false
+            let isNoExn (error: exn option) =
+                match error with
+                | None -> true
+                | _ -> false
+
+            // DeviceFiles: empty path is a pure-argument error on any thread
+            // and before/after init; non-empty wrong-thread requests fault with
+            // InvalidOperationException.
+            let emptyWrong =
+                let mutable task : System.Threading.Tasks.Task = null
+                let err = runWorker (fun () ->
+                    task <- Async.StartImmediateAsTask(DeviceFiles.exportFileAsync dialogDesc ""))
+                check "exportFileAsync wrong-thread empty path starts cleanly" (isNoExn err)
+                check "exportFileAsync wrong-thread empty path faults" (waitCompleted task)
+                check "exportFileAsync wrong-thread empty path is ArgumentException"
+                    (match exceptionOf task with
+                     | Some (:? ArgumentException) -> true
+                     | _ -> false)
+                check "exportFileAsync wrong-thread empty path leaves no pins"
+                    (DeviceFilesImpl.activeRequestCount () = 0)
+            let nonEmptyWrong =
+                let mutable task : System.Threading.Tasks.Task = null
+                let err = runWorker (fun () ->
+                    task <- Async.StartImmediateAsTask(
+                        DeviceFiles.exportFileAsync dialogDesc "/tmp/out.bin"))
+                check "exportFileAsync wrong-thread non-empty starts cleanly" (isNoExn err)
+                check "exportFileAsync wrong-thread non-empty faults" (waitCompleted task)
+                check "exportFileAsync wrong-thread non-empty is InvalidOperationException"
+                    (match exceptionOf task with
+                     | Some (:? InvalidOperationException) -> true
+                     | _ -> false)
+                check "exportFileAsync wrong-thread non-empty leaves no pins"
+                    (DeviceFilesImpl.activeRequestCount () = 0)
+
+            // Live off-thread dispose raises before any native call and keeps
+            // the handle intact; stale handles are inert off-thread.
+            match Window.create "off.thread.dispose" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "off-thread dispose setup" false
+            | Ok window ->
+                let windowError = runWorker (fun () -> window.Dispose())
+                check "off-thread live window dispose raises"
+                    (isInvalidOp windowError)
+                check "off-thread refused window dispose leaves it valid and usable"
+                    (Window.isValid window
+                     && Window.getTitle window = "off.thread.dispose")
+                window.Dispose()
+                check "UI window dispose still works after refused off-thread dispose"
+                    (not (Window.isValid window))
+                let staleError = runWorker (fun () ->
+                    window.Dispose()
+                    Window.destroy window)
+                check "stale window dispose off-thread is inert"
+                    (isNoExn staleError)
+
+            match Widget.create WidgetType.Label with
+            | Error _ -> check "off-thread widget dispose setup" false
+            | Ok label ->
+                Controls.labelSetText label "keep"
+                let widgetError = runWorker (fun () -> Widget.destroy label)
+                check "off-thread live widget destroy raises"
+                    (isInvalidOp widgetError)
+                check "off-thread refused widget destroy leaves it valid"
+                    (Widget.isValid label && Controls.labelGetText label = "keep")
+                label.Dispose()
+                check "UI widget dispose works after refused off-thread destroy"
+                    (not (Widget.isValid label))
+
+            // A native destroy refusal leaves the handle valid.
+            let mutable refusalErrors = 0
+            Error.setCallback (Some (fun _ -> refusalErrors <- refusalErrors + 1))
+            let defaultFont = Resources.fontGetDefault ()
+            defaultFont.Dispose()
+            let fontStillValid = Resources.fontIsValid defaultFont
+            Error.setCallback None
+            check "refused native font destroy leaves handle valid"
+                (fontStillValid && refusalErrors > 0)
+            // Clear the native warning slot touched by the refusal.
+            Error.getLast () |> ignore
+
+            // TimerStop off-thread raises before FFI, leaving the timer live.
+            let mutable timerFired = 0
+            match Core.timerStart 0.01 true (fun () -> timerFired <- timerFired + 1) with
+            | Error _ -> check "timer guard setup" false
+            | Ok timer ->
+                let stopError = runWorker (fun () -> Core.timerStop timer)
+                check "off-thread timerStop raises" (isInvalidOp stopError)
+                let deadline = DateTime.UtcNow.AddSeconds(1.0)
+                while timerFired = 0 && DateTime.UtcNow < deadline do
+                    Core.waitFrame 0.01 |> ignore
+                check "refused off-thread timerStop leaves timer running" (timerFired > 0)
+                Core.timerStop timer
+                check "UI timerStop works after refused off-thread stop"
+                    (Runtime.isHandleDestroyed timer.Packed)
+
+            // One-shot timers are marked destroyed before the handler runs.
+            let mutable oneShot : Timer = Unchecked.defaultof<Timer>
+            let mutable currentInHandler = true
+            match Core.timerStart 0.005 false (fun () ->
+                        currentInHandler <- oneShot.IsCurrent) with
+            | Error _ -> check "one-shot timer mark setup" false
+            | Ok timer ->
+                oneShot <- timer
+                Core.waitFrame 0.0 |> ignore
+                let deadline = DateTime.UtcNow.AddSeconds(1.0)
+                while oneShot.IsCurrent && DateTime.UtcNow < deadline do
+                    Core.waitFrame 0.01 |> ignore
+                check "one-shot timer is stale before its handler runs"
+                    (not currentInHandler && not oneShot.IsCurrent)
+                let stopStale = runWorker (fun () -> Core.timerStop oneShot)
+                check "stale fired one-shot timer stop is inert"
+                    (isNoExn stopStale)
+
+            // Tree items share Widget but dispatch by the raw Rid type tag.
+            match Widget.create WidgetType.TreeView with
+            | Error _ -> check "tree item type tag setup" false
+            | Ok tree ->
+                match Controls.treeViewAddItem tree None "root" with
+                | Error _ -> check "tree item type tag setup" false
+                | Ok rootItem ->
+                    check "tree item and tree view carry distinct raw tags"
+                        (Runtime.isTreeItemRaw rootItem.Value
+                         && not (Runtime.isTreeItemRaw tree.Value)
+                         && Widget.isValid rootItem
+                         && Widget.isValid tree)
+                    // Calling the tree-item destroy helper on a widget is inert.
+                    Controls.treeItemDestroy tree
+                    check "treeItemDestroy ignores a non-tree-item Widget" (Widget.isValid tree)
+                    match Controls.treeViewAddItem tree (Some rootItem) "child" with
+                    | Error _ -> check "tree child setup" false
+                    | Ok childItem ->
+                        match Controls.treeViewAddItem tree (Some childItem) "grandchild" with
+                        | Error _ -> check "tree grandchild setup" false
+                        | Ok grandchild ->
+                            let mutable treeErrors = 0
+                            Error.setCallback (Some (fun _ -> treeErrors <- treeErrors + 1))
+                            Controls.treeItemDestroy rootItem
+                            Error.setCallback None
+                            check "treeItemDestroy invalidates item and descendants"
+                                (not (Widget.isValid rootItem)
+                                 && not (Widget.isValid childItem)
+                                 && not (Widget.isValid grandchild)
+                                 && Controls.treeItemGetText rootItem = ""
+                                 && Controls.treeViewGetItemCount tree = 0
+                                 && treeErrors = 0)
+                            // Stale destroy is inert and off-thread safe.
+                            let staleDestroy = runWorker (fun () ->
+                                Widget.destroy rootItem
+                                Controls.treeItemDestroy rootItem)
+                            check "stale tree item destroy is inert" (isNoExn staleDestroy)
+
+                // treeViewClearItems snapshots top-level items and descendants.
+                match Controls.treeViewAddItem tree None "top" with
+                | Error _ -> check "tree clear setup" false
+                | Ok topItem ->
+                    match Controls.treeViewAddItem tree (Some topItem) "nested" with
+                    | Error _ -> check "tree clear setup" false
+                    | Ok nestedItem ->
+                        Controls.treeViewClearItems tree
+                        check "treeViewClearItems invalidates top and nested items"
+                            (not (Widget.isValid topItem)
+                             && not (Widget.isValid nestedItem)
+                             && Controls.treeViewGetItemCount tree = 0
+                             && Widget.isValid tree)
+
+                // Destroying a TreeView widget prunes its tree items too.
+                match Controls.treeViewAddItem tree None "under.widget" with
+                | Error _ -> check "tree view destroy setup" false
+                | Ok item ->
+                    tree.Dispose()
+                    check "tree view dispose prunes its tree items"
+                        (not (Widget.isValid item))
+
+            // clear/tree-item operations on a non-TreeView leave widgets alone.
+            match Widget.create WidgetType.Label with
+            | Error _ -> check "wrong tree clear setup" false
+            | Ok label ->
+                let mutable wrongTreeErrors = 0
+                Error.setCallback (Some (fun _ -> wrongTreeErrors <- wrongTreeErrors + 1))
+                Controls.treeViewClearItems label
+                Error.setCallback None
+                check "treeViewClearItems on a non-tree-view is inert without error"
+                    (Widget.isValid label && wrongTreeErrors = 0)
+                label.Dispose()
+
+            // Tree items under a TreeView in a Window are pruned with the window.
+            match Window.create "tree.window" 160 120 WindowFlags.Hidden,
+                  Widget.create WidgetType.TreeView with
+            | Ok window, Ok tree ->
+                match Controls.treeViewAddItem tree None "window.item" with
+                | Ok item ->
+                    Window.setContent window tree
+                    Window.destroy window
+                    check "window destroy prunes tree items under its TreeView"
+                        (not (Widget.isValid item) && not (Widget.isValid tree))
+                | Error _ -> check "window tree item setup" false; Window.destroy window
+            | _ -> check "window tree item setup" false
+
+            // Widget.destroy works on a tree item and invalidates descendants.
+            match Widget.create WidgetType.TreeView with
+            | Error _ -> check "tree dispose via Widget.destroy setup" false
+            | Ok tree ->
+                match Controls.treeViewAddItem tree None "dispose.root" with
+                | Error _ -> check "tree dispose via Widget.destroy setup" false
+                | Ok root ->
+                    match Controls.treeViewAddItem tree (Some root) "dispose.child" with
+                    | Error _ -> ()
+                    | Ok child ->
+                        Widget.destroy root
+                        check "Widget.destroy destroys a tree item and descendants"
+                            (not (Widget.isValid root)
+                             && not (Widget.isValid child)
+                             && Controls.treeViewGetItemCount tree = 0)
+                tree.Dispose()
+
+            // Popup close keeps the top dialog open, preserves application-owned
+            // popups (Rpopup_open keeps content alive and reopenable), and prunes
+            // only native-destroyed dialog subtrees.
+            match Window.create "popup.close" 240 160 WindowFlags.Hidden with
+            | Error _ -> check "popup close setup" false
+            | Ok window ->
+                let noClose : Raven.Raw.DialogClosedCallback = null
+                match Widget.create WidgetType.Vbox, Widget.create WidgetType.Vbox with
+                | Ok dialogContent, Ok popupContent ->
+                    let activeBefore = Subscription.ActiveCount ()
+                    let dialogSub = WidgetEvents.onDestroy dialogContent (fun () -> ())
+                    let popupSub = WidgetEvents.onDestroy popupContent (fun () -> ())
+                    Raven.Raw.Rdialog_open(window.Value, dialogContent.Value, noClose, 0n)
+                    check "dialog is a popup"
+                        (Window.getPopupCount window = 1 && Widget.isValid dialogContent)
+                    match Widget.create WidgetType.Vbox with
+                    | Error _ -> check "popup content setup" false
+                    | Ok secondPopup ->
+                        let secondSub = WidgetEvents.onDestroy secondPopup (fun () -> ())
+                        Raven.Raw.Rpopup_open(window.Value, popupContent.Value, 10.0f, 10.0f, noClose, 0n)
+                        Raven.Raw.Rpopup_open(window.Value, secondPopup.Value, 20.0f, 20.0f, noClose, 0n)
+                        check "three popups are open with the dialog at the bottom"
+                            (Window.getPopupCount window = 3)
+                        let mutable popupErrors = 0
+                        Error.setCallback (Some (fun _ -> popupErrors <- popupErrors + 1))
+                        Controls.windowClosePopups window
+                        Error.setCallback None
+                        check "windowClosePopups leaves the top dialog open"
+                            (Window.getPopupCount window = 1
+                             && Widget.isValid dialogContent)
+                        check "windowClosePopups preserves application-owned popups"
+                            (Widget.isValid popupContent
+                             && Widget.isValid secondPopup
+                             && not (Dialogs.popupIsOpen popupContent)
+                             && not (Dialogs.popupIsOpen secondPopup)
+                             && popupErrors = 0)
+                        check "windowClosePopups keeps app popup subscriptions"
+                            ((EventTestHooks.widget popupContent "destroy").IsSome
+                             && (EventTestHooks.widget secondPopup "destroy").IsSome
+                             && Subscription.ActiveCount () = activeBefore + 3)
+                        // Reopen an app popup above the dialog, then close the
+                        // dialog: its subtree is destroyed while app popups
+                        // stacked above stay valid and subscribed.
+                        Raven.Raw.Rpopup_open(window.Value, popupContent.Value, 10.0f, 10.0f, noClose, 0n)
+                        check "application popup reopens after being closed"
+                            (Window.getPopupCount window = 2
+                             && Dialogs.popupIsOpen popupContent)
+                        Dialogs.dialogClose dialogContent 0
+                        check "dialogClose prunes the closed dialog handle"
+                            (not (Widget.isValid dialogContent)
+                             && (EventTestHooks.widget dialogContent "destroy").IsNone
+                             && not (Dialogs.popupIsOpen popupContent)
+                             && Widget.isValid popupContent
+                             && Window.getPopupCount window = 0)
+                        check "dialogClose keeps app popups stacked above valid"
+                            ((EventTestHooks.widget popupContent "destroy").IsSome
+                             && Subscription.ActiveCount () = activeBefore + 2)
+                        // Popup.close keeps the application popup content alive
+                        // and reopenable.
+                        Raven.Raw.Rpopup_open(window.Value, popupContent.Value, 5.0f, 5.0f, noClose, 0n)
+                        Dialogs.popupClose popupContent 0
+                        check "popupClose preserves the application popup handle"
+                            (Widget.isValid popupContent
+                             && not (Dialogs.popupIsOpen popupContent)
+                             && Window.getPopupCount window = 0
+                             && (EventTestHooks.widget popupContent "destroy").IsSome)
+                        Raven.Raw.Rpopup_open(window.Value, popupContent.Value, 5.0f, 5.0f, noClose, 0n)
+                        check "application popup reopens after popupClose"
+                            (Dialogs.popupIsOpen popupContent
+                             && Window.getPopupCount window = 1)
+                        popupContent.Dispose()
+                        secondPopup.Dispose()
+                        check "destroying preserved app popups prunes tokens"
+                            ((EventTestHooks.widget popupContent "destroy").IsNone
+                             && (EventTestHooks.widget secondPopup "destroy").IsNone
+                             && Subscription.ActiveCount () = activeBefore)
+                        dialogSub.Dispose()
+                        popupSub.Dispose()
+                        secondSub.Dispose()
+                | _ -> check "popup content setup" false
+                Window.destroy window
+
+            // Animated dialog close on a shown window: the dialog becomes a
+            // ghost and is destroyed by a later paint, so its subtree is
+            // pruned lazily after frames rather than at close.
+            match Window.create "popup.close.animated" 240 160 WindowFlags.Default with
+            | Error _ -> check "animated dialog close setup" false
+            | Ok window ->
+                let animationsWereEnabled = Core.getAnimationsEnabled ()
+                Core.setAnimationsEnabled true
+                Core.setAnimationTimeStep (1.0 / 60.0)
+                try
+                    Window.show window
+                    Core.drawFrame() |> ignore
+                    match Widget.create WidgetType.Vbox, Widget.create WidgetType.Label,
+                          Widget.create WidgetType.Vbox with
+                    | Ok dialogContent, Ok child, Ok appPopup ->
+                        Widget.addChild dialogContent child |> ignore
+                        let activeBefore = Subscription.ActiveCount ()
+                        let dialogSub = WidgetEvents.onDestroy dialogContent (fun () -> ())
+                        let childSub = WidgetEvents.onDestroy child (fun () -> ())
+                        let appSub = WidgetEvents.onDestroy appPopup (fun () -> ())
+                        let noClose : Raven.Raw.DialogClosedCallback = null
+                        Raven.Raw.Rdialog_open(window.Value, dialogContent.Value, noClose, 0n)
+                        Raven.Raw.Rpopup_open(window.Value, appPopup.Value, 10.0f, 10.0f, noClose, 0n)
+                        Core.drawFrame() |> ignore
+                        check "animated dialog setup has dialog and app popup"
+                            (Window.getPopupCount window = 2
+                             && Widget.isValid dialogContent && Widget.isValid appPopup)
+                        Dialogs.dialogClose dialogContent 0
+                        check "animated dialogClose removes popup immediately but leaves ghost valid"
+                            (Window.getPopupCount window = 0
+                             && Widget.isValid dialogContent
+                             && Widget.isValid child)
+                        let mutable frames = 0
+                        while (Widget.isValid dialogContent || Widget.isValid child)
+                              && frames < 240 do
+                            Core.drawFrame() |> ignore
+                            Core.waitFrame 0.0 |> ignore
+                            frames <- frames + 1
+                        check "animated dialogClose ghost is pruned after frames"
+                            (not (Widget.isValid dialogContent)
+                             && not (Widget.isValid child)
+                             && (EventTestHooks.widget dialogContent "destroy").IsNone
+                             && (EventTestHooks.widget child "destroy").IsNone
+                             && Subscription.ActiveCount () = activeBefore + 1)
+                        check "animated dialogClose keeps app popup stacked above"
+                            (Widget.isValid appPopup
+                             && (EventTestHooks.widget appPopup "destroy").IsSome
+                             && Window.getPopupCount window = 0)
+                        for _ in 1 .. 120 do
+                            Core.drawFrame() |> ignore
+                            Core.waitFrame 0.0 |> ignore
+                        check "animated dialogClose app popup survives ghost removal"
+                            (Widget.isValid appPopup
+                             && (EventTestHooks.widget appPopup "destroy").IsSome)
+                        appSub.Dispose()
+                        dialogSub.Dispose()
+                        childSub.Dispose()
+                        Window.destroy window
+                        check "animated dialog close leaves no subscriptions"
+                            (Subscription.ActiveCount () = activeBefore)
+                    | _ -> check "animated dialog close content setup" false
+                finally
+                    Core.setAnimationTimeStep 0.0
+                    Core.setAnimationsEnabled animationsWereEnabled
+                    if Window.isValid window then Window.destroy window
+
+            // Window.close flushes a pending animated dialog ghost snapshot
+            // immediately after native window destruction.
+            match Window.create "popup.close.animated.window.close" 240 160 WindowFlags.Default with
+            | Error _ -> check "animated dialog window close setup" false
+            | Ok window ->
+                let animationsWereEnabled = Core.getAnimationsEnabled ()
+                Core.setAnimationsEnabled true
+                Core.setAnimationTimeStep (1.0 / 60.0)
+                try
+                    Window.show window
+                    Core.drawFrame() |> ignore
+                    match Widget.create WidgetType.Vbox, Widget.create WidgetType.Label with
+                    | Ok dialogContent, Ok child ->
+                        Widget.addChild dialogContent child |> ignore
+                        let activeBefore = Subscription.ActiveCount ()
+                        let dialogSub = WidgetEvents.onDestroy dialogContent (fun () -> ())
+                        let childSub = WidgetEvents.onDestroy child (fun () -> ())
+                        let noClose : Raven.Raw.DialogClosedCallback = null
+                        Raven.Raw.Rdialog_open(window.Value, dialogContent.Value, noClose, 0n)
+                        Core.drawFrame() |> ignore
+                        Dialogs.dialogClose dialogContent 0
+                        check "animated dialog ghost is pending before Window.close"
+                            (Widget.isValid dialogContent && Widget.isValid child)
+                        Window.close window
+                        check "Window.close prunes pending animated dialog ghost immediately"
+                            (not (Window.isValid window)
+                             && not (Widget.isValid dialogContent)
+                             && not (Widget.isValid child)
+                             && (EventTestHooks.widget dialogContent "destroy").IsNone
+                             && (EventTestHooks.widget child "destroy").IsNone)
+                        check "Window.close animated ghost releases subscriptions"
+                            (Subscription.ActiveCount () = activeBefore)
+                        dialogSub.Dispose()
+                        childSub.Dispose()
+                    | _ -> check "animated dialog window close content setup" false
+                finally
+                    Core.setAnimationTimeStep 0.0
+                    Core.setAnimationsEnabled animationsWereEnabled
+                    if Window.isValid window then Window.destroy window
+
+            // Re-installing the typed close hook is idempotent and preserves
+            // an existing user close callback.
+            match Window.create "close.hook.idempotent" 120 90 WindowFlags.Hidden with
+            | Error _ -> check "close hook idempotent setup" false
+            | Ok window ->
+                let mutable userCloseCalls = 0
+                let closeSub =
+                    WindowEvents.onClose window (fun () ->
+                        userCloseCalls <- userCloseCalls + 1
+                        false)
+                DestroyImpl.installWindowCloseHook window
+                Raven.Raw.Rwindow_close window.Value
+                check "installing the close hook again preserves the user callback"
+                    (userCloseCalls = 1 && Window.isValid window)
+                closeSub.Dispose()
+                Raven.Raw.Rwindow_close window.Value
+                check "restored default close hook still prunes the window"
+                    (not (Window.isValid window))
+
+            // Window.destroy closes an open dialog and prunes its dialog content.
+            match Window.create "popup.window.destroy" 160 120 WindowFlags.Hidden,
+                  Widget.create WidgetType.Vbox with
+            | Ok window, Ok dialogContent ->
+                let noClose : Raven.Raw.DialogClosedCallback = null
+                Raven.Raw.Rdialog_open(window.Value, dialogContent.Value, noClose, 0n)
+                Window.destroy window
+                check "Window.destroy prunes an open dialog content"
+                    (not (Window.isValid window) && not (Widget.isValid dialogContent))
+            | _ -> check "popup window destroy setup" false
+
+            // Xml.documentCreateWindow installs the default close hook.
+            match Xml.documentCreate "Window" with
+            | Error _ -> check "xml window close hook setup" false
+            | Ok document ->
+                match Xml.documentGetRoot document with
+                | ValueSome root ->
+                    Xml.nodeSetAttribute root "Title" (Some "typed.xml.window")
+                    Xml.nodeSetAttribute root "Width" (Some "140")
+                    Xml.nodeSetAttribute root "Height" (Some "100")
+                    match Xml.nodeAddChild root "Label" -1 with
+                    | Ok labelNode ->
+                        Xml.nodeSetAttribute labelNode "Name" (Some "typed.xml.label")
+                        Xml.nodeSetAttribute labelNode "Text" (Some "x")
+                        match Xml.documentCreateWindow document with
+                        | Error _ -> check "xml window close hook setup" false
+                        | Ok window ->
+                            let child =
+                                match Widget.find (WindowTarget window) "typed.xml.label" with
+                                | ValueSome widget -> Some widget
+                                | ValueNone -> None
+                            Raven.Raw.Rwindow_close window.Value
+                            check "native close of an Xml window prunes its subtree"
+                                (not (Window.isValid window)
+                                 && (match child with Some value -> not (Widget.isValid value) | None -> false))
+                    | Error _ -> check "xml window close hook setup" false
+                | ValueNone -> check "xml window close hook setup" false
+                Xml.documentDestroy document
+
+            // Document destroy prunes its root and descendant XmlNode handles.
+            match Xml.documentCreate "Window" with
+            | Error _ -> check "document node prune setup" false
+            | Ok document ->
+                match Xml.documentGetRoot document with
+                | ValueSome root ->
+                    match Xml.nodeAddChild root "Button" -1 with
+                    | Ok child ->
+                        match Xml.nodeAddChild child "Label" -1 with
+                        | Ok grandchild ->
+                            let mutable docErrors = 0
+                            Error.setCallback (Some (fun _ -> docErrors <- docErrors + 1))
+                            Xml.documentDestroy document
+                            Error.setCallback None
+                            check "document destroy invalidates document and node handles"
+                                (not (Xml.documentIsValid document)
+                                 && not (Xml.nodeIsValid root)
+                                 && not (Xml.nodeIsValid child)
+                                 && not (Xml.nodeIsValid grandchild)
+                                 && Xml.nodeGetTag root = ""
+                                 && Xml.nodeGetTag child = ""
+                                 && docErrors = 0)
+                        | Error _ -> check "document node prune setup" false
+                    | Error _ -> check "document node prune setup" false
+                | ValueNone -> check "document node prune setup" false
+
+            // Dock area close panel prunes only when the native panel is gone.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "panel" DockSide.Left None 0.5f
+                let other =
+                    match Widget.create WidgetType.Label with
+                    | Ok widget -> Some widget
+                    | Error _ -> None
+                Shell.dockAreaClosePanel area panel
+                check "dockAreaClosePanel invalidates a closed panel"
+                    (not (Widget.isValid panel) && Widget.isValid area)
+                match other with
+                | Some widget ->
+                    Shell.dockAreaClosePanel area widget
+                    check "dockAreaClosePanel leaves a panel it did not close valid"
+                        (Widget.isValid widget)
+                    widget.Dispose()
+                | None -> ()
+                area.Dispose()
+            | _ -> check "dock panel close setup" false
+
+            // DockAreaFloatPanel installs the typed window close hook.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "floating" DockSide.Left None 0.5f
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    check "dockAreaFloatPanel returns a valid window"
+                        (Window.isValid floatingWindow)
+                    Window.close floatingWindow
+                    check "dock float window close hook prunes the window handle"
+                        (not (Window.isValid floatingWindow))
+                | Error _ -> check "dockAreaFloatPanel setup" false
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "dock float setup" false
+
+            // DestroyImpl state is reset on init and successful shutdown.
+            match Window.create "state.owner" 120 90 WindowFlags.Hidden,
+                  Window.create "state.owned" 100 80 WindowFlags.Hidden with
+            | Ok owner, Ok owned ->
+                Window.setOwner owned (Some owner) |> ignore
+                let mutable windowSub = WindowEvents.onResize owner (fun _ _ -> ())
+                let ownerCount, closeCount = DestroyImpl.stateCounts ()
+                check "DestroyImpl tracks owners and close hooks"
+                    (ownerCount > 0 && closeCount > 0)
+                windowSub.Dispose()
+                Window.destroy owned
+                Window.destroy owner
+            | _ -> check "DestroyImpl state setup" false
+
+            // Action guards: fire/fireFrom/setBuiltins require the UI thread;
+            // stale fireFrom is inert first.
+            let fireError = runWorker (fun () -> Action.fire "guard.fire")
+            check "off-thread Action.fire raises InvalidOperationException"
+                (isInvalidOp fireError)
+            let builtinsError = runWorker (fun () -> Action.setBuiltins true)
+            check "off-thread Action.setBuiltins raises InvalidOperationException"
+                (isInvalidOp builtinsError)
+            match Widget.create WidgetType.Label with
+            | Error _ -> check "Action.fireFrom guard setup" false
+            | Ok label ->
+                let liveFireFromError = runWorker (fun () -> Action.fireFrom label "guard.fireFrom")
+                check "off-thread Action.fireFrom live sender raises"
+                    (isInvalidOp liveFireFromError)
+                label.Dispose()
+                let staleFireFromError = runWorker (fun () -> Action.fireFrom label "guard.fireFrom")
+                check "off-thread Action.fireFrom stale sender is inert"
+                    (isNoExn staleFireFromError)
+
+            // Queued Action.unbind captured the old token and must not remove
+            // a binding installed before the UI frame runs it.
+            let mutable oldRaceFires = 0
+            let mutable newRaceFires = 0
+            let oldRaceSub =
+                match Action.bind "phase.rebind.race" (fun _ _ -> oldRaceFires <- oldRaceFires + 1) with
+                | Ok sub -> Some sub
+                | Error _ -> check "queued unbind race setup" false; None
+            use unbindEntered = new System.Threading.ManualResetEventSlim(false)
+            use unbindRelease = new System.Threading.ManualResetEventSlim(false)
+            let mutable unbindWorkerError : exn option = None
+            let unbindWorker =
+                System.Threading.Thread(System.Threading.ThreadStart(fun () ->
+                    try Action.unbind "phase.rebind.race"
+                    with error -> unbindWorkerError <- Some error))
+            UiDispatcher.testBeforePost <- fun () ->
+                unbindEntered.Set()
+                unbindRelease.Wait 3000 |> ignore
+            let mutable newRaceSub : IDisposable option = None
+            try
+                unbindWorker.Start()
+                check "queued unbind race reached post boundary"
+                    (unbindEntered.Wait 3000)
+                match Action.bind "phase.rebind.race" (fun _ _ -> newRaceFires <- newRaceFires + 1) with
+                | Ok sub -> newRaceSub <- Some sub
+                | Error _ -> check "queued unbind race rebind setup" false
+                unbindRelease.Set()
+                unbindWorker.Join()
+            finally
+                UiDispatcher.testBeforePost <- ignore
+                unbindRelease.Set()
+            check "queued unbind race worker returned cleanly" (isNoExn unbindWorkerError)
+            Core.drawFrame () |> ignore
+            Action.fire "phase.rebind.race"
+            check "queued old-session unbind does not remove a newer binding"
+                (newRaceFires = 1 && oldRaceFires = 0)
+            match newRaceSub, oldRaceSub with
+            | Some current, Some old ->
+                current.Dispose()
+                old.Dispose()
+            | _ -> ()
+
+            // Invalid parameterized signature preserves the existing binding.
+            let mutable preservedFires = 0
+            match Action.bind "phase.invalid.signature" (fun _ _ -> preservedFires <- preservedFires + 1) with
+            | Ok preservedSub ->
+                let bad = Action.bindWithParameters "phase.invalid.signature" "(value: number" (fun _ -> ())
+                check "invalid action signature returns Error"
+                    (match bad with Error _ -> true | Ok _ -> false)
+                Action.fire "phase.invalid.signature"
+                check "invalid action signature keeps the earlier binding"
+                    (preservedFires = 1)
+                preservedSub.Dispose()
+            | Error _ -> check "invalid action signature setup" false
+
+            // Missing event arguments are reported by Raven's signature check
+            // and do not corrupt the parameterized binding.
+            withMountedWidget WidgetType.Slider "phase.missing.args.slider" (fun slider ->
+                Controls.sliderSetValue slider 0.5f
+                let mutable got = -1.0
+                let mutable signatureErrors = []
+                Error.setCallback (Some (fun error -> signatureErrors <- Error.toString error :: signatureErrors))
+                match Action.bindNumber "phase.missing.args" (fun value -> got <- value) with
+                | Ok sub ->
+                    Action.fire "phase.missing.args"
+                    check "missing action arguments do not call the handler"
+                        (got = -1.0 && not signatureErrors.IsEmpty)
+                    Action.fireFrom slider "phase.missing.args"
+                    check "parameterized binding still works after missing args"
+                        (got = 0.5)
+                    sub.Dispose()
+                | Error _ -> check "missing action args setup" false
+                Error.setCallback None
+                Error.getLast () |> ignore)
+
+            // Cancelling a posted task after its callback already ran and
+            // removed it from posted must not retain a cancelled marker.
+            let mutable completedPostRan = false
+            let completedId =
+                let mutable id = None
+                let err = runWorker (fun () ->
+                    match UiDispatcher.post (fun () -> true) (fun () -> completedPostRan <- true) with
+                    | Some value -> id <- Some value
+                    | None -> ())
+                check "cancel regression post setup" (isNoExn err && id.IsSome)
+                id.Value
+            check "posted task is initially queued" (UiDispatcher.count () = 1)
+            Core.drawFrame () |> ignore
+            check "posted task ran before stale cancel"
+                (completedPostRan && UiDispatcher.count () = 0)
+            UiDispatcher.cancel completedId
+            check "stale cancel of completed task retains no cancelled marker"
+                (UiDispatcher.cancelledCount () = 0 && UiDispatcher.count () = 0)
+
+            // Cancelling a still-queued task keeps it rooted until its callback
+            // runs, suppresses the work and clears both maps.
+            let mutable cancelWorkRan = false
+            let cancelledId =
+                let mutable id = None
+                let err = runWorker (fun () ->
+                    match UiDispatcher.post (fun () -> true) (fun () -> cancelWorkRan <- true) with
+                    | Some value -> id <- Some value
+                    | None -> ())
+                check "cancel pending post setup" (isNoExn err && id.IsSome)
+                id.Value
+            UiDispatcher.cancel cancelledId
+            check "cancel keeps queued task rooted until callback runs"
+                (UiDispatcher.count () = 1 && UiDispatcher.cancelledCount () = 1)
+            Core.drawFrame () |> ignore
+            check "cancelled task does not run and clears markers"
+                (not cancelWorkRan
+                 && UiDispatcher.count () = 0
+                 && UiDispatcher.cancelledCount () = 0)
+
+            // Manual shutdown-refusal simulation: old queued tasks stay rooted
+            // and no-op, abort restores posting with a new serial, and the next
+            // successful shutdown clears posted without running the old task.
+            let mutable oldQueuedRan = false
+            let mutable oldQueueAccepted = false
+            let queueOldError = runWorker (fun () ->
+                match UiDispatcher.post (fun () -> true) (fun () -> oldQueuedRan <- true) with
+                | Some _ -> oldQueueAccepted <- true
+                | None -> ())
+            check "queued shutdown task is accepted before beginShutdown"
+                (isNoExn queueOldError && oldQueueAccepted && UiDispatcher.count () = 1)
+            check "beginShutdown reports a live session" (Runtime.beginShutdown ())
+            check "beginShutdown blocks UI-thread posts"
+                ((UiDispatcher.post (fun () -> true) (fun () -> oldQueuedRan <- true)).IsNone)
+            Core.drawFrame () |> ignore
+            check "old queued task is a no-op during shutdown"
+                (not oldQueuedRan && UiDispatcher.count () = 1)
+            Runtime.abortShutdown ()
+            let mutable newQueueRan = false
+            let mutable newQueueAccepted = false
+            let queueNewError = runWorker (fun () ->
+                match UiDispatcher.post (fun () -> true) (fun () -> newQueueRan <- true) with
+                | Some _ -> newQueueAccepted <- true
+                | None -> ())
+            check "abortShutdown accepts new posts with the new serial"
+                (isNoExn queueNewError && newQueueAccepted)
+            Core.drawFrame () |> ignore
+            check "new post runs after refused shutdown"
+                (newQueueRan && not oldQueuedRan && UiDispatcher.count () = 1)
+            check "UI-thread post is accepted after abort"
+                (let ran = ref false
+                 match UiDispatcher.post (fun () -> true) (fun () -> ran.Value <- true) with
+                 | Some 0L -> ran.Value
+                 | _ -> false)
+
+            // The next real Rshutdown drains queued native tasks without running
+            // the old-serial work, then clears posted after success.
+            let mutable shutdownWorkRan = false
+            let mutable shutdownQueueAccepted = false
+            let shutdownQueueError = runWorker (fun () ->
+                match UiDispatcher.post (fun () -> true) (fun () -> shutdownWorkRan <- true) with
+                | Some _ -> shutdownQueueAccepted <- true
+                | None -> ())
+            check "shutdown queued task accepted"
+                (isNoExn shutdownQueueError && shutdownQueueAccepted)
+            Core.shutdown ()
+            check "queued task does not run during real Rshutdown"
+                (not shutdownWorkRan && not oldQueuedRan)
+            check "posted UI tasks are cleared after successful shutdown"
+                (UiDispatcher.count () = 0)
+            check "DestroyImpl state is reset on shutdown"
+                (DestroyImpl.stateCounts () = (0, 0))
+            check "shutdown after race tests leaves Raven stopped"
+                (not (Core.isInitialized()))
+
+            if initPhase1 () then begin
+                check "DestroyImpl state stays cleared after re-init"
+                    (DestroyImpl.stateCounts () = (0, 0))
                 Core.shutdown ()
             end
         end

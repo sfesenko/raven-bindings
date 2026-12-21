@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -88,6 +89,71 @@ class FsharpHandleTest(unittest.TestCase):
         button_native = text.index("Raven.Raw.Rbutton_set_clicked_callback(button.Value, callback")
         self.assertLess(button_guard, button_invalid)
         self.assertLess(button_guard, button_native)
+
+
+    def test_stale_enum_defaults_use_zero(self):
+        self.assertEqual(
+            gen_fsharp.fs_default_expr("Raven.Types.Modifier", "Rtest", self.api),
+            "enum<Raven.Types.Modifier> 0")
+        self.assertEqual(
+            gen_fsharp.fs_default_expr("Raven.Types.WidgetType", "Rtest", self.api),
+            "enum<Raven.Types.WidgetType> 0")
+        self.assertEqual(
+            gen_fsharp.fs_default_expr("Raven.Types.WindowFlags", "Rtest", self.api),
+            "enum<Raven.Types.WindowFlags> 0")
+        self.assertEqual(
+            gen_fsharp.fs_default_expr("Raven.Types.ErrorCode", "Rtest", self.api),
+            "Raven.Types.ErrorCode.ofInt 0")
+
+    def test_unexpressible_stale_default_fails_with_context(self):
+        with self.assertRaisesRegex(ValueError, "SomeUnknownType.*Rtest"):
+            gen_fsharp.fs_default_expr("SomeUnknownType", "Rtest", self.api)
+
+    def test_tree_item_and_popup_overrides_are_wired(self):
+        self.assertIn("drawFrame", gen_fsharp.FS_OVERRIDES["core"])
+        self.assertIn("waitFrame", gen_fsharp.FS_OVERRIDES["core"])
+        self.assertIn("treeItemDestroy", gen_fsharp.FS_OVERRIDES["controls"])
+        self.assertIn("treeViewClearItems", gen_fsharp.FS_OVERRIDES["controls"])
+        self.assertIn("windowClosePopups", gen_fsharp.FS_OVERRIDES["controls"])
+        self.assertNotIn("windowClosePopups", gen_fsharp.FS_OVERRIDES["shell"])
+        self.assertIn("dockAreaClosePanel", gen_fsharp.FS_OVERRIDES["shell"])
+        self.assertIn("dockAreaFloatPanel", gen_fsharp.FS_OVERRIDES["shell"])
+        self.assertIn("documentCreateWindow", gen_fsharp.FS_OVERRIDES["xml"])
+        self.assertIn("documentDestroy", gen_fsharp.FS_OVERRIDES["xml"])
+        self.assertIn("dialogClose", gen_fsharp.FS_OVERRIDES["dialogs"])
+        self.assertIn("popupClose", gen_fsharp.FS_OVERRIDES["dialogs"])
+        text = gen_fsharp.emit_idiomatic(self.api)
+        self.assertIn("let drawFrame = CoreImpl.drawFrame", text)
+        self.assertIn("let waitFrame = CoreImpl.waitFrame", text)
+        self.assertIn("let treeItemDestroy = ControlsImpl.treeItemDestroy", text)
+        self.assertIn("let treeViewClearItems = ControlsImpl.treeViewClearItems", text)
+        self.assertEqual(
+            text.count("let windowClosePopups = ControlsImpl.windowClosePopups"), 2)
+        self.assertNotIn("R.Rtree_item_destroy", text)
+        self.assertNotIn("R.Rwindow_close_popups", text)
+        self.assertIn("Raven.Runtime.isTreeItemRaw item.Value", text)
+        self.assertIn("Raven.Runtime.isTreeItemRaw value.Value", text)
+
+    def test_tree_item_destroy_cannot_fall_back_to_generated_wrapper(self):
+        controls = gen_fsharp.FS_OVERRIDES["controls"]
+        with mock.patch.dict(gen_fsharp.FS_OVERRIDES,
+                             {"controls": controls - {"treeItemDestroy"}},
+                             clear=False):
+            with self.assertRaisesRegex(ValueError, "Rtree_item_destroy"):
+                gen_fsharp.emit_idiomatic(self.api)
+
+    def test_dispose_invalidates_only_after_successful_destroy(self):
+        text = gen_fsharp.emit_types(self.api)
+        needle = ("if current && Raven.Runtime.destroyHandle "
+                  "Raven.Runtime.HandleKind.Widget packed (uint32 packed) then")
+        self.assertIn(needle, text)
+        after = text.index(needle)
+        self.assertGreater(text.index("this.value <- 0UL", after), after)
+
+    def test_resource_destroyer_checks_tray_validity(self):
+        text = gen_fsharp.emit_idiomatic(self.api)
+        self.assertIn("R.Rtray_destroy raw_value; R.Rtray_is_valid raw_value = 0", text)
+        self.assertIn("R.Rpdf_document_delete raw_value; true", text)
 
 
 if __name__ == "__main__":

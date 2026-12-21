@@ -729,7 +729,7 @@ let main argv =
                     addF3 "callback_storm_ms" cbMs
                     addInt64 "native_used_bytes" (int64 memEnd.UsedBytes)
                     addInt64 "native_peak_bytes" (int64 memEnd.PeakBytes)
-                    addInt64 "native_total_allocations" memEnd.TotalAllocations
+                    addInt64 "native_total_allocations" (int64 memEnd.TotalAllocations)
                     addInt64 "gc_alloc_bytes" gcAllocBytes
                     json.Append("}") |> ignore
                     Console.WriteLine(json.ToString())

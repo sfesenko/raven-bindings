@@ -32,32 +32,30 @@ module App =
             ()
         Core.getExitCode()
 
+    /// Creates a hidden window, runs [body] with it, then destroys the window.
+    /// Guard/creation failures return [Error]; body exceptions propagate
+    /// after the window is destroyed. Raven must already be initialized and
+    /// the call must run on the UI thread.
+    let tryWithWindow (body: Window -> 'T) : Result<'T, RavenError> =
+        if not (Runtime.isSessionActive ()) then
+            Result.Error (Error.notInitialized "App.tryWithWindow")
+        elif not (Runtime.isUiThread ()) then
+            Result.Error (Error.wrongThread "App.tryWithWindow")
+        else
+            match Window.create "app.withWindow" 320 200 WindowFlags.Hidden with
+            | Error error -> Result.Error error
+            | Ok window ->
+                try Ok (body window)
+                finally Window.destroy window
+
     /// Creates a hidden window, runs [body] with it, then destroys the window
     /// and returns the result of [body]. Raven must already be initialized;
-    /// intended for tests that need a window outside a run loop.
+    /// intended for tests that need a window outside a run loop. A creation
+    /// or guard failure raises InvalidOperationException; body exceptions
+    /// propagate after the window is destroyed.
     let withWindow (body: Window -> 'T) : 'T =
-        match Window.create "app.withWindow" 320 200 WindowFlags.Hidden with
+        match tryWithWindow body with
+        | Ok result -> result
         | Error error ->
             raise (InvalidOperationException(
                 $"Raven could not create a window for App.withWindow: {Error.toString error}"))
-        | Ok window ->
-            try body window
-            finally Window.destroy window
-
-/// Subject-last wrappers over the typed API, so calls can be piped:
-/// [widget |> Pipeline.Widget.setEnabled false].
-module Pipeline =
-
-    module Widget =
-
-        /// [widget |> Pipeline.Widget.setEnabled false]
-        let setEnabled (enabled: bool) (widget: Widget) : unit =
-            Raven.Widget.setEnabled widget enabled
-
-        /// [widget |> Pipeline.Widget.setVisible Visibility.Hidden]
-        let setVisible (visibility: Visibility) (widget: Widget) : unit =
-            Raven.Widget.setVisibility widget visibility
-
-        /// [widget |> Pipeline.Widget.setName "ok.button"]
-        let setName (name: string) (widget: Widget) : unit =
-            Raven.Widget.setName widget name

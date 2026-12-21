@@ -911,7 +911,7 @@ end
 
 module Pdf_print_flags : sig
   type t =
-    | Dialog
+    | Pdf_print_no_dialog
     | Unknown of int
   val of_int : int -> t
   val to_int : t -> int

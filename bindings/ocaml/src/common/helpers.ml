@@ -50,15 +50,22 @@ let make_zeroed : type a s. (a, s) structured typ -> (a, s) structured =
   zero_region (raw_address_of_ptr (to_voidp (addr value))) (sizeof typ);
   value
 
+let log_exception what exception_ =
+  let message = Printexc.to_string exception_ in
+  let backtrace = Printexc.get_backtrace () in
+  if backtrace = "" then
+    Printf.eprintf "raven: %s: %s\n%!" what message
+  else
+    Printf.eprintf "raven: %s: %s\n%s%!" what message backtrace
+
 let protect what function_ =
   try function_ () with
-  | exception_ ->
-      Printf.eprintf "raven: %s: %s\n%!" what (Printexc.to_string exception_)
+  | exception_ -> log_exception what exception_
 
 let protect_ret what function_ fallback =
   try function_ () with
   | exception_ ->
-      Printf.eprintf "raven: %s: %s\n%!" what (Printexc.to_string exception_);
+      log_exception what exception_;
       fallback
 
 (* The C strings below live in C memory that outlives a minor collection;

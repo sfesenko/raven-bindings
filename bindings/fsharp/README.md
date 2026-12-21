@@ -128,9 +128,24 @@ match Core.init { Core.defaultInitDesc with Backend = Backend.Null; Headless = t
 
 The owning typed handles implement `IDisposable`: `Window`, `Widget`, `Font`,
 `Texture`, `Document`, `Shader`, `Resource` and `Timer`. Disposing or calling
-the matching `destroy` function destroys the native object once and invalidates
-that handle locally; repeating it is safe and later calls on the disposed handle
+the matching `destroy` function is a UI-thread operation: a live handle on the
+wrong thread (or before `Core.init`) raises `InvalidOperationException` before
+any native call and leaves the handle untouched; a stale handle is inert first.
+After the native destroy succeeds, the binding reads native validity back and
+invalidates the handle (and the managed subtree/subscriptions it collected)
+locally; a native refusal (for example destroying a built-in font) leaves the
+handle valid. Repeating disposal is safe and later calls on the disposed handle
 are inert (they take the empty/no-op path without calling Raven).
+
+Ownership matrix (generated vs hand-written):
+
+| Layer | File | Ownership / policy |
+| --- | --- | --- |
+| Raw P/Invoke | `src/Generated/Raw.fs` | Borrowed C API: callers retain delegates and check handles; no ownership. |
+| Typed values/enums | `src/Generated/Api.fs` | Struct handles carrying a session epoch; enums and `ErrorCode`/`ErrorSeverity`. |
+| Generated public API | `src/Generated/PublicApi.fs` | Creator/setter/getter wrappers over `src/Generated/Api.fs`; creators return `Result`. Tree-item wrappers take the shared `Widget` type and guard the raw Rid tree-item tag. |
+| Generated events | `src/Generated/Events.fs` | `on*` registrations return `IDisposable`; delegates retained until dispose/shutdown. |
+| Hand-written implementation | `src/Api.fs` (`*Impl`, `CoreImpl`, `WindowImpl`, ...), `src/App.fs`, `src/Ui.fs` | `FileDialogsImpl`, `DeviceFilesImpl`, actions, errors, timers, XML/dock/popup close hooks, `DestroyImpl` ownership/tree-item dispatch and the manual modules; handles are owned/disposed by the typed layer. |
 
 Ownership follows the factory:
 
@@ -143,6 +158,12 @@ Ownership follows the factory:
   `Window.getContent`, `Widget.getChild` / `getParent` / `getWindow`,
   `Xml.nodeGetWidget`, and the built-in fonts (`Resources.fontGetDefault`,
   `fontGetMonospace`). Do not dispose borrowed handles; their owner does.
+
+TreeView items are `Widget` values too (no separate public `TreeItem` type).
+The raw Rid type tag distinguishes them (tree item = 6, widget = 2):
+`Widget.isValid`, `Widget.destroy`, `Widget.Dispose` and the `treeItem*`
+wrappers dispatch on that tag, and destroying a tree item or a TreeView widget
+prunes its descendant item handles.
 - Parenting transfers ownership to the parent: `Widget.addChild` and
   `Window.setContent` (and the XML builders) own the child until it is removed
   or the parent is destroyed. `Widget.removeChild` gives ownership back to the
@@ -155,32 +176,73 @@ dispose through the variable (`window.Dispose()`) or `Window.destroy window`.
 those factories remember their matching destroy function, handles obtained
 elsewhere are borrowed.
 
-Destroying a widget, window or resource prunes its event tokens and releases
-the subscriptions kept for it. Replacing a window's content or island, clearing
-children, replacing a single-child widget, clearing tree items, closing a window
-(including the native close path) and destroying an owner window also prune the
-handles they destroy. Re-binding an event releases the subscription it replaces,
-so repeated subscriptions do not accumulate. `Core.shutdown` also completes or
-fails pending `DeviceFiles` requests and releases their pins, and clears all
-retained callbacks. A `DeviceFiles` request must be started on the UI thread
-while Raven is initialized.
+Destroying a widget, window, tree item or resource prunes its event tokens,
+descendant handles (including tree items under TreeView widgets) and the
+subscriptions kept for it. Replacing a window's content or island, clearing
+children, replacing a single-child widget, clearing tree items (only when the
+native item count becomes zero), closing a dock panel (only when the native
+panel is gone), `Xml.documentDestroy` (the document plus root/descendant nodes
+reachable through `Rxml_document_get_root`/`Rxml_node_get_child`; prolog
+comments have no public traversal API and are not tracked) and destroying an
+owner window all collect their subtrees before the native call and prune only
+after the native object is confirmed gone. Destroy read-back uses the native
+validity query where one exists (`Rwindow_is_valid`, `Rwidget_is_valid`,
+`Rtree_item_is_valid`, `Rfont_is_valid`, `Rtexture_is_valid`, `Rshader_is_valid`,
+`Rxml_document_is_valid`, `Rtimer_is_valid`, `Rtray_is_valid`); PDF documents
+have no `Rpdf_document_is_valid` API, so `Rpdf_document_delete` is accepted
+after its guarded call. Window close hooks are installed for
+windows created directly and from XML, and for dock-area floating windows;
+re-installing a hook is idempotent and preserves an existing callback.
+`Controls.windowClosePopups` (also aliased as `Shell.windowClosePopups`),
+`Dialogs.dialogClose` and `Dialogs.popupClose` snapshot the popup subtrees
+before the native call and prune each handle whose native object is confirmed
+gone, independently of live siblings. Raven leaves the top dialog open on
+`windowClosePopups`; its handles stay valid. Application-owned popups opened
+with `Rpopup_open` are not destroyed on close: `Rpopup_close`,
+`windowClosePopups` and a dialog close detach them while keeping the widget
+valid and reopenable, so their handles and subscriptions are preserved.
+`Dialogs.dialogClose` destroys the dialog-owned subtree (including popups
+stacked above it only if they are native-destroyed) without invalidating
+application popups stacked above it. On a shown window with animations enabled,
+the closed dialog stays native-valid as an animated ghost until a later paint
+removes it: the binding removes the popup from the window immediately, but its
+subtree handles and subscriptions may remain valid right after `dialogClose`.
+The dialog snapshot is deferred in `DestroyImpl` and pruned automatically once
+subsequent `Core.drawFrame`/`Core.waitFrame` frames (or destroying the window)
+confirm the ghost and its descendants are gone. Re-binding an event releases
+the subscription it replaces, so repeated
+subscriptions do not accumulate. `Core.shutdown` also completes or fails pending `DeviceFiles`
+requests and releases their pins, clears `DestroyImpl`'s owner/close-hook state,
+pending deferred dialog prunes and all retained callbacks. A `DeviceFiles` request must be started on the UI
+thread while Raven is initialized; `DeviceFiles.exportFileAsync` validates a
+blank path locally with `ArgumentException` before the initialization/thread
+guards (and before any request or pin), while native failures complete the task
+with a `DeviceResult`.
 
 ## Threads and disposal
 
-`Core.init` records the calling thread as the UI thread. Registration and
-mutation boundaries (`Action.bind*`, `Action.setDefaultHandler`,
-`Core.timerStart`, `Error.setCallback`, `Subscription.Create` and every typed
-`on...`/`onPaint`/`onMeasure` registration) validate initialized/UI-thread state
-before touching native state; calling them from a worker thread or before init
-raises `InvalidOperationException` without creating a live-looking
-subscription. Per-setter and frame paths do not check or lock;
+`Core.init` records the calling thread as the UI thread. Registration,
+mutation and live-destroy boundaries (`Action.bind*`, `Action.setDefaultHandler`,
+`Action.fire`/`fireFrom`/`setBuiltins`, `Core.timerStart`/`timerStop`,
+`Error.setCallback`, `Subscription.Create`, live handle `destroy`/`Dispose`,
+window/widget/XML/dock/popup close and every typed `on...`/`onPaint`/`onMeasure`
+registration) validate initialized/UI-thread state before touching native
+state; calling them from a worker thread or before init raises
+`InvalidOperationException` without creating a live-looking subscription or
+mutating a handle. Stale handles take their inert no-op path first. Per-setter
+and frame paths do not check or lock.
 
 Disposing a subscription or calling `Action.unbind` from a worker thread posts
 the unbind through Raven's task queue (`Rtask_post`) while the old delegate
-stays rooted until the UI frame runs it. `Core.shutdown` is refused off the UI
-thread or before init, leaving native and managed state intact. In Elmish,
-`Dispatch` is the only supported cross-thread entry point: it enqueues the
-message and wakes the loop for the next UI-thread step.
+stays rooted until the UI frame runs it; a queued unbind carries the binding
+tokens captured at call time and leaves a newer binding untouched. Handle
+destroy/dispose calls are never queued. `Core.shutdown` is refused off the UI
+thread or before init, leaving native and managed state intact. When shutdown
+begins, the session serial advances so tasks already queued for the old serial
+stay rooted and no-op during `Rshutdown`'s native task drain; a refused shutdown
+restores posting with the new serial, and only a successful shutdown clears the
+posted set. In Elmish, `Dispatch` is the only supported cross-thread entry
+point: it enqueues the message and wakes the loop for the next UI-thread step.
 
 ## Typed events
 
@@ -211,7 +273,8 @@ TabView.onChanged    : Widget -> (int -> unit) -> IDisposable
 
 Payloads follow the C callbacks: indices, date/time parts, floats, event
 records or copied text. Callbacks whose C return decides whether Raven consumes
-the event return `bool`; managed failures become “do not consume”.
+the event return `bool`; managed failures become “do not consume”, and a
+window-close exception keeps the window open.
 
 `Rviewport_set_draw_callback` is the one raw-only callback setter; use
 `Raven.Raw` directly if you need it.
@@ -221,8 +284,8 @@ were rebuilt; recreate large pixel-backed textures there.
 
 `TextEditorEvents.onHover` and `TileView.onDragData` return a `string option`
 that Raven copies. Dispose subscriptions when their widget is destroyed;
-`Core.shutdown` does not unbind, so an undisposed subscription keeps its last
-buffer until exit.
+`Core.shutdown` disposes remaining subscriptions and frees their UTF-8
+buffers.
 
 Actions with payloads have typed helpers:
 
@@ -230,11 +293,19 @@ Actions with payloads have typed helpers:
 match Action.bindNumber "volume" (fun value -> setVolume value) with
 | Ok subscription -> ()
 | Error error -> eprintfn "%s" (Error.toString error)
+
+match Action.bindWithParameters "app.save" "(path: string): bool"
+        (fun context ->
+            context.ReturnFlag(save (context.GetText 0))) with
+| Ok subscription -> ()
+| Error error -> eprintfn "%s" (Error.toString error)
 ```
 
-`Action.bindText` and `Action.bindFlag` do the same for text and boolean
-arguments. All three share the registry with `Action.bind`; binding one name
-replaces the previous binding, and a stale dispose never removes the newer one.
+`Action.bindText` and `Action.bindFlag` are convenience wrappers over the first
+argument; all share the registry with `Action.bind`. Binding one name replaces
+the previous binding, and a stale dispose never removes the newer one.
+`ActionContext` methods raise `InvalidOperationException` if used after the
+handler returns.
 
 `Action.setDefaultHandler` installs the handler for actions no binding takes:
 it receives the widget that fired the action (an invalid handle when a script
@@ -279,27 +350,42 @@ type Model = { Count : int }
 type Msg = Increment | SliderChanged of float32
 
 let makeProgram (mounted: Ui) =
-    { Init = fun () -> { Count = 0 }, []
-      Update = fun msg model -> (* ... *) model, []
+    { Init = fun () -> { Count = 0 }, Elmish.Cmd.none
+      Update = fun msg model -> (* ... *) model, Elmish.Cmd.none
       View = fun model _dispatch ->
           Bindings.apply
               [ Binding.Text (mounted.Count, fun m -> string m.Count) ]
               model
-      Subscribe = fun dispatch ->
-          [ Sub.buttonClicked dispatch mounted.Increment Increment
-            Sub.sliderChanged dispatch mounted.Volume SliderChanged ] }
+      Subscribe = fun dispatch scope ->
+          scope.Add(Sub.buttonClicked dispatch mounted.Increment Increment)
+          scope.Add(Sub.sliderChanged dispatch mounted.Volume SliderChanged) }
 
 App.run initDesc (fun () ->
     // create the window and Ui.mount it, then run the program
     Host.run (makeProgram mounted)) |> exit
 ```
 
-- `Host.start` applies the initial view and subscriptions and starts the
-  initial commands; `Host.step` drains the dispatch queue, runs `Update` and
-  `View`, then pumps one frame; `Host.stop` disposes the subscriptions and
-  returns the exit code; `Host.run` is the blocking loop over them.
+- `Program.Subscribe` receives `Dispatch<'Msg>` and a `SubscriptionScope`;
+  add subscriptions with `scope.Add(subscription)`. Adding to the scope after
+  it closes (after `Subscribe` returns or the host stops) raises
+  `InvalidOperationException` and disposes the supplied subscription.
+- `Host.start` applies the initial view, starts initial commands and runs
+  `Subscribe`. If `Init`, `View` or `Subscribe` throws, it disposes the
+  subscriptions already added, clears the binding cache and propagates the
+  exception. `CommandRunner.run` catches command effects and logs/isolates
+  their exceptions, so a command effect fault does not fail `Host.start` (or
+  `Host.step`). `Host.step` drains the dispatch queue, runs `Update` and `View`,
+  runs returned commands, then pumps one frame; an `Update` or `View` exception
+  stops the host (disposing subscriptions and clearing the binding cache before
+  propagating), so later steps raise `InvalidOperationException`. `Host.stop`
+  disposes subscriptions and returns the exit code; `Host.run` is the blocking
+  loop over them. `Host.step` after `Host.stop` raises
+  `InvalidOperationException`.
 - `Dispatch` is safe from any thread: it enqueues the message and wakes the
   frame loop (`Core.wakeUp`), and the next `step` applies it on the UI thread.
+  Calling `Dispatch` synchronously from `View` raises
+  `InvalidOperationException`; dispatch from `Update`, commands and background
+  callbacks remains allowed.
 - `Host.model host` returns the model the host currently holds. Read it after
   `start` or `step`; the host owns the value, so applications do not mirror it
   in a mutable global.
@@ -307,7 +393,15 @@ App.run initDesc (fun () ->
   re-applies values after a live reload without echoing into `Update`.
 - `Sub.action`, `Sub.buttonClicked`, `Sub.sliderChanged` and `Sub.timer` take
   the `Dispatch` first and return `IDisposable`. There is no ambient dispatch;
-  pass it explicitly. `Sub.timer` returns `Result`.
+  pass it explicitly. `Sub.timer` raises `InvalidOperationException` for a
+  negative or NaN interval, before `Core.init`, off the UI thread, or when
+  Raven rejects the timer. `Sub.tryTimer` returns
+  `Result<IDisposable, RavenError>` with the local invalid-value /
+  not-initialized / wrong-thread error or Raven's native error.
+- `Raven.Elmish.Command.ofAsync work arg onSuccess onError` passes the async
+  fault `exn` to `onError`, so thread-pool exceptions do not escape. `Elmish.Cmd`
+  remains available from Elmish; the binding exposes no colliding
+  `Raven.Elmish.Cmd`.
 
 `samples/fsharp/counter_elmish` is the complete sample. Elmish is a pinned
 dependency, and the Elmish package and sample also publish with Native AOT
@@ -315,16 +409,18 @@ dependency, and the Elmish package and sample also publish with Native AOT
 
 ### Known limitations
 
-- `Subscribe` runs once in `Host.start` and receives only the dispatch. It
-  cannot depend on the model, and there is no keyed subscription diffing,
+- `Subscribe` runs once in `Host.start` and receives only the dispatch and the
+  subscription scope. It cannot depend on the model, and there is no keyed
+  subscription diffing,
   `Sub.map` or `Program.map`. Bind the static widgets up front and decide
   conditional behavior in `Update`; subscriptions for dynamically created
   widgets have to be managed by the application.
 - Timers are created with the host subscriptions, so they are fixed at start
   too.
 - `Host.stop` disposes subscriptions but does not cancel commands that are
-  already running. A late dispatch is enqueued; it is only applied if the host
-  is stepped again.
+  already running. A late dispatch is still enqueued and wakes the frame loop,
+  but it is never processed: stepping a stopped host raises
+  `InvalidOperationException`.
 - `Bindings.apply` keeps its cache in one process-wide table. Concurrent
   hosts/windows share it, and `Host.stop` clears it for all of them. A stopped
   host can therefore make another host re-apply an unchanged value: correct,
@@ -335,29 +431,80 @@ dependency, and the Elmish package and sample also publish with Native AOT
 - `Result<'T, RavenError>` — loaders, constructors, resource creators, timers,
   actions and operations that fail because of the environment or Raven state.
 - Handles — `Window`, `Widget`, `Font`, `Texture`, `Document`, `XmlNode`,
-  `Shader`, `Resource` and `Timer` are distinct types. PDF documents and
-  trays are `Resource`; built-in effects are `Shader`, like shaders created by
-  the application.
+  `Shader`, `Resource` and `Timer` are distinct types. TreeView items use the
+  public `Widget` handle type and are dispatched by the raw Rid type tag; there
+  is no separate public `TreeItem` type. PDF documents and trays are
+  `Resource`; built-in effects are `Shader`, like shaders created by the
+  application.
 - `voption` — `Widget.find`, `Widget.parent`, `Window.getContent`,
   `Widget.getChild`, `Layout.tabViewGetTab` and the other lookups whose C
   contract returns `R_INVALID_ID` for “nothing”.
 - `option` — parameters whose C contract uses `R_INVALID_ID` for a default or a
   removal, such as `Resources.fontSetVariant` and `Resources.fontMeasureText`.
-- Exceptions — programmer mistakes only. The binding does not validate every
-  handle at the boundary; use `Widget.isValid` and the raw layer when a handle
-  may have gone stale. The callbacks of the typed API (`Action`,
-  `Error.setCallback`, timers) are protected; an exception is reported on
-  standard error instead of unwinding through Raven's C frames. Raw delegates
-  are not wrapped: use `Raven.Raw.protect` for unit-returning delegates and
-  `Raven.Raw.protectRet` for value-returning ones (close, drop, widget-event,
-  list-item callbacks), and keep the delegate reachable while Raven may call it.
-- Enums — typed enums can hold values the headers never named (a newer library
-  returning a new enumerant, or the synthetic -1 of `Error.lastOr`). Match with
-  a wildcard fallback; `Error.toString` falls back to `E<int>`/`S<int>`.
-- Callbacks — `Action.bind` returns `IDisposable`; disposing it unbinds the
-  action and releases the delegate. `Error.setCallback` keeps its delegate
-  until replaced, cleared or `Core.shutdown`. The return/fail/context action
-  API stays raw-only.
+- Exceptions — programmer mistakes only: invalid handles (use `Widget.isValid`
+  for handles that may be stale), wrong-thread/uninitialized `on*`/`onPaint`/
+  `onMeasure`/`Action` registration or `Subscription.Create`, and throwing
+  `App.tryWithWindow` bodies. `Action.bind*` returns `Result<IDisposable, RavenError>`
+  for registration and local-validation errors; wrong-thread/uninitialized
+  misuse raises `InvalidOperationException`. `WidgetRef.Get` and
+  `App.withWindow` throw; `WidgetRef.TryGet` and `App.tryWithWindow` return
+  values/errors.
+- Error policy — environment/state failures return `Result` (or `Error` from
+  `App.tryWithWindow`, `FileDialogs.tryOpenFile`, `Sub.tryTimer`); pure
+  arguments are validated before session/UI-thread checks, so a blank action
+  name or negative/NaN timer interval returns a local `Error_invalid_value`
+  without calling Raven or touching its last-error slot. Raven's
+  `Rerror_get_last` is one destructive process-global slot, not per-thread and
+  not a stack: read it immediately after the failed native call, before any
+  other native call. Local constructors `Error.invalidValue`,
+  `invalidOperation`, `wrongThread`, `notInitialized` and `invalidHandle` never
+  read it.
+
+  | Situation | Surface |
+  | --- | --- |
+  | Absence (`Widget.find`, `Window.getContent`, optional C parameters) | `voption` / `option` |
+  | Environment or Raven-state failure (creators, loaders, timers, actions, `Core.init`) | `Result<'T, RavenError>` |
+  | Local pure-argument validation (blank action name, negative/NaN timer interval) | `Error` with `Known Error.ErrorInvalidValue`; no FFI, stale slot preserved |
+  | Programmer misuse (wrong thread/uninitialized registration, live destroy/dispose, `Action.fire*`/`setBuiltins`, `Core.timerStart`/`timerStop` or `Subscription.Create`) | `InvalidOperationException` |
+  | Explicit guard-checking entry point (`App.tryWithWindow`, `FileDialogs.tryOpenFile`, `Sub.tryTimer`) | `Result` with `ErrorInvalidOperation`/`ErrorWrongThread`/`ErrorInvalidValue` |
+  | Callback exception | Logged once with stack; event returns “do not consume/refuse”, window close keeps window open (`0`), measure keeps last size; action handler calls `Raction_fail` |
+  | Unknown enum values | `ErrorCode`/`ErrorSeverity`: `Known of ...` or `Unknown of int`; `Error.toString` formats `E%d`/`S%d` |
+- Unknown values — `ErrorCode` and `ErrorSeverity` are `Known of ... | Unknown
+  of int` values with generated `ofInt` tables; never synthesize `enum (-1)`.
+  `Error.toString` formats unknown values as `E<int>`/`S<int>`; C returns
+  `RVN_ERROR_UNKNOWN`/`RVN_SEVERITY_UNKNOWN` for unknown raw values. Other
+  enums remain generated CLR enums; match them with a wildcard fallback.
+- Callback failure policy — typed callbacks log the full exception with stack
+  once and do not unwind through C. Event handlers return “do not consume/
+  refuse”; a window-close handler that throws keeps the window open (`0`), while
+  an absent handler allows close (`1`); a measure handler that throws keeps the
+  last measured size (0 x 0 until one succeeds). A parameterized action handler
+  that throws is logged once and reported with `Raction_fail`. Raw delegates
+  are not wrapped: use `Raven.Raw.protect`/`protectRet` yourself and keep them
+  reachable while Raven may call them.
+- Callbacks and actions — `Action.bind`, `Action.bindWithParameters` and
+  `Action.bindNumber`/`bindText`/`bindFlag` return
+  `Result<IDisposable, RavenError>`; disposing unbinds the action and releases
+  the delegate. `Action.bindWithParameters name signature handler` receives an
+  `ActionContext` (`Sender`, `Name`, `ArgumentCount`, `GetNumber`/`GetText`/
+  `GetFlag`, `ReturnNumber`/`ReturnText`/`ReturnFlag`, `Fail`) valid only during
+  the callback; using it afterwards raises locally. Inside a called handler,
+  out-of-range or mistyped `ActionContext.Get*` calls are reported by Raven
+  and yield the C defaults `0`/`""`/`false`. A `Raction_bind_with_parameters`
+  (typed `Action.bindWithParameters`) signature mismatch skips the handler
+  entirely.
+  `Error.setCallback` keeps its delegate until replaced, cleared or
+  `Core.shutdown`.
+- Dialogs — `FileDialogs.openFile` returns `[]` on cancel and raises
+  `InvalidOperationException` on guard failure; `FileDialogs.tryOpenFile`
+  returns `Result<string list, RavenError>` with uninitialized/wrong-thread
+  mapped to `Error` and `Ok []` for cancel, without consuming stale errors.
+  `DeviceFiles.exportFileAsync` rejects an empty path with `ArgumentException`
+  before the initialized/UI-thread guards and before allocating a request or
+  pin; native failures complete the task with a `DeviceResult`.
+- Data widths — `Core.memoryStats`: `UsedBytes`, `PeakBytes`, `ReservedBytes`,
+  `AllocationCount` and `TotalAllocations` are `uint64`, matching the C
+  `size_t`/`uint64_t` fields.
 - Texts — input strings are marshalled as UTF-8. Returned texts belong to Raven
   and are copied by the binding; never free them.
 
@@ -374,8 +521,9 @@ bindings/fsharp/tools/XmlGen/check.sh
 `tests/run.sh` sets `RAVEN_LIBRARY` from `RAVEN_LIB_DIR` (default
 `build-shared`) and covers typed handles, enums, `Result`/`voption`, actions,
 ownership, XML, tree/dock areas, resources, fonts, timers, typed events and
-the `App`/`Pipeline` helpers. The Elmish suite drives
-`Host.start`/`step`/`stop`, dispatch and binding caching. `XmlGen/check.sh`
+the `App` helpers. The Elmish suite drives
+`Host.start`/`step`/`stop`, dispatch, binding caching and failure cleanup.
+`XmlGen/check.sh`
 checks the generator fixture, collisions and XML drift.
 
 The samples in `samples/fsharp` are the end-to-end tests:

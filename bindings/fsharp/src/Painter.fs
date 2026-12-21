@@ -229,20 +229,24 @@ module Custom =
             subscription :> IDisposable
 
     /// Called to report the desired size of the widget. A throwing handler
-    /// leaves the size at 0 x 0.
+    /// keeps the last size the handler reported (0 x 0 until one succeeds).
     let onMeasure (widget: Widget) (handler: unit -> float32 * float32) : IDisposable =
         Runtime.assertUiThread "Custom.onMeasure"
         if not widget.IsCurrent then
             Subscription.Create(null, fun () -> ()) :> IDisposable
         else
+            let mutable lastWidth = 0.0f
+            let mutable lastHeight = 0.0f
             let callback =
                 Raw.MeasureCallback(fun _widget width height _user_data ->
                     let widthPointer = NativePtr.ofNativeInt<float32> width
                     let heightPointer = NativePtr.ofNativeInt<float32> height
-                    NativePtr.write widthPointer 0.0f
-                    NativePtr.write heightPointer 0.0f
+                    NativePtr.write widthPointer lastWidth
+                    NativePtr.write heightPointer lastHeight
                     Runtime.protect "custom measure" (fun () ->
                         let measuredWidth, measuredHeight = handler ()
+                        lastWidth <- measuredWidth
+                        lastHeight <- measuredHeight
                         NativePtr.write widthPointer measuredWidth
                         NativePtr.write heightPointer measuredHeight))
             let token = callback :> obj

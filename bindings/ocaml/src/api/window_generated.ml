@@ -4,10 +4,7 @@
 let destroy window =
   if not ((Internal.is_valid_window window)) then ()
   else
-    begin
-      Raw_window.rwindow_destroy (Internal.window_raw_rid window);
-      Internal.after_window_destroy window
-    end
+    Internal.destroy_window window
 
 let is_valid window =
   if not ((Internal.is_valid_window window)) then false
@@ -17,10 +14,7 @@ let is_valid window =
 let set_content ~window ~widget =
   if not ((Internal.is_valid_window window) && (Internal.is_valid_widget widget)) then ()
   else
-    begin
-      Raw_window.rwindow_set_content ~window:(Internal.window_raw_rid window) ~widget:(Internal.widget_raw_rid widget);
-      Internal.after_destroy ()
-    end
+    Internal.set_window_content ~window ~widget
 
 let get_content window =
   if not ((Internal.is_valid_window window)) then None
@@ -138,7 +132,7 @@ let is_active window =
 let close window =
   if not ((Internal.is_valid_window window)) then ()
   else
-    Raw_window.rwindow_close (Internal.window_raw_rid window)
+    Internal.close_window window
 
 let begin_move window =
   if not ((Internal.is_valid_window window)) then ()
@@ -204,7 +198,7 @@ let set_topmost window topmost =
 let set_owner ~window ~owner =
   if not ((Internal.is_valid_window window) && ((match owner with None -> true | Some value -> Internal.is_valid_window value))) then false
   else
-    Raw_window.rwindow_set_owner ~window:(Internal.window_raw_rid window) ~owner:((match owner with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.window_raw_rid value))
+    Internal.set_window_owner ~window ~owner
 
 let get_owner window =
   if not ((Internal.is_valid_window window)) then None

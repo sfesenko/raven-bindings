@@ -77,6 +77,18 @@ let contains_substring text needle =
   in
   needle_length = 0 || loop 0
 
+let weak_values_distinct left right =
+  match left, right with
+  | Some left, Some right ->
+      (match Weak.get left 0, Weak.get right 0 with
+       | Some a, Some b -> not (a == b)
+       | _ -> false)
+  | _ -> false
+
+let weak_cleared = function
+  | Some weak -> not (Weak.check weak 0)
+  | None -> false
+
 let () =
   let desc = {
     Core.default_init_desc with
@@ -1443,6 +1455,34 @@ let () =
          let pages = Controls.pdf_document_get_page_count document in
          Controls.pdf_document_delete document;
          pages = 1);
+  check "cross-kind tray_destroy leaves a live PDF resource untouched"
+    (match Controls.pdf_document_create () with
+     | Error _ -> false
+     | Ok document ->
+         ignore
+           (Controls.pdf_document_add_page document ~width:200.0 ~height:100.0);
+         Shell.tray_destroy document;
+         let live_ok =
+           Raw.Handle.resource_to_rid document <> Raw.Types.r_invalid_id
+           && Controls.pdf_document_get_page_count document = 1
+         in
+         Controls.pdf_document_delete document;
+         live_ok
+         && Raw.Handle.resource_to_rid document = Raw.Types.r_invalid_id
+         && Controls.pdf_document_get_page_count document = 0);
+  check "cross-kind pdf_document_delete leaves a live tray resource untouched"
+    (match Shell.tray_create () with
+     | Error _ -> true
+     | Ok tray ->
+         Controls.pdf_document_delete tray;
+         let live_ok =
+           Raw.Handle.resource_to_rid tray <> Raw.Types.r_invalid_id
+           && Shell.tray_is_valid tray
+         in
+         Shell.tray_destroy tray;
+         live_ok
+         && not (Shell.tray_is_valid tray)
+         && Raw.Handle.resource_to_rid tray = Raw.Types.r_invalid_id);
   check "a creator reports a refused handle"
     (match Widget.create (Types.Widget_type.Unknown 9999) with
      | Ok _ -> false
@@ -2160,6 +2200,1280 @@ let () =
     | None -> None
   in
 
+  (* Phase 3: error formatting, local stale-error preservation, wrong-thread
+     boundaries and parameterized action contexts. *)
+  check "Error.to_string formats unknown code and severity"
+    (let unknown =
+       { Error.code = Types.Error.Unknown 999;
+         severity = Types.Severity.Unknown 998;
+         detail = "" }
+     in
+     Error.to_string unknown = "S998: E999");
+  check "raw unknown error strings are RVN_*_UNKNOWN"
+    (Raw.Core.rerror_to_string 999 = "RVN_ERROR_UNKNOWN"
+     && Raw.Core.rseverity_to_string 999 = "RVN_SEVERITY_UNKNOWN");
+  check "pdf print flags keep NO_DIALOG"
+    (Types.Pdf_print_flags.to_int Types.Pdf_print_flags.Pdf_print_no_dialog = 1);
+
+  check "Action.bind_with_parameters rejects blank names locally"
+    (ignore (Error.get_last ());
+     Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "stale params error";
+     match Action.bind_with_parameters "   " ~signature:"(value: number)"
+             (fun _ -> ()) with
+     | Error error ->
+         error.code = Types.Error.Error_invalid_value
+         && (match Error.get_last () with
+             | Some stale -> stale.code = Types.Error.Error_invalid_id
+             | None -> false)
+     | Ok _ ->
+         ignore (Error.get_last ());
+         false);
+  check "Action.bind_with_parameters reports an invalid signature"
+    (match Action.bind_with_parameters "test.action.bad_sig"
+             ~signature:"(bad"
+             (fun _ -> ()) with
+     | Error error -> error.code = Types.Error.Error_invalid_value
+     | Ok subscription ->
+         Subscription.dispose subscription;
+         false);
+
+  check "Action.fire from another domain raises Invalid_argument"
+    (try
+       Domain.spawn (fun () -> Action.fire "test.action" ()) |> Domain.join;
+       false
+     with Invalid_argument _ -> true);
+  check "Action.set_builtins from another domain raises Invalid_argument"
+    (try
+       Domain.spawn (fun () -> Action.set_builtins false) |> Domain.join;
+       false
+     with Invalid_argument _ -> true);
+  check "Core.timer_stop from another domain raises Invalid_argument"
+    (match Core.timer_start 10.0 ~repeating:false (fun () -> ()) with
+     | Error _ -> false
+     | Ok timer ->
+         let raised =
+           try
+             Domain.spawn (fun () -> Core.timer_stop timer) |> Domain.join;
+             false
+           with Invalid_argument _ -> true
+         in
+         Core.timer_stop timer;
+         raised);
+
+  check "window close handler exception keeps the window open"
+    (match Window.create "phase3-close" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let subscription =
+           Events.Window.on_close window (fun () -> failwith "close failure")
+         in
+         let kept_open = not (Testing.test_event_close window) in
+         let alive = Window.is_valid window in
+         Subscription.dispose subscription;
+         let absent_allows = Testing.test_event_close window in
+         Window.destroy window;
+         kept_open && alive && absent_allows);
+
+  (match Window.create_from_xml
+           "<Window Title='phase3-actions' Width='240' Height='120'><Label Name='out' Text='before'/></Window>" with
+   | Error _ -> check "phase3 parameterized action window" false
+   | Ok window ->
+       (match Widget.find (Types.Window_target window) "out" with
+        | None ->
+            Window.destroy window;
+            check "phase3 parameterized action label" false
+        | Some label ->
+            let captured = ref None in
+            let last_sender = ref None in
+            let last_name = ref "" in
+            let last_count = ref (-1) in
+            let ok =
+              match
+                Action.bind_with_parameters "phase3.add"
+                  ~signature:"(value: number): number"
+                  (fun context ->
+                     captured := Some context;
+                     last_sender := Some (Action.Context.sender context);
+                     last_name := Action.Context.name context;
+                     last_count := Action.Context.argument_count context;
+                     Action.Context.return_number context
+                       (Action.Context.get_number context 0 +. 1.0))
+              with
+              | Error _ ->
+                  check "phase3 bind_with_parameters" false;
+                  false
+              | Ok add_subscription ->
+                  let loaded =
+                    Script.load
+                      "fn phase3.call_add() { ui.setText(\"out\", phase3.add(41).toString()); }"
+                      (Some "phase3.rvs")
+                  in
+                  check "phase3 script with typed action loads" loaded;
+                  if loaded then begin
+                    Action.fire "phase3.call_add" ();
+                    check "parameterized action returns a value to scripts"
+                      (Controls.label_get_text label = "42");
+                    check "context exposes sender/name/count"
+                      (!last_count = 1
+                       && !last_name = "phase3.add"
+                       && (match !last_sender with
+                           | Some sender -> not (Widget.is_valid sender)
+                           | None -> false));
+                    check "context used after callback raises Invalid_argument"
+                      (match !captured with
+                       | Some context ->
+                           (try
+                              ignore (Action.Context.get_number context 0);
+                              false
+                            with Invalid_argument _ -> true)
+                       | None -> false);
+                    check "context used from another domain raises Invalid_argument"
+                      (match !captured with
+                       | Some context ->
+                           (try
+                              Domain.spawn (fun () ->
+                                  ignore (Action.Context.name context))
+                              |> Domain.join;
+                              false
+                            with Invalid_argument _ -> true)
+                       | None -> false)
+                  end;
+                  Subscription.dispose add_subscription;
+                  loaded
+            in
+            if ok then begin
+              (match
+                 Action.bind_with_parameters "phase3.greet"
+                   ~signature:"(text: string, flag: bool): string"
+                   (fun context ->
+                      let text = Action.Context.get_text context 0 in
+                      let flag = Action.Context.get_flag context 1 in
+                      Action.Context.return_text context
+                        (text ^ (if flag then "!" else ".")))
+               with
+               | Error _ -> check "phase3 bind greet action" false
+               | Ok greet_subscription ->
+                   let loaded =
+                     Script.load
+                       "fn phase3.call_greet() { ui.setText(\"out\", phase3.greet(\"Raven\", true)); }"
+                       (Some "phase3_greet.rvs")
+                   in
+                   if loaded then begin
+                     Action.fire "phase3.call_greet" ();
+                     check "parameterized action reads text and flag and returns text"
+                       (Controls.label_get_text label = "Raven!")
+                   end else
+                     check "phase3 greet script loads" false;
+                   Subscription.dispose greet_subscription);
+              (match
+                 Action.bind_with_parameters "phase3.flag"
+                   ~signature:"(flag: bool): bool"
+                   (fun context ->
+                      Action.Context.return_flag context
+                        (Action.Context.get_flag context 0))
+               with
+               | Error _ -> check "phase3 bind flag action" false
+               | Ok flag_subscription ->
+                   let loaded =
+                     Script.load
+                       "fn phase3.call_flag() { if (phase3.flag(true)) { ui.setText(\"out\", \"flag_ok\"); } else { ui.setText(\"out\", \"flag_bad\"); } }"
+                       (Some "phase3_flag.rvs")
+                   in
+                   if loaded then begin
+                     Action.fire "phase3.call_flag" ();
+                     check "parameterized action returns a flag to scripts"
+                       (Controls.label_get_text label = "flag_ok")
+                   end else
+                     check "phase3 flag script loads" false;
+                   Subscription.dispose flag_subscription);
+              (match
+                 Action.bind_with_parameters "phase3.explicit_fail" ~signature:"()"
+                   (fun context ->
+                      Action.Context.fail context "phase3 explicit fail")
+               with
+               | Error _ -> check "phase3 bind explicit fail action" false
+               | Ok explicit_fail_subscription ->
+                   let loaded =
+                     Script.load
+                       "fn phase3.call_explicit_fail() { ui.setText(\"out\", \"before_explicit_fail\"); phase3.explicit_fail(); ui.setText(\"out\", \"after_explicit_fail\"); }"
+                       (Some "phase3_explicit_fail.rvs")
+                   in
+                   if loaded then begin
+                     Action.fire "phase3.call_explicit_fail" ();
+                     check "explicit Action.Context.fail stops the script"
+                       (Controls.label_get_text label = "before_explicit_fail")
+                   end else
+                     check "phase3 explicit fail script loads" false;
+                   Subscription.dispose explicit_fail_subscription);
+              let bind_fail =
+                Action.bind_with_parameters "phase3.fail"
+                  ~signature:"(value: number)"
+                  (fun _ -> failwith "phase3 handler boom")
+              in
+              (match bind_fail with
+               | Error _ -> check "phase3 bind failing action" false
+               | Ok fail_subscription ->
+                   let loaded =
+                     Script.load
+                       "fn phase3.call_fail() { ui.setText(\"out\", \"before_fail\"); phase3.fail(1); ui.setText(\"out\", \"after_fail\"); }"
+                       (Some "phase3_fail.rvs")
+                   in
+                   if loaded then begin
+                     Action.fire "phase3.call_fail" ();
+                     check "parameterized action exception calls Raction_fail"
+                       (Controls.label_get_text label = "before_fail")
+                   end else
+                     check "phase3 failing script loads" false;
+                   Subscription.dispose fail_subscription)
+            end;
+            Script.reset ();
+            Window.destroy window));
+
+  (* Accepted OCaml hardening: transactional window content, tree-item
+     ownership, single-child replacement, destroy refusals and guards,
+     window close/ownership pruning, raw callback protection and timers. *)
+  check "Window.set_content keeps a descendant that becomes the content"
+    (match Window.create "set-content-descendant" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let ok =
+           match Widget.create Types.Widget_type.Vbox with
+           | Error _ -> false
+           | Ok box ->
+               (match Controls.button_create "go" with
+                | Error _ -> Widget.destroy box; false
+                | Ok button ->
+                    let added =
+                      match Widget.add_child ~parent:box ~child:button with
+                      | Ok _ -> true
+                      | Error _ -> false
+                    in
+                    Window.set_content ~window ~widget:box;
+                    let clicks = ref 0 in
+                    let subscription =
+                      Events.Button.on_clicked button (fun () -> incr clicks)
+                    in
+                    let before = Testing.test_event_count () in
+                    Window.set_content ~window ~widget:button;
+                    let content_ok =
+                      match Window.get_content window with
+                      | Some content -> Widget.equal content button
+                      | None -> false
+                    in
+                    let button_valid = Widget.is_valid button in
+                    let box_gone = not (Widget.is_valid box) in
+                    ignore (Testing.test_click button);
+                    let event_kept =
+                      Testing.test_event_count () = before && !clicks = 1
+                    in
+                    Subscription.dispose subscription;
+                    Window.destroy window;
+                    added && content_ok && button_valid && box_gone && event_kept)
+         in
+         ok);
+  check "Window.set_content refuses an invalid replacement without pruning"
+    (match Window.create "set-content-refused" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         (match Controls.button_create "old", Controls.label_create "fresh" with
+          | Ok old_content, Ok fresh ->
+              Window.set_content ~window ~widget:old_content;
+              let clicks = ref 0 in
+              let subscription =
+                Events.Button.on_clicked old_content (fun () -> incr clicks)
+              in
+              let before = Testing.test_event_count () in
+              let fresh_raw = Raw.Handle.widget_to_rid fresh in
+              Raw.Widget.rwidget_destroy fresh_raw;
+              let fresh_current =
+                Raw.Handle.widget_to_rid fresh <> Raw.Types.r_invalid_id
+              in
+              Window.set_content ~window ~widget:fresh;
+              let content_same =
+                match Window.get_content window with
+                | Some content -> Widget.equal content old_content
+                | None -> false
+              in
+              let old_valid = Widget.is_valid old_content in
+              let events_kept = Testing.test_event_count () = before in
+              ignore (Testing.test_click old_content);
+              let old_fired = !clicks = 1 in
+              let fresh_not_marked =
+                Raw.Handle.widget_to_rid fresh <> Raw.Types.r_invalid_id
+              in
+              Subscription.dispose subscription;
+              Window.destroy window;
+              ignore (Error.get_last ());
+              fresh_current && content_same && old_valid && events_kept
+              && old_fired && fresh_not_marked
+          | _ -> Window.destroy window; false));
+  check "window content mutation and destroy reject a wrong thread"
+    (match Window.create "wrong-thread-content" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         (match Controls.label_create "content" with
+          | Error _ -> Window.destroy window; false
+          | Ok label ->
+              Window.set_content ~window ~widget:label;
+              let off_thread function_ =
+                try
+                  Domain.spawn function_ |> Domain.join;
+                  false
+                with Invalid_argument _ -> true
+              in
+              let set_raised =
+                off_thread (fun () ->
+                    Window.set_content ~window ~widget:label)
+              in
+              let clear_raised =
+                off_thread (fun () -> Window.clear_content window)
+              in
+              let destroy_raised =
+                off_thread (fun () -> Window.destroy window)
+              in
+              let widget_destroy_raised =
+                off_thread (fun () -> Widget.destroy label)
+              in
+              let intact =
+                Window.is_valid window && Widget.is_valid label
+                && (match Window.get_content window with
+                    | Some content -> Widget.equal content label
+                    | None -> false)
+              in
+              Window.destroy window;
+              let stale_inert =
+                try
+                  Domain.spawn (fun () -> Widget.destroy label) |> Domain.join;
+                  true
+                with Invalid_argument _ -> false
+              in
+              set_raised && clear_raised && destroy_raised
+              && widget_destroy_raised && intact && stale_inert));
+  check "single-child replacement prunes only the replaced child"
+    (let containers = [
+       Types.Widget_type.Border; Types.Widget_type.Size_box;
+       Types.Widget_type.Expander; Types.Widget_type.Button;
+       Types.Widget_type.Background_blur;
+     ] in
+     let modes = [
+       (fun ~parent ~child -> Widget.add_child ~parent ~child);
+       (fun ~parent ~child -> Widget.insert_child ~parent ~child 0);
+     ] in
+     List.for_all
+       (fun type_ ->
+          List.for_all
+            (fun replace ->
+               match Widget.create type_, Controls.button_create "old",
+                     Controls.button_create "fresh" with
+               | Ok parent, Ok old_child, Ok fresh ->
+                   let added =
+                     match Widget.add_child ~parent ~child:old_child with
+                     | Ok _ -> true
+                     | Error _ -> false
+                   in
+                   let base = Testing.test_event_count () in
+                   let old_subscription =
+                     Events.Button.on_clicked old_child (fun () -> ())
+                   in
+                   let replaced =
+                     match replace ~parent ~child:fresh with
+                     | Ok _ -> true
+                     | Error _ -> false
+                   in
+                   let child_is_new =
+                     match Widget.get_child parent 0 with
+                     | Some child -> Widget.equal child fresh
+                     | None -> false
+                   in
+                   let old_gone =
+                     not (Widget.is_valid old_child)
+                     && Raw.Handle.widget_to_rid old_child
+                        = Raw.Types.r_invalid_id
+                   in
+                   let event_pruned =
+                     Testing.test_event_count () = base
+                   in
+                   let fresh_valid = Widget.is_valid fresh in
+                   Subscription.dispose old_subscription;
+                   Widget.destroy parent;
+                   let fresh_gone = not (Widget.is_valid fresh) in
+                   added && replaced && child_is_new && old_gone
+                   && event_pruned && fresh_valid && fresh_gone
+               | _ -> false)
+            modes)
+       containers);
+  check "single-child replacement refusal keeps the old child"
+    (match Widget.create Types.Widget_type.Border,
+           Controls.button_create "old", Controls.label_create "fresh" with
+     | Ok parent, Ok old_child, Ok fresh ->
+         let added =
+           match Widget.add_child ~parent ~child:old_child with
+           | Ok _ -> true
+           | Error _ -> false
+         in
+         let old_subscription =
+           Events.Button.on_clicked old_child (fun () -> ())
+         in
+         let base = Testing.test_event_count () in
+         let fresh_raw = Raw.Handle.widget_to_rid fresh in
+         Raw.Widget.rwidget_destroy fresh_raw;
+         let refused =
+           match Widget.add_child ~parent ~child:fresh with
+           | Error _ -> true
+           | Ok _ -> false
+         in
+         let old_intact =
+           Widget.is_valid old_child
+           && (match Widget.get_child parent 0 with
+               | Some child -> Widget.equal child old_child
+               | None -> false)
+         in
+         let events_kept = Testing.test_event_count () = base in
+         let fresh_not_marked =
+           Raw.Handle.widget_to_rid fresh <> Raw.Types.r_invalid_id
+         in
+         Subscription.dispose old_subscription;
+         Widget.destroy parent;
+         ignore (Error.get_last ());
+         added && refused && old_intact && events_kept && fresh_not_marked
+     | _ -> false);
+  check "tree item destroy and Widget.destroy dispatch by handle tag"
+    (match Widget.create Types.Widget_type.Tree_view with
+     | Error _ -> false
+     | Ok tree ->
+         let add parent text =
+           match Controls.tree_view_add_item ~tree_view:tree
+                   ~parent_item:parent text with
+           | Ok item -> Some item
+           | Error _ -> None
+         in
+         let result =
+           match add None "top", add None "dispose" with
+           | Some top, Some disposable ->
+               (match add (Some top) "child" with
+                | None -> false
+                | Some child ->
+                    (match add (Some child) "grand" with
+                     | None -> false
+                     | Some grand ->
+                         let before =
+                           Widget.is_valid top && Widget.is_valid child
+                           && Widget.is_valid grand
+                           && Controls.tree_item_is_valid child
+                         in
+                         Controls.tree_item_destroy child;
+                         let after_child =
+                           not (Controls.tree_item_is_valid child)
+                           && not (Controls.tree_item_is_valid grand)
+                           && not (Widget.is_valid child)
+                           && not (Widget.is_valid grand)
+                           && Raw.Handle.widget_to_rid child
+                              = Raw.Types.r_invalid_id
+                           && Widget.is_valid top
+                         in
+                         Widget.destroy top;
+                         let after_top =
+                           not (Widget.is_valid top)
+                           && not (Controls.tree_item_is_valid top)
+                           && Widget.is_valid tree
+                         in
+                         let was_valid = Widget.is_valid disposable in
+                         Widget.dispose disposable;
+                         let disposed =
+                           was_valid && not (Widget.is_valid disposable)
+                           && Raw.Handle.widget_to_rid disposable
+                              = Raw.Types.r_invalid_id
+                         in
+                         before && after_child && after_top && disposed))
+           | _ -> false
+         in
+         Widget.destroy tree;
+         result);
+  check "tree_view_clear_items prunes nested items and tree destroy prunes items"
+    (match Widget.create Types.Widget_type.Tree_view,
+           Widget.create Types.Widget_type.Tree_view with
+     | Ok tree1, Ok tree2 ->
+         let add tree parent text =
+           match Controls.tree_view_add_item ~tree_view:tree
+                   ~parent_item:parent text with
+           | Ok item -> Some item
+           | Error _ -> None
+         in
+         let result =
+           match add tree1 None "top" with
+           | None -> false
+           | Some top ->
+               (match add tree1 (Some top) "child", add tree1 None "second" with
+                | Some child, Some second ->
+                    let before =
+                      Widget.is_valid top && Widget.is_valid child
+                      && Widget.is_valid second
+                    in
+                    Controls.tree_view_clear_items tree1;
+                    let cleared =
+                      not (Widget.is_valid top)
+                      && not (Widget.is_valid child)
+                      && not (Widget.is_valid second)
+                      && Raw.Handle.widget_to_rid top
+                         = Raw.Types.r_invalid_id
+                      && Raw.Handle.widget_to_rid child
+                         = Raw.Types.r_invalid_id
+                      && Widget.is_valid tree1
+                    in
+                    let tree2_ok =
+                      match add tree2 None "item" with
+                      | None -> false
+                      | Some item ->
+                          (match add tree2 (Some item) "nested" with
+                           | None -> false
+                           | Some nested ->
+                               Widget.destroy tree2;
+                               not (Widget.is_valid item)
+                               && not (Widget.is_valid nested)
+                               && Raw.Handle.widget_to_rid item
+                                  = Raw.Types.r_invalid_id)
+                    in
+                    before && cleared && tree2_ok
+                | _ -> false)
+         in
+         Widget.destroy tree1;
+         Widget.destroy tree2;
+         result
+     | _ -> false);
+  check "Window.destroy prunes island and popup widgets"
+    (let island_ok =
+       match Window.create "destroy-island" ~width:120 ~height:80,
+             Shell.island_create () with
+       | Ok window, Ok island ->
+           (match Controls.button_create "island-child" with
+            | Error _ -> Window.destroy window; false
+            | Ok child ->
+                let added =
+                  match Widget.add_child ~parent:island ~child with
+                  | Ok _ -> true
+                  | Error _ -> false
+                in
+                let base = Testing.test_event_count () in
+                let subscription =
+                  Events.Button.on_clicked child (fun () -> ())
+                in
+                Shell.window_set_island ~window ~widget:(Some island);
+                let got =
+                  match Shell.window_get_island window with
+                  | Some got -> Widget.equal got island
+                  | None -> false
+                in
+                Window.destroy window;
+                let pruned =
+                  not (Window.is_valid window)
+                  && not (Widget.is_valid island)
+                  && not (Widget.is_valid child)
+                  && Testing.test_event_count () = base
+                  && Shell.window_get_island window = None
+                in
+                Subscription.dispose subscription;
+                added && got && pruned)
+       | _ -> false
+     in
+     let popup_ok =
+       match Window.create "destroy-popup" ~width:120 ~height:80,
+             Widget.create Types.Widget_type.Menu with
+       | Ok window, Ok menu ->
+           let added =
+             match Controls.menu_add_item menu "item" with
+             | Ok item ->
+                 let menu_open =
+                   Controls.menu_open ~menu ~window ~x:10.0 ~y:10.0
+                 in
+                 let count = Window.get_popup_count window in
+                 let got =
+                   match Window.get_popup window 0 with
+                   | Some popup -> Widget.equal popup menu
+                   | None -> false
+                 in
+                 Window.destroy window;
+                 let pruned =
+                   count = 1 && got && not (Widget.is_valid menu)
+                   && not (Widget.is_valid item)
+                   && Raw.Handle.widget_to_rid menu = Raw.Types.r_invalid_id
+                 in
+                 ignore menu_open;
+                 pruned
+             | Error _ -> Window.destroy window; false
+           in
+           added
+       | _ -> false
+     in
+     island_ok && popup_ok);
+  check "Window.destroy prunes recursively owned windows and their content"
+    (match Window.create "owner-root" ~width:120 ~height:80,
+           Window.create "owner-child" ~width:120 ~height:80,
+           Window.create "owner-grandchild" ~width:120 ~height:80 with
+     | Ok owner, Ok owned, Ok grandchild ->
+         let owner_set =
+           ignore (Window.set_owner ~window:owned ~owner:(Some owner));
+           ignore (Window.set_owner ~window:grandchild ~owner:(Some owned));
+           true
+         in
+         let tracking_ok =
+           match Window.get_owner owned, Window.get_owner grandchild with
+           | Some got_owner, Some got_owner2 ->
+               Raw.Handle.window_to_rid got_owner = Raw.Handle.window_to_rid owner
+               && Raw.Handle.window_to_rid got_owner2
+                  = Raw.Handle.window_to_rid owned
+           | _ -> false
+         in
+         let content_ok =
+           match Controls.button_create "owned-content" with
+           | Error _ -> false
+           | Ok child ->
+               Window.set_content ~window:owned ~widget:child;
+               let base = Testing.test_event_count () in
+               let owned_sub =
+                 Events.Window.on_resize owned (fun _ _ -> ())
+               in
+               let child_sub =
+                 Events.Button.on_clicked child (fun () -> ())
+               in
+               let before_destroy = Testing.test_event_count () in
+               Window.destroy owner;
+               let pruned =
+                 not (Window.is_valid owner)
+                 && not (Window.is_valid owned)
+                 && not (Window.is_valid grandchild)
+                 && not (Widget.is_valid child)
+                 && Raw.Handle.window_to_rid owned
+                    = Raw.Types.r_invalid_id
+                 && Raw.Handle.window_to_rid grandchild
+                    = Raw.Types.r_invalid_id
+                 && Raw.Handle.widget_to_rid child
+                    = Raw.Types.r_invalid_id
+                 && Testing.test_event_count () = base
+                 && before_destroy = base + 2
+               in
+               Subscription.dispose owned_sub;
+               Subscription.dispose child_sub;
+               pruned
+         in
+         owner_set && tracking_ok && content_ok
+     | _ -> false);
+  check "detaching a window keeps its owned children and destroy prunes them"
+    (match Window.create "detach-root" ~width:120 ~height:80,
+           Window.create "detach-parent" ~width:120 ~height:80,
+           Window.create "detach-child" ~width:120 ~height:80 with
+     | Ok root, Ok parent, Ok child ->
+         ignore (Window.set_owner ~window:parent ~owner:(Some root));
+         ignore (Window.set_owner ~window:child ~owner:(Some parent));
+         ignore (Window.set_owner ~window:parent ~owner:None);
+         (match Controls.button_create "detach-child-content" with
+          | Error _ ->
+              Window.destroy root;
+              Window.destroy parent;
+              false
+          | Ok content ->
+              Window.set_content ~window:child ~widget:content;
+              let tracking_ok =
+                Window.get_owner parent = None
+                && (match Window.get_owner child with
+                    | Some owner -> Types.equal_window owner parent
+                    | None -> false)
+              in
+              let base = Testing.test_event_count () in
+              let child_sub =
+                Events.Window.on_resize child (fun _ _ -> ())
+              in
+              let content_sub =
+                Events.Button.on_clicked content (fun () -> ())
+              in
+              let before_destroy = Testing.test_event_count () in
+              Window.destroy parent;
+              let pruned =
+                Window.is_valid root
+                && not (Window.is_valid parent)
+                && not (Window.is_valid child)
+                && not (Widget.is_valid content)
+                && Raw.Handle.window_to_rid child = Raw.Types.r_invalid_id
+                && Raw.Handle.widget_to_rid content = Raw.Types.r_invalid_id
+                && Testing.test_event_count () = base
+                && before_destroy = base + 2
+              in
+              Subscription.dispose child_sub;
+              Subscription.dispose content_sub;
+              Window.destroy root;
+              tracking_ok && pruned)
+     | _ -> false);
+  check "reparenting a window keeps its owned children and new owner prunes them"
+    (match Window.create "reparent-root" ~width:120 ~height:80,
+           Window.create "reparent-parent" ~width:120 ~height:80,
+           Window.create "reparent-child" ~width:120 ~height:80,
+           Window.create "reparent-new-owner" ~width:120 ~height:80 with
+     | Ok root, Ok parent, Ok child, Ok new_owner ->
+         ignore (Window.set_owner ~window:parent ~owner:(Some root));
+         ignore (Window.set_owner ~window:child ~owner:(Some parent));
+         ignore
+           (Window.set_owner ~window:parent ~owner:(Some new_owner));
+         (match Controls.button_create "reparent-child-content" with
+          | Error _ ->
+              Window.destroy new_owner;
+              Window.destroy root;
+              false
+          | Ok content ->
+              Window.set_content ~window:child ~widget:content;
+              let tracking_ok =
+                (match Window.get_owner parent with
+                    | Some owner -> Types.equal_window owner new_owner
+                    | None -> false)
+                && (match Window.get_owner child with
+                    | Some owner -> Types.equal_window owner parent
+                    | None -> false)
+              in
+              let base = Testing.test_event_count () in
+              let child_sub =
+                Events.Window.on_resize child (fun _ _ -> ())
+              in
+              let content_sub =
+                Events.Button.on_clicked content (fun () -> ())
+              in
+              let before_destroy = Testing.test_event_count () in
+              Window.destroy new_owner;
+              let pruned =
+                not (Window.is_valid new_owner)
+                && not (Window.is_valid parent)
+                && not (Window.is_valid child)
+                && not (Widget.is_valid content)
+                && Window.is_valid root
+                && Raw.Handle.window_to_rid child = Raw.Types.r_invalid_id
+                && Raw.Handle.widget_to_rid content = Raw.Types.r_invalid_id
+                && Testing.test_event_count () = base
+                && before_destroy = base + 2
+              in
+              Subscription.dispose child_sub;
+              Subscription.dispose content_sub;
+              Window.destroy root;
+              tracking_ok && pruned)
+     | _ -> false);
+  check "window close default, true and false paths prune correctly"
+    (let default_ok =
+       match Window.create "close-default" ~width:120 ~height:80 with
+       | Error _ -> false
+       | Ok window ->
+           (match Controls.button_create "go" with
+            | Error _ -> Window.destroy window; false
+            | Ok child ->
+                Window.set_content ~window ~widget:child;
+                let base = Testing.test_event_count () in
+                let subscription =
+                  Events.Button.on_clicked child (fun () -> ())
+                in
+                Window.close window;
+                let pruned =
+                  not (Window.is_valid window)
+                  && not (Widget.is_valid child)
+                  && Raw.Handle.window_to_rid window
+                     = Raw.Types.r_invalid_id
+                  && Raw.Handle.widget_to_rid child
+                     = Raw.Types.r_invalid_id
+                  && Testing.test_event_count () = base
+                in
+                Subscription.dispose subscription;
+                pruned)
+     in
+     let true_ok =
+       match Window.create "close-true" ~width:120 ~height:80 with
+       | Error _ -> false
+       | Ok window ->
+           (match Controls.button_create "go" with
+            | Error _ -> Window.destroy window; false
+            | Ok child ->
+                Window.set_content ~window ~widget:child;
+                let base = Testing.test_event_count () in
+                let raw = Raw.Handle.window_to_rid window in
+                let child_sub =
+                  Events.Button.on_clicked child (fun () -> ())
+                in
+                let close_sub =
+                  Events.Window.on_close window (fun () -> true)
+                in
+                Window.close window;
+                let pruned =
+                  not (Window.is_valid window)
+                  && not (Widget.is_valid child)
+                  && not (Raw.Window.rwindow_is_valid raw)
+                  && Testing.test_event_count () = base
+                in
+                Subscription.dispose child_sub;
+                Subscription.dispose close_sub;
+                pruned)
+     in
+     let false_ok =
+       match Window.create "close-false" ~width:120 ~height:80 with
+       | Error _ -> false
+       | Ok window ->
+           (match Controls.button_create "go" with
+            | Error _ -> Window.destroy window; false
+            | Ok child ->
+                Window.set_content ~window ~widget:child;
+                let base = Testing.test_event_count () in
+                let child_sub =
+                  Events.Button.on_clicked child (fun () -> ())
+                in
+                let close_sub =
+                  Events.Window.on_close window (fun () -> false)
+                in
+                let raw = Raw.Handle.window_to_rid window in
+                let before_close = Testing.test_event_count () in
+                Window.close window;
+                let kept =
+                  Window.is_valid window && Widget.is_valid child
+                  && Raw.Window.rwindow_is_valid raw
+                  && Testing.test_event_count () = before_close
+                  && before_close = base + 2
+                in
+                Subscription.dispose close_sub;
+                Window.close window;
+                let pruned =
+                  kept && not (Window.is_valid window)
+                  && not (Widget.is_valid child)
+                  && not (Raw.Window.rwindow_is_valid raw)
+                  && Testing.test_event_count () = base
+                in
+                Subscription.dispose child_sub;
+                pruned)
+     in
+     default_ok && true_ok && false_ok);
+  check "Testing.test_event_close is side-effect free"
+    (match Window.create "close-dry-run" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         (match Controls.button_create "go" with
+          | Error _ -> Window.destroy window; false
+          | Ok child ->
+              Window.set_content ~window ~widget:child;
+              let raw = Raw.Handle.window_to_rid window in
+              let base = Testing.test_event_count () in
+              let subscription =
+                Events.Window.on_close window (fun () -> true)
+              in
+              let allowed = Testing.test_event_close window in
+              let unchanged =
+                allowed && Window.is_valid window && Widget.is_valid child
+                && Raw.Window.rwindow_is_valid raw
+                && Testing.test_event_count () = base + 1
+              in
+              Subscription.dispose subscription;
+              Window.destroy window;
+              unchanged
+              && not (Window.is_valid window)
+              && not (Widget.is_valid child)
+              && not (Raw.Window.rwindow_is_valid raw)
+              && Testing.test_event_count () = base));
+  check "window create/destroy cycles release default close hooks"
+    (let before = Testing.test_window_close_hook_count () in
+     let rec cycles remaining =
+       if remaining = 0 then true
+       else
+         match Window.create "close-hook-cycle" ~width:120 ~height:80 with
+         | Error _ -> false
+         | Ok window ->
+             let created_ok =
+               Window.is_valid window
+               && Testing.test_window_close_hook_count () = before + 1
+             in
+             Window.destroy window;
+             created_ok
+             && not (Window.is_valid window)
+             && Testing.test_window_close_hook_count () = before
+             && cycles (remaining - 1)
+     in
+     cycles 25);
+  check "default close hook is released after Window.close"
+    (let before = Testing.test_window_close_hook_count () in
+     match Window.create "close-hook-release" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let tracked =
+           Window.is_valid window
+           && Testing.test_window_close_hook_count () = before + 1
+         in
+         Window.close window;
+         tracked
+         && not (Window.is_valid window)
+         && Testing.test_window_close_hook_count () = before);
+  check "default close hooks are distinct collectable per-window closures"
+    (let before = Testing.test_window_close_hook_count () in
+     match Window.create "close-hook-weak-a" ~width:120 ~height:80,
+           Window.create "close-hook-weak-b" ~width:120 ~height:80 with
+     | Ok first, Ok second ->
+         let installed =
+           Window.is_valid first && Window.is_valid second
+           && Testing.test_window_close_hook_count () = before + 2
+         in
+         let weak_first = Testing.test_window_close_hook_weak first in
+         let weak_second = Testing.test_window_close_hook_weak second in
+         let distinct = weak_values_distinct weak_first weak_second in
+         Window.destroy first;
+         Window.destroy second;
+         Core.poll_events ();
+         Gc.full_major ();
+         Gc.compact ();
+         installed && distinct
+         && weak_cleared weak_first
+         && weak_cleared weak_second
+         && Testing.test_window_close_hook_count () = before
+     | Ok first, Error _ -> Window.destroy first; false
+     | Error _, Ok second -> Window.destroy second; false
+     | Error _, Error _ -> false);
+  check "Events.Window.on_close detaches default close hook bookkeeping"
+    (let before = Testing.test_window_close_hook_count () in
+     match Window.create "close-hook-override" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let raw = Raw.Handle.window_to_rid window in
+         let installed = Testing.test_window_close_hook_count () = before + 1 in
+         let default_weak = Testing.test_window_close_hook_weak window in
+         let decision = ref true in
+         let subscription =
+           Events.Window.on_close window (fun () -> !decision)
+         in
+         let detached = Testing.test_window_close_hook_count () = before in
+         Gc.full_major ();
+         Gc.compact ();
+         let default_released = weak_cleared default_weak in
+         decision := false;
+         let false_decision = Testing.test_event_close window = false in
+         decision := true;
+         let true_decision = Testing.test_event_close window = true in
+         decision := false;
+         Window.close window;
+         let kept =
+           Window.is_valid window
+           && Raw.Window.rwindow_is_valid raw
+           && Testing.test_window_close_hook_count () = before
+         in
+         decision := true;
+         Window.close window;
+         let closed =
+           not (Window.is_valid window)
+           && not (Raw.Window.rwindow_is_valid raw)
+         in
+         Subscription.dispose subscription;
+         installed && detached && default_released && false_decision
+         && true_decision && kept && closed
+         && Testing.test_window_close_hook_count () = before);
+  check "Window.on_close rebinding keeps one wrapper and no extra hooks"
+    (let before = Testing.test_window_close_hook_count () in
+     match Window.create "close-hook-rebind" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let base_events = Testing.test_event_count () in
+         let decision = ref false in
+         let first = Events.Window.on_close window (fun () -> !decision) in
+         let detached = Testing.test_window_close_hook_count () = before in
+         let second =
+           Events.Window.on_close window (fun () -> not !decision)
+         in
+         let one_entry = Testing.test_event_count () = base_events + 1 in
+         let rebound = Testing.test_event_close window = true in
+         Subscription.dispose first;
+         let still_bound = Testing.test_event_close window = true in
+         Subscription.dispose second;
+         let disposed_allows = Testing.test_event_close window = true in
+         Window.destroy window;
+         detached && one_entry && rebound && still_bound && disposed_allows
+         && Testing.test_window_close_hook_count () = before
+         && Testing.test_event_count () = base_events);
+  check "throwing close handler keeps the native window open"
+    (match Window.create "close-throw-native" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         (match Controls.button_create "go" with
+          | Error _ -> Window.destroy window; false
+          | Ok child ->
+              Window.set_content ~window ~widget:child;
+              let raw = Raw.Handle.window_to_rid window in
+              let base = Testing.test_event_count () in
+              let child_sub =
+                Events.Button.on_clicked child (fun () -> ())
+              in
+              let close_sub =
+                Events.Window.on_close window
+                  (fun () -> failwith "save failed")
+              in
+              Window.close window;
+              let kept =
+                Window.is_valid window && Widget.is_valid child
+                && Raw.Window.rwindow_is_valid raw
+                && Testing.test_event_count () = base + 2
+              in
+              Subscription.dispose close_sub;
+              Subscription.dispose child_sub;
+              Window.destroy window;
+              kept
+              && not (Window.is_valid window)
+              && not (Widget.is_valid child)
+              && not (Raw.Window.rwindow_is_valid raw)
+              && Testing.test_event_count () = base));
+  check "Window.close prunes an inspector destroyed by its native callback"
+    (match Window.create "inspector-parent" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok target ->
+         Window.set_inspector target true;
+         (match Window.get_inspector target with
+          | None -> Window.destroy target; false
+          | Some inspector ->
+              let raw = Raw.Handle.window_to_rid inspector in
+              let content = Window.get_content inspector in
+              let pick =
+                Widget.find (Types.Window_target inspector) "pick"
+              in
+              (match pick with
+               | None -> Window.destroy target; false
+               | Some pick ->
+                   let base = Testing.test_event_count () in
+                   let pick_sub =
+                     Events.Checkbox.on_changed pick (fun _ -> ())
+                   in
+                   let shown = Window.is_inspector_shown target in
+                   let before_close = Testing.test_event_count () in
+                   Window.close inspector;
+                   let pruned =
+                     shown
+                     && before_close = base + 1
+                     && not (Window.is_inspector_shown target)
+                     && not (Window.is_valid inspector)
+                     && not (Raw.Window.rwindow_is_valid raw)
+                     && not (Widget.is_valid pick)
+                     && (match content with
+                         | Some root -> not (Widget.is_valid root)
+                         | None -> false)
+                     && Window.is_valid target
+                     && Testing.test_event_count () = base
+                   in
+                   Subscription.dispose pick_sub;
+                   Window.destroy target;
+                   pruned
+                   && not (Window.is_valid target)
+                   && Testing.test_event_count () = base)));
+  check "Window.close floats a dock panel home without pruning it"
+    (match Window.create "dock-float-parent" ~width:300 ~height:200,
+           Shell.dock_area_create (),
+           Controls.button_create "panel" with
+     | Ok window, Ok area, Ok panel ->
+         Window.set_content ~window ~widget:area;
+         Shell.dock_area_add_panel ~area ~panel "panel"
+           Types.Dock_side.Left None 0.5;
+         (match Shell.dock_area_float_panel ~area ~panel ~x:0 ~y:0 with
+          | Error _ -> Window.destroy window; false
+          | Ok floating ->
+              let raw = Raw.Handle.window_to_rid floating in
+              let base = Testing.test_event_count () in
+              let panel_sub =
+                Events.Button.on_clicked panel (fun () -> ())
+              in
+              let before_close = Testing.test_event_count () in
+              Window.close floating;
+              let closed =
+                before_close = base + 1
+                && not (Window.is_valid floating)
+                && not (Raw.Window.rwindow_is_valid raw)
+                && Window.is_valid window
+                && Widget.is_valid panel
+                && Shell.dock_area_get_panel_window ~area ~panel = None
+                && Testing.test_event_count () = before_close
+              in
+              Subscription.dispose panel_sub;
+              Window.destroy window;
+              closed
+              && not (Widget.is_valid panel)
+              && Testing.test_event_count () = base)
+     | _ -> false);
+  check "font destroy refuses built-in and derived fonts and keeps handles"
+    (let default_font = Resources.font_get_default () in
+     Resources.font_destroy default_font;
+     Resources.font_dispose default_font;
+     let default_kept =
+       Resources.font_is_valid default_font
+       && Raw.Handle.font_to_rid default_font <> Raw.Types.r_invalid_id
+     in
+     let width, height = Resources.font_measure_text (Some default_font) 12.0 "x" in
+     let derived_ok =
+       match Resources.font_get_variant default_font Types.Font_style.Bold with
+       | None -> false
+       | Some derived ->
+           Resources.font_destroy derived;
+           Resources.font_dispose derived;
+           Resources.font_is_valid derived
+           && Raw.Handle.font_to_rid derived <> Raw.Types.r_invalid_id
+     in
+     ignore (width, height);
+     default_kept && derived_ok);
+  check "destroy wrappers reject live handles from a wrong thread"
+    (let off_thread function_ =
+       try
+         Domain.spawn function_ |> Domain.join;
+         false
+       with Invalid_argument _ -> true
+     in
+     let widget_ok =
+       match Controls.label_create "live-widget" with
+       | Error _ -> false
+       | Ok widget ->
+           let raised = off_thread (fun () -> Widget.destroy widget) in
+           let valid = Widget.is_valid widget in
+           Widget.destroy widget;
+           raised && valid
+     in
+     let window_ok =
+       match Window.create "live-window" ~width:120 ~height:80 with
+       | Error _ -> false
+       | Ok window ->
+           let raised = off_thread (fun () -> Window.destroy window) in
+           let valid = Window.is_valid window in
+           Window.destroy window;
+           raised && valid
+     in
+     let texture_ok =
+       match Resources.texture_create_from_svg
+               "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'><rect width='2' height='2' fill='red'/></svg>"
+               2.0 with
+       | Error _ -> false
+       | Ok texture ->
+           let raised =
+             off_thread (fun () -> Resources.texture_destroy texture)
+           in
+           let valid = Resources.texture_is_valid texture in
+           Resources.texture_destroy texture;
+           raised && valid
+     in
+     let document_ok =
+       match Xml.document_create "Window" with
+       | Error _ -> false
+       | Ok document ->
+           let raised =
+             off_thread (fun () -> Xml.document_destroy document)
+           in
+           let valid = Xml.document_is_valid document in
+           Xml.document_destroy document;
+           raised && valid
+     in
+     let pdf_ok =
+       match Controls.pdf_document_create () with
+       | Error _ -> false
+       | Ok document ->
+           let raised =
+             off_thread (fun () -> Controls.pdf_document_delete document)
+           in
+           let valid =
+             Raw.Handle.resource_to_rid document <> Raw.Types.r_invalid_id
+           in
+           Controls.pdf_document_delete document;
+           raised && valid
+     in
+     let shader_ok =
+       match Shader.effect_get Types.Effect.Aurora with
+       | None -> true
+       | Some shader ->
+           let raised = off_thread (fun () -> Shader.destroy shader) in
+           let valid = Shader.is_valid shader in
+           Shader.destroy shader;
+           raised && valid
+     in
+     let stale_ok =
+       match Controls.label_create "stale-widget", Window.create "stale-window" ~width:80 ~height:60 with
+       | Ok widget, Ok window ->
+           Widget.destroy widget;
+           Window.destroy window;
+           (try
+              Domain.spawn (fun () ->
+                  Widget.destroy widget;
+                  Window.destroy window)
+              |> Domain.join;
+              true
+            with Invalid_argument _ -> false)
+       | _ -> false
+     in
+     widget_ok && window_ok && texture_ok && document_ok && pdf_ok
+     && shader_ok && stale_ok);
+  check "raw parameterized action exception is logged and fails the action"
+    (let handler_calls = ref 0 in
+     let bound =
+       try
+         Raw.Core.action_bind_with_parameters "rawparam.fail" "(value: number)"
+           (fun _context ->
+              incr handler_calls;
+              failwith "raw parameter handler boom");
+         true
+       with Invalid_argument _ -> false
+     in
+     let result =
+       if not bound then false
+       else
+         match Window.create_from_xml
+                 "<Window Title='raw-param' Width='200' Height='80'><Label Name='out' Text='before'/></Window>" with
+         | Error _ -> false
+         | Ok window ->
+             (match Widget.find (Types.Window_target window) "out" with
+              | None -> Window.destroy window; false
+              | Some label ->
+                  let loaded =
+                    Script.load
+                      "fn rawparam.call() { ui.setText(\"out\", \"before_raw_fail\"); rawparam.fail(1); ui.setText(\"out\", \"after_raw_fail\"); }"
+                      (Some "raw_param_test.rvs")
+                  in
+                  let ok =
+                    if not loaded then false
+                    else
+                      try
+                        Action.fire "rawparam.call" ();
+                        Controls.label_get_text label = "before_raw_fail"
+                        && !handler_calls = 1
+                      with _ -> false
+                  in
+                  Script.reset ();
+                  Raw.Core.action_unbind "rawparam.fail";
+                  Window.destroy window;
+                  ok)
+     in
+     result);
+  check "one-shot timer stop is inert off-thread before the handler runs"
+    (let fired = ref false in
+     let timer_ref = ref None in
+     let during = ref true in
+     let handler () =
+       fired := true;
+       (match !timer_ref with
+        | Some timer ->
+            (try
+               Domain.spawn (fun () -> Core.timer_stop timer) |> Domain.join
+             with Invalid_argument _ -> during := false)
+        | None -> during := false)
+     in
+     (match Core.timer_start 0.0 ~repeating:false handler with
+      | Error _ -> false
+      | Ok timer ->
+          timer_ref := Some timer;
+          let did_fire =
+            frames ~limit:500 (fun () -> !fired)
+          in
+          let after_ok =
+            try
+              Domain.spawn (fun () -> Core.timer_stop timer) |> Domain.join;
+              true
+            with Invalid_argument _ -> false
+          in
+          did_fire && !during && after_ok));
+  check "a live repeating timer stop still rejects a wrong thread"
+    (match Core.timer_start 10.0 ~repeating:true (fun () -> ()) with
+     | Error _ -> false
+     | Ok timer ->
+         let raised =
+           try
+             Domain.spawn (fun () -> Core.timer_stop timer) |> Domain.join;
+             false
+           with Invalid_argument _ -> true
+         in
+         Core.timer_stop timer;
+         raised);
   Core.shutdown ();
   Gc.full_major ();
   Gc.compact ();

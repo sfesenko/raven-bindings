@@ -1975,15 +1975,15 @@ end
 
 module Pdf_print_flags = struct
   type t =
-    | Dialog
+    | Pdf_print_no_dialog
     | Unknown of int
 
   let of_int = function
-    | 1 -> Dialog
+    | 1 -> Pdf_print_no_dialog
     | value -> Unknown value
 
   let to_int = function
-    | Dialog -> 1
+    | Pdf_print_no_dialog -> 1
     | Unknown value -> value
 end
 

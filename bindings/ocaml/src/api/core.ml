@@ -63,6 +63,7 @@ let shutdown () =
   clear_state ()
 
 let prune_callbacks () =
+  Internal.flush_window_close_hooks ();
   if Raw_core.ris_ui_thread () then begin
     incr frames;
     if !frames mod 60 = 0 then Event_registry.prune ()
@@ -113,12 +114,26 @@ let timer_start seconds ~repeating handler =
       "Core.timer_start: must be called on the UI thread after Core.init"
   else
     try
-      Ok (Internal.timer_of_rid (Raw_core.timer_start seconds ~repeating handler))
+      let timer = ref None in
+      let wrapped () =
+        (match !timer with
+         | Some handle when not repeating ->
+             Internal.mark_timer_destroyed handle
+         | _ -> ());
+        handler ()
+      in
+      let rid = Raw_core.timer_start seconds ~repeating wrapped in
+      let handle = Internal.timer_of_rid rid in
+      timer := Some handle;
+      Ok handle
     with Invalid_argument message ->
       Error (Error.last_or ("Core.timer_start: " ^ message))
 
 let timer_stop timer =
   if Internal.is_valid_timer timer then begin
+    if not (Raw_core.ris_ui_thread ()) then
+      invalid_arg
+        "Core.timer_stop: must be called on the UI thread after Core.init";
     Raw_core.timer_stop (Internal.timer_to_rid timer);
     Internal.mark_timer_destroyed timer
   end

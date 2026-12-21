@@ -555,18 +555,12 @@ let tree_view_add_item ~tree_view ~parent_item text =
 let tree_item_destroy item =
   if not ((Internal.is_valid_widget item)) then ()
   else
-    begin
-      Raw_controls.rtree_item_destroy (Internal.widget_raw_rid item);
-      Internal.after_widget_destroy item
-    end
+    Internal.destroy_tree_item item
 
 let tree_view_clear_items tree_view =
   if not ((Internal.is_valid_widget tree_view)) then ()
   else
-    begin
-      Raw_controls.rtree_view_clear_items (Internal.widget_raw_rid tree_view);
-      Internal.after_destroy ()
-    end
+    Internal.clear_tree_view_items tree_view
 
 let tree_item_is_valid item =
   if not ((Internal.is_valid_widget item)) then false
@@ -2300,10 +2294,7 @@ let pdf_document_create () =
 let pdf_document_delete document =
   if not ((Internal.is_valid_resource document)) then ()
   else
-    begin
-      Raw_controls.rpdf_document_delete (Internal.resource_raw_rid document);
-      Internal.mark_resource_destroyed document
-    end
+    Internal.destroy_pdf_document document
 
 let pdf_document_set_title document title =
   if not ((Internal.is_valid_resource document)) then ()

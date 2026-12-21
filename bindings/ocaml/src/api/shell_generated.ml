@@ -208,7 +208,7 @@ let island_is_in_notch island =
 let window_set_island ~window ~widget =
   if not ((Internal.is_valid_window window) && ((match widget with None -> true | Some value -> Internal.is_valid_widget value))) then ()
   else
-    Raw_shell.rwindow_set_island ~window:(Internal.window_raw_rid window) ~widget:((match widget with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.widget_raw_rid value))
+    Internal.set_window_island ~window ~widget
 
 let window_get_island window =
   if not ((Internal.is_valid_window window)) then None
@@ -248,10 +248,7 @@ let tray_create () =
 let tray_destroy tray =
   if not ((Internal.is_valid_resource tray)) then ()
   else
-    begin
-      Raw_shell.rtray_destroy (Internal.resource_raw_rid tray);
-      Internal.mark_resource_destroyed tray
-    end
+    Internal.destroy_tray tray
 
 let tray_is_valid tray =
   if not ((Internal.is_valid_resource tray)) then false

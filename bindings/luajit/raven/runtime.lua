@@ -398,6 +398,9 @@ local function compile_event(raw, class, name, spec)
 	local method = spec.method or ("on_" .. name)
 
 	return method, function(self, handler)
+		if handler ~= nil and type(handler) ~= "function" then
+			error(("%s:%s expects a function or nil"):format(class.name, method), 2)
+		end
 		M.check(self)
 		local app = rawget(self, "_app")
 		if not app then error("events need an App", 2) end
@@ -416,12 +419,13 @@ local function compile_event(raw, class, name, spec)
 			if previous and previous.callback and app._release then app:_release(previous.callback) end
 			return self
 		end
-		if type(handler) ~= "function" then
-			error(("%s:%s expects a function or nil"):format(class.name, method), 2)
-		end
 
 		local argc = #args
 		local trampoline = function(widget_id, ...)
+			if app._closed or app._pending_shutdown then
+				if spec.returns == "allow_close" then return 0 end
+				return nil
+			end
 			local received = { ... }
 			M.enter_callback()
 			local ok, returned = xpcall(function()
@@ -446,11 +450,13 @@ local function compile_event(raw, class, name, spec)
 					else
 						io.stderr:write("[raven] lua error: ", tostring(result), "\n")
 					end
-					if spec.returns == "allow_close" then return 1 end
+					if spec.returns == "allow_close" then return 0 end
 					return
 				end
 				if spec.returns == "allow_close" then
-					return result == false and 0 or 1
+					-- Only an explicit true accepts/closes; false, nil and
+					-- handler failure keep the default 0.
+					return result == true and 1 or 0
 				end
 			end, debug.traceback)
 			if not ok then
@@ -468,7 +474,7 @@ local function compile_event(raw, class, name, spec)
 					io.stderr:write("[raven] error handler failed: ", tostring(report_err), "\n")
 				end
 				if spec.returns == "allow_close" then
-					returned = 1
+					returned = 0
 				else
 					returned = nil
 				end
@@ -829,15 +835,22 @@ M.specials.window_content = function(self, value, is_set)
 	local child
 	if value == nil then
 		child = raw.R_INVALID_ID
-	elseif type(value) == "table" then
-		if rawget(value, "_app") ~= app
+	else
+		if type(value) ~= "table"
+				or rawget(value, "_app") ~= app
 				or rawget(value, "_epoch") ~= app._epoch
-				or app._closed or app._epoch == 0 then
-			error("window content must be a widget of this App session", 2)
+				or app._closed
+				or app._epoch == 0
+				or rawget(value, "_disposed")
+				or rawget(value, "_class") == nil
+				or rawget(value, "_class").kind == "window" then
+			error("window content must be a valid widget of this App session or nil", 2)
 		end
 		child = rawget(value, "_id")
-	else
-		child = value
+		if child == nil or child == 0 or child == raw.R_INVALID_ID
+				or not is_valid(raw, rawget(value, "_class"), child) then
+			error("window content must be a valid widget of this App session or nil", 2)
+		end
 	end
 	local old = raw.Rwindow_get_content(id)
 	local prune_after
@@ -847,7 +860,7 @@ M.specials.window_content = function(self, value, is_set)
 		prune_after = collect_widget_subtree(raw, old, child)
 	end
 	raw.Rwindow_set_content(id, child)
-	if prune_after and raw.Rwidget_is_valid(old) == 0 then
+	if prune_after and raw.Rwindow_get_content(id) == child and raw.Rwidget_is_valid(old) == 0 then
 		prune_ids(app, prune_after)
 	end
 end

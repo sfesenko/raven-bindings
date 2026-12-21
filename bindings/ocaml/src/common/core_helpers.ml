@@ -10,6 +10,7 @@ module Make (C : sig
   val raction_set_default_handler : r_action_callback option -> unit ptr -> unit
   val raction_bind_with_parameters :
     string -> string -> r_action_parameters_callback option -> unit ptr -> bool
+  val raction_fail : r_action_context structure ptr -> string -> unit
   val rtimer_create : float -> bool -> r_timer_callback option -> unit ptr -> rid
   val rtimer_is_valid : rid -> bool
   val rtimer_destroy : rid -> unit
@@ -136,8 +137,16 @@ end) = struct
             Fun.protect
               ~finally:(fun () -> end_callback id)
               (fun () ->
-                 Helpers.protect ("action " ^ name)
-                   (fun () -> handler context))
+                 try handler context with
+                 | exception_ ->
+                     Helpers.log_exception "action_bind_with_parameters"
+                       exception_;
+                     (try
+                        let message = Printexc.to_string exception_ in
+                        C.raction_fail context
+                          (if message = "" then "action handler failed"
+                           else message)
+                      with _ -> ()))
           in
           Hashtbl.replace retained_callbacks id (Obj.repr callback);
           (old_owner, id, callback))

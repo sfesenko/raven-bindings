@@ -57,9 +57,10 @@ val memory_stats : unit -> memory_stats
 val timer_start :
   float -> repeating:bool -> (unit -> unit) -> (Types.timer, Error.t) result
 
-(** Stops and removes a timer. Must run on the UI thread after [Core.init];
-    a call from another thread is refused by Raven and leaves the timer
-    running. *)
+(** Stops and removes a timer. A stale handle (already stopped, or a one-shot
+    timer that has fired) is inert, even off-thread. A live timer must be
+    stopped on the UI thread after [Core.init]; a call from another thread or
+    before init raises [Invalid_argument] without touching Raven. *)
 val timer_stop : Types.timer -> unit
 
 (** [dispose_timer timer] is [timer_stop timer]. *)

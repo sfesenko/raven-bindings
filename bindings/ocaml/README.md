@@ -61,7 +61,10 @@ Semantics:
   a widget use `Types.target` (`Window_target` / `Widget_target`). Use
   `Types.resource` for tray and PDF document handles, and for the APIs whose
   C contract says “any resource”. Built-in effects are `Types.shader`
-  handles, like shaders created by the application.
+  handles, like shaders created by the application. Tree items share
+  `Types.widget` (there is no separate tree-item type):
+  `Controls.tree_item_*` take a widget handle, and `Widget.is_valid`,
+  `Widget.destroy` and `Widget.dispose` dispatch by the native handle tag.
 - **Enums are variants.** Every C enum is a module in `Types`, with a case per
   value and `Unknown of int` for forward compatibility
   (`Types.Widget_type.Tab_view`, `Types.Visibility.Collapsed`).
@@ -71,14 +74,29 @@ Semantics:
   `Controls.tree_view_set_drag_type` and `Tools.node_graph_add_output`).
 - **Failure is `result`.** `Window.create`, `Widget.create`, loaders, resource
   creators (`Resources.font_create`, `Resources.texture_create`),
-  `Shell.dock_area_float_panel` and timers return `('T, Error.t) result`;
-  `Error.get_last`, `Error.last_or`, `Error.invalid_value` and
-  `Error.set_callback` expose Raven's error records and local validation
-  errors. Local validation (`Action.bind` with a blank name,
-  `Core.timer_start` with a negative or `NaN` interval) returns
-  `Error_invalid_value` without calling Raven or clearing its last error;
-  `Error.last_or` uses `Error_invalid_operation` for its synthetic fallback,
-  never `R_NO_ERROR`.
+  `Shell.dock_area_float_panel`, `Action.bind*` and timers return
+  `('T, Error.t) result`; `Error.get_last`, `Error.last_or`,
+  `Error.invalid_value` and `Error.set_callback` expose Raven's error records
+  and local validation errors. Local validation (`Action.bind` and
+  `Action.bind_with_parameters` with a blank name, `Core.timer_start` with a
+  negative or `NaN` interval) returns `Error_invalid_value` without calling
+  Raven or clearing its last error; `Error.last_or` uses
+  `Error_invalid_operation` for its synthetic fallback, never `R_NO_ERROR`.
+  `Error.to_string` formats `Unknown` codes/severities as `E<int>`/`S<int>`;
+  C's raw conversion returns `RVN_ERROR_UNKNOWN`/`RVN_SEVERITY_UNKNOWN` for
+  unknown values. Raven's `Rerror_get_last` is one destructive
+  process-global slot, not per-thread and not a stack: read it immediately
+  after the failed native call, before any other native call.
+- **Failure policy.**
+
+  | Situation | Surface |
+  | --- | --- |
+  | Absence (`Widget.find`, `Window.get_content`, optional C parameters) | `option` |
+  | Environment or Raven-state failure (creators, loaders, timers, `Action.bind*`, `Core.init`) | `('T, Error.t) result` |
+  | Pure local validation (blank action name, negative/NaN timer interval) | `Error` with `Error_invalid_value`; no FFI, stale slot preserved |
+  | Programmer misuse (wrong thread or uninitialized typed registration/mutation) | `Invalid_argument` before any native call for the guarded entry points below; raw calls and ordinary generated setters leave it to Raven's C guard (reported through the error callback) |
+  | Callback exception | Logged once with backtrace when enabled; event returns “do not consume/refuse”, window close keeps window open (`0`), measure keeps last size; parameterized action handler calls `Raction_fail` |
+  | Unknown enum values | `Unknown of int`; `Error.to_string` formats `E%d`/`S%d` |
 - **Absence is `option`.** `Widget.find`, `Widget.get_parent`,
   `Widget.get_child`, `Window.get_content`, `Layout.tab_view_get_tab`,
   `Controls.tree_view_get_selected_item` and the other lookups whose C
@@ -103,13 +121,56 @@ Semantics:
   `Action.set_default_handler` must run on the UI thread; disposing either
   action subscription from another thread posts the unbind to the UI thread.
   Timers must be started and stopped on the UI thread; a one-shot timer's
-  handler is safe to reschedule or stop itself.
+  handler is safe to reschedule or stop itself. `Action.fire` and
+  `Action.set_builtins` follow the same UI-thread rule (they raise
+  `Invalid_argument` off-thread or before `Core.init`), and `Core.timer_stop`
+  raises on a live timer from the wrong thread while remaining inert for a
+  stale/disposed timer. A fired one-shot timer is marked destroyed before its
+  handler runs, so stopping it later (even from another domain) is inert; a
+  live repeating timer still raises off-thread. `Action.bind_with_parameters name ~signature handler`
+  takes an abstract `Action.Context.t` (`sender`, `name`, `argument_count`,
+  `get_number`/`get_text`/`get_flag`, `return_number`/`return_text`/
+  `return_flag`, `fail`) valid only during the callback; using it afterwards
+  raises `Invalid_argument` locally. Missing or mistyped arguments are reported
+  by Raven and yield the C defaults `0`/`""`/`false`.
 - **Shutdown runs on the UI thread.** `Core.shutdown` must run on the UI
   thread when Raven is initialized; off-thread calls raise `Invalid_argument`
   before any C state is torn down. Calls before `Core.init` only clear the
   binding state. Handles from that session are invalid after shutdown; after
   another `Core.init`, Raven restarts its id pools, so an old handle can even
   compare equal to a new one. Do not carry handles across sessions.
+- **Wrong-thread guard scope.** Live typed life-cycle and mutation boundaries
+  raise `Invalid_argument` before the native call on the wrong thread or
+  before init: destroying/clearing windows, widgets, tree items and resources;
+  `Widget.add_child`/`insert_child`; `Window.set_content`/`clear_content`/
+  `set_owner`; `Shell.window_set_island`; typed `Events`/`Custom` registration
+  (already covered above); and `Action`/`Core` timer registration and live
+  timer stop. Stale, already-disposed handles short-circuit first and stay
+  inert (they do not raise off-thread). The guard is deliberately not on every
+  generated setter or on the raw API: ordinary setters call Raven, whose C
+  guard reports the wrong-thread error through the error callback; raw-target
+  operations have the same limitation.
+- **Destroy and content success/refusal.** Destroy, clear and content
+  operations snapshot the affected handles before calling Raven, then do one
+  post-call native validity/read-back check on these low-frequency paths
+  before marking client handles destroyed and pruning event entries. If Raven
+  refuses a call (for example `Window.set_content` with an invalid replacement
+  widget, or `Resources.font_destroy` on the built-in, monospace or a derived
+  style font), the old content, handles and event entries stay untouched; a
+  refused font destroy leaves the font valid and reusable. `Shell.tray_destroy`
+  and `Controls.pdf_document_delete` check the resource kind and leave a live
+  handle of the other kind untouched. `Controls.pdf_document_delete` is the
+  exception to the post-call validity check: PDF documents expose no validity
+  query, so after the kind guard the binding deletes the document and marks
+  the handle destroyed without a native read-back. `Window.set_content`
+  excludes the new widget subtree from the old-content snapshot, so replacing
+  content with one of its own descendants keeps that descendant alive.
+  `Window.destroy` also prunes its content, island, popups and tracked owned
+  windows recursively, and `Events.Window.on_close` prunes the window tree
+  while still pinned in the event registry before returning an allowed close.
+  This post-call check is a documented low-frequency exception to the
+  no-per-call-validation rule; hot-path wrappers remain client-side checks
+  only.
 - **Programmer errors are not hidden.** Passing an invalid handle is a bug;
   the binding does not validate every handle at the boundary. Constructors and
   loaders return `result`, and `Window.is_valid`, `Widget.is_valid`,
@@ -118,7 +179,13 @@ Semantics:
   exception is reported on standard error instead of unwinding through
   Raven's C frames. Raw callbacks are not wrapped for you: use
   `Raven.Raw.Helpers.protect` in their body and keep the closure reachable
-  while Raven may call it.
+  while Raven may call it. Local validation never reads Raven's error slot;
+  `Action.bind` blank names, and `Action.Context` misuse after return, are
+  local errors/exceptions with no native call. `Action.Context` is valid only
+  during the callback (post-callback use raises `Invalid_argument`, including
+  from another domain). Raw `action_bind_with_parameters` handlers are
+  protected too: an exception is logged once and reported with
+  `Raction_fail`.
 
 ## Widget references
 
@@ -171,7 +238,41 @@ The generated `destroy`/`dispose` wrappers for widgets and windows prune the
 registry entries of the destroyed object (and its descendants) immediately;
 `Widget.destroy`, `Window.destroy`, `Widget.dispose`, `Window.dispose`,
 `Window.clear_content`, tree item/clear calls and resource `*_dispose` helpers
-all return `unit` and are safe to call again. The 60-frame sweep remains a
+all return `unit` and are safe to call again on an already-destroyed handle
+(the call is inert, even off-thread). `Resources.font_destroy` and
+`font_dispose` follow the same client-side idempotence only for a handle that
+is already destroyed; on a built-in, monospace or derived font Raven refuses
+the delete and the handle remains valid, so calling `font_dispose` again
+simply reaches the same refusal. `Window.destroy` prunes content, island,
+popups and owned windows tracked by `Window.set_owner` (recorded only after
+the native read-back confirms the relation). Windows created by
+`Window.create`, `Window.create_from_xml`, `Window.create_from_xml_file`,
+`Xml.window_from_xml`, `Xml.window_from_xml_file` and
+`Xml.document_create_window`
+install a single per-window default close hook, so closing through `Window.close`
+or the close callback prunes the window tree; the tracked callback is released
+once the window is known destroyed (at the next lifecycle call or frame
+barrier). `Events.Window.on_close` overrides it with the wrapper callback,
+which prunes while pinned before returning `true` (allowed), and false or a
+raising handler keeps the window open without pruning. Disposing
+`Window.on_close` leaves that wrapper's allow-and-prune callback installed (it
+cannot restore Raven's original native callback): the window is allowed to
+close and its typed tree is pruned. Windows obtained
+from `Window.get_inspector`, `Shell.dock_area_float_panel` and
+`Shell.dock_area_get_panel_window` are owned by Raven's inspector/dock-float
+code: obtaining the handle installs no default hook and does not overwrite
+their native close callbacks; they keep those callbacks unless the application
+explicitly installs `Events.Window.on_close` on them. `Window.close` snapshots
+the typed tree before calling Raven and, if
+that call actually destroyed the native window, prunes the handles and
+entries that are now gone (including widgets the native callback moved
+elsewhere and which stay valid). A close initiated by the OS/title bar on such
+a native-owned window bypasses the typed wrapper, so its typed handle is not
+marked destroyed there: C does not expose reading or composing an existing
+close callback. This is a documented limitation; `Window.is_valid` still
+reports native validity, and the periodic event sweep removes stale
+subscriptions.
+The 60-frame sweep remains a
 backstop for objects destroyed through the raw API: it runs while
 `Core.draw_frame`, `Core.wait_frame`, `Core.poll_events` or `Core.wait_events`
 runs. A loop that drives frames through the raw API (`Raw.Core.rdraw_frame`,
@@ -183,9 +284,6 @@ shutdown/init boundary.
 After a live reload, widgets that had to be built again have new handles: a
 subscription to an old handle becomes inert once its entry is pruned. Re-find
 the widget through a `Widget_ref` and subscribe to the new handle.
-
-Disposing a `Window.on_close` subscription restores Raven's no-handler
-default: the window is allowed to close.
 
 ## Custom widgets
 

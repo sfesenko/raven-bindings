@@ -3,24 +3,37 @@
 Optional Elmish MVU host for Raven's F# bindings. Add it alongside
 `Raven.FSharp`; the core package does not depend on it.
 
-It provides `Program`, `Host`, `Bindings`, `Sub` and `Dispatch` over Raven's
-frame pump. `Cmd<'Msg>` comes from Elmish.
+It provides `Program`, `Host`, `Bindings`, `Sub`, `Command`, `SubscriptionScope`
+and `Dispatch` over Raven's frame pump. `Cmd<'Msg>` comes from Elmish.
 
-## Known limitations
+`Program.Subscribe` takes a `SubscriptionScope` and adds subscriptions with
+`scope.Add(...)`; adding after the scope closes (after `Subscribe` returns or
+the host stops) raises `InvalidOperationException` and disposes the supplied
+subscription. `Host.start` applies the initial view, starts initial commands
+and runs `Subscribe`. If `Init`, `View` or `Subscribe` throws, or another
+exception escapes command setup, start disposes subscriptions already added,
+clears the binding cache and propagates the exception. Command effects run
+through `CommandRunner.run`, which catches, logs and isolates each effect
+exception, so a command effect fault does not fail `Host.start` or `Host.step`.
 
-- `Subscribe` runs once in `Host.start` and receives only the dispatch. It
-  cannot depend on the model, and there is no keyed subscription diffing,
-  `Sub.map` or `Program.map`. Bind the static widgets up front and decide
-  conditional behavior in `Update`; subscriptions for dynamically created
-  widgets have to be managed by the application.
-- Timers are created with the host subscriptions, so they are fixed at start
-  too.
-- `Host.stop` disposes subscriptions but does not cancel commands that are
-  already running. A late dispatch is enqueued; it is only applied if the host
-  is stepped again.
-- `Bindings.apply` keeps its cache in one process-wide table. Concurrent
-  hosts/windows share it, and `Host.stop` clears it for all of them. Multiple
-  hosts are not isolated.
+`Host.step` drains the dispatch queue, runs `Update` and `View`, runs returned
+commands and pumps one frame. An `Update` or `View` exception stops the host:
+it disposes subscriptions, clears the binding cache and propagates, and later
+steps raise `InvalidOperationException`. `Host.stop` disposes subscriptions
+and returns the exit code; `Host.run` is the blocking loop over them.
+`Host.step` after `Host.stop` raises `InvalidOperationException`. Dispatching
+synchronously from `View` raises `InvalidOperationException`; dispatch from
+`Update`, commands and background callbacks remains allowed.
 
-The full Elmish documentation and the counter sample live in the repository
-under `bindings/fsharp/README.md` and `samples/fsharp/counter_elmish`.
+`Sub.action`, `Sub.buttonClicked`, `Sub.sliderChanged` and `Sub.timer` take
+the `Dispatch` first and return `IDisposable`. `Sub.timer` raises
+`InvalidOperationException` for a negative or NaN interval, before `Core.init`,
+off the UI thread, or when Raven rejects the timer. `Sub.tryTimer` returns
+`Result<IDisposable, RavenError>` with the local invalid-value/not-initialized/
+wrong-thread error or Raven's native error. `Raven.Elmish.Command.ofAsync work
+arg onSuccess onError` passes the `exn` from an async fault to `onError` so
+thread-pool exceptions do not escape.
+
+See `bindings/fsharp/README.md` for the full API and known limitations (the
+process-wide binding cache, static subscriptions and command cancellation).
+The counter sample lives in `samples/fsharp/counter_elmish`.

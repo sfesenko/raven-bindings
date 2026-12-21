@@ -32,8 +32,11 @@ end
 module Window : sig
   (** [on_close window handler] runs [handler] when the user asks to close
       [window]. Returning [true] closes it; [false] keeps it open. A handler
-      that raises is reported and also keeps it open. Disposing the
-      subscription restores Raven's default: the window is allowed to close. *)
+      that raises is reported and also keeps it open. Installing it replaces
+      and detaches the binding's default close hook. Disposing the
+      subscription leaves the wrapper's allow-and-prune callback installed
+      (it does not restore Raven's original native close callback, if any):
+      the window is allowed to close and its typed tree is pruned. *)
   val on_close : Types.window -> (unit -> bool) -> Subscription.t
   val on_resize : Types.window -> (int -> int -> unit) -> Subscription.t
 end

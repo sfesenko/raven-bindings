@@ -10,10 +10,7 @@ let create type_ =
 let destroy widget =
   if not ((Internal.is_valid_widget widget)) then ()
   else
-    begin
-      Raw_widget.rwidget_destroy (Internal.widget_raw_rid widget);
-      Internal.after_widget_destroy widget
-    end
+    Internal.destroy_widget widget
 
 let is_valid widget =
   if not ((Internal.is_valid_widget widget)) then false
@@ -29,18 +26,26 @@ let get_type widget =
 let add_child ~parent ~child =
   if not ((Internal.is_valid_widget parent) && (Internal.is_valid_widget child)) then Error (Error.invalid_handle "Rwidget_add_child")
   else
-    let rid = Raw_widget.rwidget_add_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) in
-    if Internal.is_valid_rid rid then
-      Ok (Internal.widget_of_rid rid)
-    else Error (Error.last_or "Rwidget_add_child")
+    begin
+      Internal.require_ui_thread "Rwidget_add_child";
+      let stale = Internal.collect_replaced_children (Internal.widget_raw_rid parent) (Internal.widget_raw_rid child) in
+      let rid = Raw_widget.rwidget_add_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) in
+      Internal.prune_destroyed_widgets stale;
+      if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)
+      else Error (Error.last_or "Rwidget_add_child")
+    end
 
 let insert_child ~parent ~child index =
   if not ((Internal.is_valid_widget parent) && (Internal.is_valid_widget child)) then Error (Error.invalid_handle "Rwidget_insert_child")
   else
-    let rid = Raw_widget.rwidget_insert_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) (index) in
-    if Internal.is_valid_rid rid then
-      Ok (Internal.widget_of_rid rid)
-    else Error (Error.last_or "Rwidget_insert_child")
+    begin
+      Internal.require_ui_thread "Rwidget_insert_child";
+      let stale = Internal.collect_replaced_children (Internal.widget_raw_rid parent) (Internal.widget_raw_rid child) in
+      let rid = Raw_widget.rwidget_insert_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) (index) in
+      Internal.prune_destroyed_widgets stale;
+      if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)
+      else Error (Error.last_or "Rwidget_insert_child")
+    end
 
 let remove_child ~parent ~child =
   if not ((Internal.is_valid_widget parent) && (Internal.is_valid_widget child)) then ()
@@ -50,10 +55,7 @@ let remove_child ~parent ~child =
 let clear_children parent =
   if not ((Internal.is_valid_widget parent)) then ()
   else
-    begin
-      Raw_widget.rwidget_clear_children (Internal.widget_raw_rid parent);
-      Internal.after_destroy ()
-    end
+    Internal.clear_widget_children parent
 
 let get_parent widget =
   if not ((Internal.is_valid_widget widget)) then None

@@ -99,36 +99,109 @@ class OcamlApiTablesTest(unittest.TestCase):
             self.assertIn("val equal_%s :" % handle, interface)
             self.assertIn("val hash_%s :" % handle, interface)
 
-    def test_destroy_wrappers_mark_and_prune(self):
+    def wrapper_for(self, name):
+        f = self.function(name)
+        for file, _module, functions in gen_ocaml.grouped_functions(self.api):
+            if any(item.name == name for item in functions):
+                wrapper = gen_ocaml.idiomatic_function(self.api, file, f)
+                return f, wrapper
+        self.fail("no module for %s" % name)
+
+    def test_transactional_wrappers_use_lifecycle_helpers(self):
         expected = {
-            "Rwidget_destroy": ["Internal.after_widget_destroy widget"],
-            "Rtree_item_destroy": ["Internal.after_widget_destroy item"],
-            "Rwindow_destroy": ["Internal.after_window_destroy window"],
-            "Rfont_destroy": ["Internal.mark_font_destroyed font"],
-            "Rtexture_destroy": ["Internal.mark_texture_destroyed texture"],
-            "Rshader_destroy": ["Internal.mark_shader_destroyed shader"],
-            "Rtray_destroy": ["Internal.mark_resource_destroyed tray"],
-            "Rpdf_document_delete": [
-                "Internal.mark_resource_destroyed document",
+            "Rwidget_destroy": ["Internal.destroy_widget widget"],
+            "Rtree_item_destroy": ["Internal.destroy_tree_item item"],
+            "Rwindow_destroy": ["Internal.destroy_window window"],
+            "Rwidget_clear_children": ["Internal.clear_widget_children parent"],
+            "Rwindow_set_content": [
+                "Internal.set_window_content ~window ~widget",
             ],
-            "Rxml_document_destroy": [
-                "Internal.mark_document_destroyed document",
+            "Rtree_view_clear_items": [
+                "Internal.clear_tree_view_items tree_view",
+            ],
+            "Rfont_destroy": ["Internal.destroy_font font"],
+            "Rtexture_destroy": ["Internal.destroy_texture texture"],
+            "Rshader_destroy": ["Internal.destroy_shader shader"],
+            "Rtray_destroy": ["Internal.destroy_tray tray"],
+            "Rpdf_document_delete": [
+                "Internal.destroy_pdf_document document",
+            ],
+            "Rxml_document_destroy": ["Internal.destroy_document document"],
+            "Rwindow_set_owner": [
+                "Internal.set_window_owner ~window ~owner",
+            ],
+            "Rwindow_set_island": [
+                "Internal.set_window_island ~window ~widget",
             ],
         }
-        for name, hooks in expected.items():
-            f = self.function(name)
-            wrapper = None
-            for file, _module, functions in gen_ocaml.grouped_functions(self.api):
-                if any(item.name == name for item in functions):
-                    wrapper = gen_ocaml.idiomatic_function(self.api, file, f)
-                    break
+        for name, body in expected.items():
+            f, wrapper = self.wrapper_for(name)
             self.assertIsNotNone(wrapper, name)
-            self.assertEqual(wrapper["after_call"], hooks, name)
+            self.assertEqual(wrapper["body"], body, name)
             text = "\n".join(gen_ocaml.render_idiomatic(
                 self.api, f, wrapper))
-            self.assertLess(text.index("Raw_"), text.index(hooks[0]))
-            for hook in hooks:
-                self.assertIn(hook, text)
+            self.assertIn(body[0], text)
+            self.assertNotIn("mark_widget_destroyed", text, name)
+            self.assertNotIn("mark_font_destroyed", text, name)
+        # No destroy wrapper bypasses the centralized tag-aware dispatch.
+        for name in ("Rwidget_destroy", "Rtree_item_destroy"):
+            f, wrapper = self.wrapper_for(name)
+            text = "\n".join(gen_ocaml.render_idiomatic(
+                self.api, f, wrapper))
+            self.assertNotIn("r_widget.rwidget_destroy", text.lower())
+            self.assertNotIn("r_tree_item_destroy", text)
+
+    def test_add_child_snapshots_and_prunes_only_after_success(self):
+        for name, raw_call in (
+                ("Rwidget_add_child", "rwidget_add_child"),
+                ("Rwidget_insert_child", "rwidget_insert_child")):
+            f, wrapper = self.wrapper_for(name)
+            self.assertIsNotNone(wrapper, name)
+            self.assertTrue(wrapper["body"], name)
+            text = "\n".join(gen_ocaml.render_idiomatic(
+                self.api, f, wrapper))
+            self.assertIn("Internal.require_ui_thread", text, name)
+            self.assertIn("Internal.collect_replaced_children", text, name)
+            self.assertIn("Internal.prune_destroyed_widgets stale", text, name)
+            self.assertIn("Raw_widget." + raw_call, text, name)
+            self.assertLess(text.index("collect_replaced_children"),
+                            text.index("Raw_widget." + raw_call), name)
+            self.assertLess(text.index("Raw_widget." + raw_call),
+                            text.index("prune_destroyed_widgets"), name)
+
+    def test_window_close_uses_snapshot_cleanup_helper(self):
+        f, wrapper = self.wrapper_for("Rwindow_close")
+        self.assertIsNotNone(wrapper)
+        self.assertEqual(wrapper["body"], ["Internal.close_window window"])
+        text = "\n".join(gen_ocaml.render_idiomatic(self.api, f, wrapper))
+        self.assertIn("Internal.close_window window", text)
+
+    def test_wrapper_body_table_names_existing_functions(self):
+        for name in gen_ocaml.WRAPPER_BODIES:
+            self.assertIn(name, self.by_name)
+            _f, wrapper = self.wrapper_for(name)
+            self.assertIsNotNone(wrapper, name)
+
+    def test_unsupported_result_default_is_a_generation_error(self):
+        for type_name in (
+                "Opaque_unknown", "int -> int", "char",
+                "Types.Not_a_module", "Raven_common.Types.unknown",
+                "int * Opaque_unknown"):
+            with self.assertRaises(ValueError) as raised:
+                gen_ocaml.ocaml_default_expr(type_name, "Rboxed_weird")
+            message = str(raised.exception)
+            self.assertIn("Rboxed_weird", message, type_name)
+            self.assertIn(type_name.split(" * ")[-1], message, type_name)
+            self.assertNotIn("Obj.magic", message)
+        for type_name in (
+                "unit", "bool", "int", "float", "string",
+                "Types.window option", "(Types.widget, Error.t) result",
+                "Types.Widget_type.t", "Types.window",
+                "Raven_common.Types.r_memory_stats structure",
+                "int * string"):
+            self.assertNotIn("Obj.magic",
+                             gen_ocaml.ocaml_default_expr(
+                                 type_name, "Rsupported"))
 
     def test_missing_nullable_table_entry_is_rejected(self):
         entry = ("Rtree_view_set_drag_type", "type")

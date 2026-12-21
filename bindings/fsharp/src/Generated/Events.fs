@@ -2480,7 +2480,7 @@ module WindowEvents =
             let callback =
                 Raven.Raw.WindowCloseCallback(fun _window _user_data ->
                     Runtime.protectRet 0 "windowevents close" (fun () ->
-                        if Runtime.protectRet true "windowevents close" (fun () -> handler ()) then
+                        if handler () then
                             Raven.DestroyImpl.pruneWindowTree window
                             1
                         else 0))

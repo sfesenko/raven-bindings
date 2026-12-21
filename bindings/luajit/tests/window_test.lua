@@ -108,4 +108,42 @@ return function(h)
 		h.eq(doomed:is_valid(), false, "Window.destroy destroys the window")
 		app2:shutdown()
 	end)
+
+	h.test("App:window and window_file validate arguments before thread and session checks", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			raw.Rwidget_set_tooltip(raw.R_INVALID_ID, "phase3.stale.window")
+			local original_thread = raw.Ris_ui_thread
+			local ok, err = pcall(function()
+				raw.Ris_ui_thread = function() return 0 end
+				h.raises(function() app:window(XML) end, "UI thread")
+				h.raises(function() app:window_file("/tmp/none.rxml") end, "UI thread")
+				h.raises(function() app:window(123) end, "XML string")
+				h.raises(function() app:window_file(nil) end, "path")
+			end)
+			raw.Ris_ui_thread = original_thread
+			if not ok then error(err, 0) end
+			local stale = app:last_error()
+			assert(stale and stale.code == "R_ERROR_INVALID_ID",
+				"wrong-thread window guards preserve stale error")
+			h.eq(raw.Ris_initialized() ~= 0, true, "wrong-thread creation did not initialize/change native")
+
+			local original_init = raw.Ris_initialized
+			ok, err = pcall(function()
+				raw.Ris_initialized = function() return 0 end
+				h.raises(function() app:window(XML) end, "not initialized")
+				h.raises(function() app:window_file("/tmp/none.rxml") end, "not initialized")
+				h.raises(function() app:window({}) end, "XML string")
+				h.raises(function() app:window_file(42) end, "path")
+			end)
+			raw.Ris_initialized = original_init
+			if not ok then error(err, 0) end
+
+			app:shutdown()
+			h.raises(function() app:window(XML) end, "not initialized")
+			h.raises(function() app:window_file("/tmp/none.rxml") end, "not initialized")
+			h.raises(function() app:window(123) end, "XML string")
+			h.raises(function() app:window_file(nil) end, "path")
+		end)
+	end)
 end

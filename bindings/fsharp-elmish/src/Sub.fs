@@ -9,6 +9,57 @@ open Raven.Types
 type internal ILiveSubscription =
     abstract Refresh : unit -> unit
 
+/// Collects the subscriptions of one [Host]. [Host.start] hands it to
+/// [Program.Subscribe]; a failure while subscribing still disposes everything
+/// added before it.
+[<Sealed>]
+type SubscriptionScope internal () =
+    let items = ResizeArray<IDisposable>()
+    let gate = obj()
+    let mutable closed = false
+    let mutable disposed = false
+
+    /// Adds a subscription to this host's lifetime.
+    member _.Add(subscription: IDisposable) : unit =
+        if isNull (box subscription) then
+            invalidArg "subscription" "the subscription is null"
+        let accepted =
+            lock gate (fun () ->
+                if closed then false
+                else
+                    items.Add subscription
+                    true)
+        if not accepted then begin
+            subscription.Dispose()
+            raise (InvalidOperationException(
+                "Raven.Elmish subscriptions can only be added during Program.Subscribe"))
+        end
+
+    member internal this.Close() =
+        lock gate (fun () -> closed <- true)
+
+    member internal this.Refresh() =
+        let snapshot = lock gate (fun () -> items.ToArray())
+        for subscription in snapshot do
+            match subscription with
+            | :? ILiveSubscription as live -> live.Refresh()
+            | _ -> ()
+
+    member internal this.DisposeAll() =
+        let pending =
+            lock gate (fun () ->
+                if disposed then [||]
+                else
+                    disposed <- true
+                    closed <- true
+                    let current = items.ToArray()
+                    items.Clear()
+                    current)
+        for subscription in pending do
+            try subscription.Dispose()
+            with error ->
+                eprintfn "raven: Elmish subscription: %s" error.Message
+
 module Sub =
 
     /// A subscription that re-binds its widget when a live reload replaces the
@@ -24,9 +75,12 @@ module Sub =
             match current with
             | ValueSome previous when previous.Value = target.Value -> ()
             | _ ->
-                if not (isNull inner) then inner.Dispose()
-                inner <- subscribe target
+                // Keep the old binding live until the replacement succeeded.
+                let replacement = subscribe target
+                let old = inner
+                inner <- replacement
                 current <- ValueSome target
+                if not (isNull old) then old.Dispose()
 
         do bind ()
 
@@ -83,10 +137,37 @@ module Sub =
                     disposed <- true
                     Raven.Core.timerStop timer
 
-    /// Sends [message] after [seconds]; repeats until disposed when
-    /// [repeating] is true. A timer that Raven rejects is an [Error]: callers
-    /// omit it instead of failing subscription setup.
-    let timer (dispatch: Dispatch<'Msg>) (seconds: float) (repeating: bool)
+    /// Test support: a live subscription over a caller-supplied binder.
+    module internal TestHooks =
+        let live (widget: WidgetRef) (subscribe: Widget -> IDisposable) : IDisposable =
+            (new LiveSubscription(widget, subscribe) :> IDisposable)
+
+    /// [tryTimer] is [timer] with every failure returned as [Error] instead of
+    /// raised: a negative or NaN interval returns a local invalid-value error
+    /// before the initialized/UI-thread checks, an inactive session or wrong
+    /// thread returns a local not-initialized or wrong-thread error without
+    /// calling Raven, and a native rejection returns Raven's error. A zero
+    /// interval is valid; Raven clamps repeating timers to a small interval.
+    let tryTimer (dispatch: Dispatch<'Msg>) (seconds: float) (repeating: bool)
             (message: 'Msg) : Result<IDisposable, RavenError> =
-        Raven.Core.timerStart seconds repeating (fun () -> dispatch message)
-        |> Result.map (fun timer -> new TimerSubscription(timer) :> IDisposable)
+        if Double.IsNaN seconds || seconds < 0.0 then
+            Result.Error (Raven.Error.invalidValue "Sub.tryTimer: invalid interval")
+        elif not (Runtime.isSessionActive ()) then
+            Result.Error (Raven.Error.notInitialized "Sub.tryTimer")
+        elif not (Runtime.isUiThread ()) then
+            Result.Error (Raven.Error.wrongThread "Sub.tryTimer")
+        else
+            Raven.Core.timerStart seconds repeating (fun () -> dispatch message)
+            |> Result.map (fun timer -> new TimerSubscription(timer) :> IDisposable)
+
+    /// Sends [message] after [seconds]; repeats until disposed when
+    /// [repeating] is true. Raises InvalidOperationException for a negative or
+    /// NaN interval, before Core.init, off the UI thread, or when Raven rejects
+    /// the timer; use [tryTimer] to handle every failure as a Result.
+    let timer (dispatch: Dispatch<'Msg>) (seconds: float) (repeating: bool)
+            (message: 'Msg) : IDisposable =
+        match tryTimer dispatch seconds repeating message with
+        | Ok subscription -> subscription
+        | Error error ->
+            raise (InvalidOperationException(
+                $"Sub.timer: {Raven.Error.toString error}"))

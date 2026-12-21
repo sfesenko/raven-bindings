@@ -21,6 +21,14 @@ let runTest name (body: unit -> unit) =
         failures <- failures + 1
         eprintfn "FAIL %s: %s" name error.Message
 
+let captureStderr (body: unit -> unit) : string =
+    let original = Console.Error
+    use writer = new System.IO.StringWriter()
+    Console.SetError writer
+    try body ()
+    finally Console.SetError original
+    writer.ToString()
+
 let pump () =
     Core.drawFrame() |> ignore
     Core.waitFrame 0.0 |> ignore
@@ -62,6 +70,7 @@ type Msg =
     | SetSlider of float32
     | SliderChanged of float32
     | BackgroundDone of int
+    | Faulted of string
 
 type Form =
     { Text : string
@@ -100,8 +109,8 @@ let main _ =
                               View = (fun count _ ->
                                   lastModel <- count
                                   Bindings.apply [ Text(labelRef, string) ] count)
-                              Subscribe = (fun dispatch ->
-                                  [ Sub.buttonClicked dispatch buttonRef Increment ]) }
+                              Subscribe = (fun dispatch scope ->
+                                  scope.Add(Sub.buttonClicked dispatch buttonRef Increment)) }
                         let host = Host.start program
                         pump ()
                         check "initial model" (lastModel = 0)
@@ -132,6 +141,46 @@ let main _ =
                         check "disposing the outside subscription stops messages"
                             (received.Count = 1))))
 
+            runTest "SubscriptionScope rejects adds after close and disposal" (fun () ->
+                let scope = SubscriptionScope()
+                let mutable firstDisposed = 0
+                let first =
+                    { new IDisposable with
+                        member _.Dispose() = firstDisposed <- firstDisposed + 1 }
+                scope.Add first
+                scope.Close()
+                let mutable afterCloseDisposed = 0
+                let afterClose =
+                    { new IDisposable with
+                        member _.Dispose() = afterCloseDisposed <- afterCloseDisposed + 1 }
+                let afterCloseRaised =
+                    try
+                        scope.Add afterClose
+                        false
+                    with :? InvalidOperationException -> true
+                check "scope.Add after Close raises" afterCloseRaised
+                check "scope.Add after Close disposes the supplied subscription"
+                    (afterCloseDisposed = 1)
+                check "scope.Close alone does not dispose existing subscriptions"
+                    (firstDisposed = 0)
+                scope.DisposeAll()
+                check "scope.DisposeAll disposes existing subscriptions"
+                    (firstDisposed = 1)
+                scope.DisposeAll()
+                check "scope.DisposeAll is idempotent" (firstDisposed = 1)
+                let mutable afterDisposeDisposed = 0
+                let afterDispose =
+                    { new IDisposable with
+                        member _.Dispose() = afterDisposeDisposed <- afterDisposeDisposed + 1 }
+                let afterDisposeRaised =
+                    try
+                        scope.Add afterDispose
+                        false
+                    with :? InvalidOperationException -> true
+                check "scope.Add after DisposeAll raises" afterDisposeRaised
+                check "scope.Add after DisposeAll disposes the supplied subscription"
+                    (afterDisposeDisposed = 1))
+
             runTest "worker command" (fun () ->
                 withTestWindow (fun window ->
                     let uiThread = Environment.CurrentManagedThreadId
@@ -155,7 +204,7 @@ let main _ =
                                   { model with Count = model.Count + 1 }, Elmish.Cmd.none
                               | _ -> model, Elmish.Cmd.none)
                           View = (fun model _ -> lastModel <- model)
-                          Subscribe = (fun _ -> []) }
+                          Subscribe = (fun _ _ -> ()) }
                     let mutable host = Host.start program
                     let mutable attempts = 0
                     while lastModel.Count = 0 && attempts < 1000 do
@@ -193,9 +242,9 @@ let main _ =
                                   Bindings.apply
                                       [ SliderValue(sliderRef, fun model -> model.Slider) ]
                                       model)
-                              Subscribe = (fun dispatch ->
-                                  [ Sub.sliderChanged dispatch sliderRef SliderChanged
-                                    Sub.action dispatch "test.setSlider" (SetSlider 0.75f) ]) }
+                              Subscribe = (fun dispatch scope ->
+                                  scope.Add(Sub.sliderChanged dispatch sliderRef SliderChanged)
+                                  scope.Add(Sub.action dispatch "test.setSlider" (SetSlider 0.75f))) }
                         let host = Host.start program
                         pump ()
                         check "initial slider value applied"
@@ -241,8 +290,8 @@ let main _ =
                                       lastModel, Elmish.Cmd.none
                                   | _ -> model, Elmish.Cmd.none)
                               View = (fun _ _ -> ())
-                              Subscribe = (fun dispatch ->
-                                  [ Sub.buttonClicked dispatch buttonRef Increment ]) }
+                              Subscribe = (fun dispatch scope ->
+                                  scope.Add(Sub.buttonClicked dispatch buttonRef Increment)) }
                         let host = Host.start program
                         Host.step host |> ignore
                         Widget.destroy first
@@ -359,9 +408,9 @@ let main _ =
                                   | Increment -> count + 1, Elmish.Cmd.none
                                   | _ -> count, Elmish.Cmd.none)
                               View = (fun count _ -> lastModel <- count)
-                              Subscribe = (fun dispatch ->
-                                  [ Sub.buttonClicked dispatch buttonRef Increment
-                                    tracked ]) }
+                              Subscribe = (fun dispatch scope ->
+                                  scope.Add(Sub.buttonClicked dispatch buttonRef Increment)
+                                  scope.Add tracked) }
                         let host = Host.start program
                         pump ()
                         check "subscriptions are live before stop" (not disposed)
@@ -371,36 +420,511 @@ let main _ =
                             (first = Core.getExitCode())
                         check "host.stop is repeatable" (Host.stop host = first)
                         Testing.testClick button |> ignore
-                        Host.step host |> ignore
+                        let stoppedStepRaised =
+                            try
+                                Host.step host |> ignore
+                                false
+                            with :? InvalidOperationException -> true
+                        check "host.step after stop raises" stoppedStepRaised
                         check "stopped host receives no button messages"
                             (lastModel = 0))))
 
-            runTest "update exception releases subscriptions" (fun () ->
+            runTest "update exception releases subscriptions and stops the host" (fun () ->
                 withTestWindow (fun window ->
-                    let mutable disposed = false
-                    let tracked =
-                        { new IDisposable with
-                            member _.Dispose() = disposed <- true }
-                    let program : Raven.Elmish.Program<int, Msg> =
-                        { Init = (fun () -> 0, Elmish.Cmd.none)
-                          Update = (fun _ _ -> failwith "update failure")
-                          View = (fun _ _ -> ())
-                          Subscribe = (fun dispatch ->
-                              [ Sub.action dispatch "test.boom" Increment
-                                tracked ]) }
-                    let host = Host.start program
-                    Action.fire "test.boom"
-                    let mutable propagated = false
-                    try
+                    withRoot window (fun root ->
+                        let _label = addChild root WidgetType.Label "update-fail.label"
+                        pump ()
+                        let labelRef = WidgetRef(window, "update-fail.label")
+                        let mutable disposeCount = 0
+                        let tracked =
+                            { new IDisposable with
+                                member _.Dispose() = disposeCount <- disposeCount + 1 }
+                        let program : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () -> 0, Elmish.Cmd.none)
+                              Update = (fun _ _ -> failwith "update failure")
+                              View = (fun count _ ->
+                                  Bindings.apply
+                                      [ Text(labelRef, string) ] count)
+                              Subscribe = (fun dispatch scope ->
+                                  scope.Add(Sub.action dispatch "test.boom" Increment)
+                                  scope.Add tracked) }
+                        let host = Host.start program
+                        check "update failure setup primes the binding cache"
+                            (Bindings.cacheCount () > 0)
+                        Action.fire "test.boom"
+                        let mutable propagated = false
+                        try
+                            Host.step host |> ignore
+                        with _ ->
+                            propagated <- true
+                        check "update exception propagates" propagated
+                        check "update exception releases subscriptions"
+                            (disposeCount = 1)
+                        check "update exception clears the binding cache"
+                            (Bindings.cacheCount () = 0)
+                        let stoppedStepRaised =
+                            try
+                                Host.step host |> ignore
+                                false
+                            with :? InvalidOperationException -> true
+                        check "host is stopped after an update exception" stoppedStepRaised
+                        check "stopped host still returns an exit code"
+                            (Host.stop host = Core.getExitCode())
+                        check "stop after a failed step does not dispose again"
+                            (disposeCount = 1))))
+            runTest "Host.start failure cleans subscriptions and cache" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let _ = addChild root WidgetType.Label "fail.label"
+                        pump ()
+                        let labelRef = WidgetRef(window, "fail.label")
+                        Bindings.apply [ Text(labelRef, fun () -> "cached") ] ()
+                        check "cache primed before start failure" (Bindings.cacheCount () > 0)
+                        let mutable disposed = false
+                        let tracked =
+                            { new IDisposable with
+                                member _.Dispose() = disposed <- true }
+                        let subscribeFail : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () -> 0, Elmish.Cmd.none)
+                              Update = (fun _ count -> count, Elmish.Cmd.none)
+                              View = (fun _ _ -> ())
+                              Subscribe = (fun _ scope ->
+                                  scope.Add tracked
+                                  failwith "subscribe failure") }
+                        let subscribeThrew =
+                            try
+                                Host.start subscribeFail |> ignore
+                                false
+                            with _ -> true
+                        check "Subscribe failure propagates" subscribeThrew
+                        check "Subscribe failure disposes partial subscriptions" disposed
+                        check "Subscribe failure clears the binding cache"
+                            (Bindings.cacheCount () = 0)
+
+                        Bindings.apply [ Text(labelRef, fun () -> "cached2") ] ()
+                        let initFail : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () -> failwith "init failure")
+                              Update = (fun _ count -> count, Elmish.Cmd.none)
+                              View = (fun _ _ -> ())
+                              Subscribe = (fun _ _ -> ()) }
+                        let initThrew =
+                            try
+                                Host.start initFail |> ignore
+                                false
+                            with _ -> true
+                        check "Init failure propagates" initThrew
+                        check "Init failure clears the binding cache"
+                            (Bindings.cacheCount () = 0)
+
+                        Bindings.apply [ Text(labelRef, fun () -> "cached3") ] ()
+                        let viewFail : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () -> 0, Elmish.Cmd.none)
+                              Update = (fun _ count -> count, Elmish.Cmd.none)
+                              View = (fun _ _ -> failwith "view failure")
+                              Subscribe = (fun _ _ -> ()) }
+                        let viewThrew =
+                            try
+                                Host.start viewFail |> ignore
+                                false
+                            with _ -> true
+                        check "View failure propagates" viewThrew
+                        check "View failure clears the binding cache"
+                            (Bindings.cacheCount () = 0))))
+
+            runTest "Host.start isolates a failing command effect" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let button = addChild root WidgetType.Button "command-fail.button"
+                        pump ()
+                        let buttonRef = WidgetRef(window, "command-fail.button")
+                        let mutable model = 0
+                        let mutable backgroundDone = 0
+                        let mutable disposed = false
+                        let tracked =
+                            { new IDisposable with
+                                member _.Dispose() = disposed <- true }
+                        let program : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () ->
+                                  0,
+                                  Elmish.Cmd.batch
+                                      [ Elmish.Cmd.ofEffect (fun (_: Dispatch<Msg>) ->
+                                            failwith "command effect failure")
+                                        Elmish.Cmd.ofMsg Increment ])
+                              Update = (fun message count ->
+                                  match message with
+                                  | Increment ->
+                                      count + 1, Elmish.Cmd.ofMsg (BackgroundDone (count + 1))
+                                  | BackgroundDone value ->
+                                      backgroundDone <- backgroundDone + 1
+                                      value, Elmish.Cmd.none
+                                  | _ -> count, Elmish.Cmd.none)
+                              View = (fun count _ -> model <- count)
+                              Subscribe = (fun dispatch scope ->
+                                  scope.Add(Sub.buttonClicked dispatch buttonRef Increment)
+                                  scope.Add tracked) }
+                        let mutable hostOpt = None
+                        let stderr =
+                            captureStderr (fun () ->
+                                hostOpt <- Some (Host.start program))
+                        let host = hostOpt.Value
+                        check "command effect failure is logged"
+                            (stderr.Contains
+                                "raven: Elmish command: command effect failure")
+                        check "command effect failure does not fail Host.start"
+                            (model = 0)
+                        check "subscriptions survive a failing initial command"
+                            (not disposed)
                         Host.step host |> ignore
-                    with _ ->
-                        propagated <- true
-                    check "update exception propagates" propagated
-                    check "update exception releases subscriptions" disposed
-                    check "stopped host still returns an exit code"
-                        (Host.stop host = Core.getExitCode())))
+                        check "commands after a failing effect still dispatch"
+                            (model = 1 && backgroundDone = 1)
+                        Testing.testClick button |> ignore
+                        Host.step host |> ignore
+                        check "subscriptions remain usable after a failing command"
+                            (model = 2 && backgroundDone = 2)
+                        Host.stop host |> ignore)))
+
+            runTest "dispatch from View raises and stops the host" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let _label = addChild root WidgetType.Label "view-fail.label"
+                        pump ()
+                        let labelRef = WidgetRef(window, "view-fail.label")
+                        let mutable subscribeCalled = false
+                        let mutable views = 0
+                        let startProgram : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () -> 0, Elmish.Cmd.none)
+                              Update = (fun _ count -> count + 1, Elmish.Cmd.none)
+                              View = (fun count dispatch ->
+                                  views <- views + 1
+                                  Bindings.apply
+                                      [ Text(labelRef, string) ] count
+                                  dispatch Increment)
+                              Subscribe = (fun _ _ -> subscribeCalled <- true) }
+                        let startThrew =
+                            try
+                                Host.start startProgram |> ignore
+                                false
+                            with :? InvalidOperationException -> true
+                        check "dispatch in initial View raises InvalidOperationException"
+                            startThrew
+                        check "failed View start does not reach Subscribe"
+                            (not subscribeCalled)
+                        check "failed View start clears the binding cache"
+                            (Bindings.cacheCount () = 0)
+
+                        let mutable disposeCount = 0
+                        let trackedStep =
+                            { new IDisposable with
+                                member _.Dispose() = disposeCount <- disposeCount + 1 }
+                        let mutable stepViews = 0
+                        let stepProgram : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () -> 0, Elmish.Cmd.none)
+                              Update = (fun _ count -> count + 1, Elmish.Cmd.none)
+                              View = (fun count dispatch ->
+                                  stepViews <- stepViews + 1
+                                  Bindings.apply
+                                      [ Text(labelRef, string) ] count
+                                  if stepViews = 2 then dispatch Increment)
+                              Subscribe = (fun dispatch scope ->
+                                  scope.Add trackedStep
+                                  scope.Add(Sub.action dispatch "test.view.step" Increment)) }
+                        let host = Host.start stepProgram
+                        check "view failure setup primes the binding cache"
+                            (Bindings.cacheCount () > 0)
+                        Action.fire "test.view.step"
+                        let stepThrew =
+                            try
+                                Host.step host |> ignore
+                                false
+                            with :? InvalidOperationException -> true
+                        check "dispatch in stepped View raises InvalidOperationException"
+                            stepThrew
+                        check "stepped View failure releases subscriptions"
+                            (disposeCount = 1)
+                        check "stepped View failure clears the binding cache"
+                            (Bindings.cacheCount () = 0)
+                        let stoppedStepRaised =
+                            try
+                                Host.step host |> ignore
+                                false
+                            with :? InvalidOperationException -> true
+                        check "host is stopped after a view failure" stoppedStepRaised
+                        check "stopped host still returns an exit code"
+                            (Host.stop host = Core.getExitCode())
+                        check "stop after a failed view step does not dispose again"
+                            (disposeCount = 1))))
+
+            runTest "Command.ofAsync maps results and faults" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let mutable gotValue = -1
+                        let mutable faultText = ""
+                        let program : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () ->
+                                  0,
+                                  Elmish.Cmd.batch
+                                      [ Raven.Elmish.Command.ofAsync
+                                            (fun () -> async { return 7 })
+                                            ()
+                                            BackgroundDone
+                                            (fun error -> Faulted error.Message)
+                                        Raven.Elmish.Command.ofAsync
+                                            (fun () -> async { return failwith "async boom" })
+                                            ()
+                                            BackgroundDone
+                                            (fun error -> Faulted error.Message) ])
+                              Update = (fun message count ->
+                                  match message with
+                                  | BackgroundDone value ->
+                                      gotValue <- value
+                                      count + 1, Elmish.Cmd.none
+                                  | Faulted text ->
+                                      faultText <- text
+                                      count + 1, Elmish.Cmd.none
+                                  | _ -> count, Elmish.Cmd.none)
+                              View = (fun _ _ -> ())
+                              Subscribe = (fun _ _ -> ()) }
+                        let host = Host.start program
+                        let deadline = DateTime.UtcNow.AddSeconds 5.0
+                        while (gotValue < 0 || faultText = "") && DateTime.UtcNow < deadline do
+                            Thread.Sleep 2
+                            Host.step host |> ignore
+                        check "Command.ofAsync delivers its result" (gotValue = 7)
+                        check "Command.ofAsync maps a fault to onError"
+                            (faultText.Contains "async boom")
+                        Host.stop host |> ignore)))
+
+            runTest "background dispatch during View is allowed" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let mutable received = 0
+                        let mutable started = false
+                        let mutable workerError : exn option = None
+                        let program : Raven.Elmish.Program<int, Msg> =
+                            { Init = (fun () -> 0, Elmish.Cmd.none)
+                              Update = (fun message count ->
+                                  match message with
+                                  | Increment ->
+                                      received <- received + 1
+                                      count + 1, Elmish.Cmd.none
+                                  | _ -> count, Elmish.Cmd.none)
+                              View = (fun _ dispatch ->
+                                  if not started then begin
+                                      started <- true
+                                      let worker =
+                                          Thread(ThreadStart(fun () ->
+                                              try dispatch Increment
+                                              with error -> workerError <- Some error))
+                                      worker.Start()
+                                      worker.Join()
+                                  end)
+                              Subscribe = (fun _ _ -> ()) }
+                        let host = Host.start program
+                        Host.step host |> ignore
+                        check "background dispatch from View does not raise"
+                            (match workerError with None -> true | Some _ -> false)
+                        check "background dispatch from View applies on the next step"
+                            (received = 1)
+                        Host.stop host |> ignore)))
+
+            runTest "Sub.timer validation and tryTimer errors" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let dispatch : Dispatch<Msg> = fun _ -> ()
+                        let invalidIs (code: Raven.Types.Error)
+                                (result: Result<IDisposable, RavenError>) =
+                            match result with
+                            | Error error -> error.Code = ErrorCode.Known code
+                            | Ok subscription ->
+                                subscription.Dispose()
+                                false
+                        let raised (body: unit -> unit) =
+                            try
+                                body ()
+                                false
+                            with :? InvalidOperationException -> true
+                        check "Sub.timer throws on a negative interval"
+                            (raised (fun () ->
+                                Sub.timer dispatch -1.0 false Increment |> ignore))
+                        check "Sub.timer throws on a NaN interval"
+                            (raised (fun () ->
+                                Sub.timer dispatch Double.NaN false Increment |> ignore))
+                        check "Sub.tryTimer returns the local invalid-value error"
+                            (invalidIs Error.ErrorInvalidValue
+                                (Sub.tryTimer dispatch -1.0 false Increment))
+                        check "Sub.tryTimer returns invalid-value for NaN"
+                            (invalidIs Error.ErrorInvalidValue
+                                (Sub.tryTimer dispatch Double.NaN false Increment))
+                        check "Sub.tryTimer preserves a stale Raven error"
+                            (ignore (Error.getLast ())
+                             Raven.Raw.Rwidget_set_tooltip(
+                                 Raven.Raw.R_INVALID_ID, "elmish.stale.timer")
+                             let result = Sub.tryTimer dispatch Double.NaN false Increment
+                             let stalePreserved =
+                                 match Error.getLast () with
+                                 | Some error ->
+                                     error.Code = ErrorCode.Known Error.ErrorInvalidId
+                                 | None -> false
+                             invalidIs Error.ErrorInvalidValue result && stalePreserved)
+                        check "Sub.tryTimer accepts a zero interval"
+                            (match Sub.tryTimer dispatch 0.0 false Increment with
+                             | Ok subscription ->
+                                 subscription.Dispose()
+                                 true
+                             | Error _ -> false)
+                        check "Sub.tryTimer returns a subscription on success"
+                            (match Sub.tryTimer dispatch 10.0 false Increment with
+                             | Ok subscription ->
+                                 subscription.Dispose()
+                                 true
+                             | Error _ -> false)
+                        check "Sub.tryTimer negative interval off the UI thread returns ErrorInvalidValue"
+                            (let result =
+                                System.Threading.Tasks.Task.Run(fun () ->
+                                    Sub.tryTimer dispatch -1.0 false Increment).Result
+                             invalidIs Error.ErrorInvalidValue result)
+                        check "Sub.tryTimer NaN interval off the UI thread returns ErrorInvalidValue"
+                            (let result =
+                                System.Threading.Tasks.Task.Run(fun () ->
+                                    Sub.tryTimer dispatch Double.NaN false Increment).Result
+                             invalidIs Error.ErrorInvalidValue result)
+                        check "Sub.tryTimer zero interval off the UI thread returns ErrorWrongThread"
+                            (let result =
+                                System.Threading.Tasks.Task.Run(fun () ->
+                                    Sub.tryTimer dispatch 0.0 false Increment).Result
+                             invalidIs Error.ErrorWrongThread result)
+                        check "Sub.tryTimer from another thread returns ErrorWrongThread"
+                            (let result =
+                                System.Threading.Tasks.Task.Run(fun () ->
+                                    Sub.tryTimer dispatch 10.0 false Increment).Result
+                             invalidIs Error.ErrorWrongThread result)
+                        check "Sub.tryTimer guard preserves a stale Raven error"
+                            (ignore (Error.getLast ())
+                             Raven.Raw.Rwidget_set_tooltip(
+                                 Raven.Raw.R_INVALID_ID, "elmish.stale.thread")
+                             let result =
+                                 System.Threading.Tasks.Task.Run(fun () ->
+                                     Sub.tryTimer dispatch 10.0 false Increment).Result
+                             let stalePreserved =
+                                 match Error.getLast () with
+                                 | Some error ->
+                                     error.Code = ErrorCode.Known Error.ErrorInvalidId
+                                 | None -> false
+                             invalidIs Error.ErrorWrongThread result && stalePreserved)
+                        check "Sub.timer from another thread raises"
+                            (System.Threading.Tasks.Task.Run(fun () ->
+                                try
+                                    Sub.timer dispatch 10.0 false Increment |> ignore
+                                    false
+                                with :? InvalidOperationException -> true).Result))))
+
+            runTest "Sub.tryTimer fires and disposal stops it" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let received = ResizeArray<Msg>()
+                        let dispatch : Dispatch<Msg> = fun message -> received.Add message
+                        let oneShot =
+                            match Sub.tryTimer dispatch 0.005 false (Faulted "once") with
+                            | Ok subscription -> subscription
+                            | Error error -> failwith (Error.toString error)
+                        let deadline = DateTime.UtcNow.AddSeconds 2.0
+                        while received.Count = 0 && DateTime.UtcNow < deadline do
+                            Core.waitFrame 0.01 |> ignore
+                        Core.waitFrame 0.01 |> ignore
+                        check "one-shot timer fires once with its message"
+                            (received.Count = 1 && received[0] = Faulted "once")
+                        oneShot.Dispose()
+                        oneShot.Dispose()
+                        let afterOneShot = received.Count
+                        let pauseUntil = DateTime.UtcNow.AddMilliseconds 50.0
+                        while DateTime.UtcNow < pauseUntil do
+                            Thread.Sleep 2
+                            Core.waitFrame 0.005 |> ignore
+                        check "disposing a one-shot timer is idempotent and inert"
+                            (received.Count = afterOneShot)
+
+                        let repeatingMessages = ResizeArray<Msg>()
+                        let repeatingDispatch : Dispatch<Msg> =
+                            fun message -> repeatingMessages.Add message
+                        let repeating =
+                            match Sub.tryTimer repeatingDispatch 0.005 true Increment with
+                            | Ok subscription -> subscription
+                            | Error error -> failwith (Error.toString error)
+                        let repeatDeadline = DateTime.UtcNow.AddSeconds 2.0
+                        while repeatingMessages.Count < 2
+                              && DateTime.UtcNow < repeatDeadline do
+                            Core.waitFrame 0.01 |> ignore
+                        check "repeating timer fires repeatedly"
+                            (repeatingMessages.Count >= 2
+                             && repeatingMessages |> Seq.forall ((=) Increment))
+                        repeating.Dispose()
+                        repeating.Dispose()
+                        let afterRepeating = repeatingMessages.Count
+                        let stopUntil = DateTime.UtcNow.AddMilliseconds 50.0
+                        while DateTime.UtcNow < stopUntil do
+                            Thread.Sleep 2
+                            Core.waitFrame 0.005 |> ignore
+                        check "disposing a repeating timer stops further fires"
+                            (repeatingMessages.Count = afterRepeating))))
+
+            runTest "live subscription keeps the old binding until resubscribe succeeds" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let first = addChild root WidgetType.Button "refresh.button"
+                        pump ()
+                        let reference = WidgetRef(window, "refresh.button")
+                        let mutable failNext = false
+                        let mutable disposedCount = 0
+                        let live =
+                            Sub.TestHooks.live reference (fun _ ->
+                                if failNext then failwith "resubscribe failed"
+                                { new IDisposable with
+                                    member _.Dispose() = disposedCount <- disposedCount + 1 })
+                        let liveInterface = live :?> ILiveSubscription
+                        Widget.destroy first
+                        let _second = addChild root WidgetType.Button "refresh.button"
+                        pump ()
+                        failNext <- true
+                        liveInterface.Refresh()
+                        check "failed resubscribe keeps the old binding"
+                            (disposedCount = 0)
+                        failNext <- false
+                        liveInterface.Refresh()
+                        check "successful resubscribe replaces and disposes the old binding"
+                            (disposedCount = 1)
+                        live.Dispose()
+                        check "disposing the live subscription releases the new binding"
+                            (disposedCount = 2))))
         finally
             Core.shutdown ()
+
+        runTest "Sub.tryTimer before init returns ErrorInvalidOperation" (fun () ->
+            let dispatch : Dispatch<Msg> = fun _ -> ()
+            let invalidIs (code: Raven.Types.Error)
+                (result: Result<IDisposable, RavenError>) =
+                match result with
+                | Error error -> error.Code = ErrorCode.Known code
+                | Ok subscription ->
+                    subscription.Dispose()
+                    false
+            check "Sub.tryTimer negative interval before init returns ErrorInvalidValue"
+                (invalidIs Error.ErrorInvalidValue
+                    (Sub.tryTimer dispatch -1.0 false Increment))
+            check "Sub.tryTimer NaN interval before init returns ErrorInvalidValue"
+                (invalidIs Error.ErrorInvalidValue
+                    (Sub.tryTimer dispatch Double.NaN false Increment))
+            check "Sub.tryTimer zero interval before init returns ErrorInvalidOperation"
+                (invalidIs Error.ErrorInvalidOperation
+                    (Sub.tryTimer dispatch 0.0 false Increment))
+            check "Sub.tryTimer before init returns ErrorInvalidOperation"
+                (invalidIs Error.ErrorInvalidOperation
+                    (Sub.tryTimer dispatch 10.0 false Increment))
+            let timerRaised =
+                try
+                    Sub.timer dispatch 10.0 false Increment |> ignore
+                    false
+                with :? InvalidOperationException -> true
+            check "Sub.timer before init raises InvalidOperationException" timerRaised)
 
         if failures = 0 then
             printfn "raven Elmish tests: all checks passed"

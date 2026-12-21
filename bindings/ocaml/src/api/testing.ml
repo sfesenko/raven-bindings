@@ -1,7 +1,8 @@
 (* The idiomatic Testing module: the generated wrappers. *)
 include Testing_generated
 
-(* Invoke a callback the null backend cannot produce. *)
+(* Invoke a callback the null backend cannot produce without side effects:
+   the close callback sees null user data and only returns its decision. *)
 let test_event_close window =
   if not (Internal.is_valid_window window) then true
   else
@@ -31,3 +32,16 @@ let test_event_reload path ok =
 let test_event_count () = Event_registry.count ()
 
 let test_event_prune () = Event_registry.prune ()
+
+let test_window_close_hook_count () = Internal.window_close_hook_count ()
+
+let test_window_close_hook_weak window =
+  let raw = Internal.window_to_rid window in
+  if not (Internal.is_valid_rid raw) then None
+  else
+    match Internal.window_close_hook_callback_raw raw with
+    | None -> None
+    | Some callback ->
+        let weak = Weak.create 1 in
+        Weak.set weak 0 (Some (Obj.repr callback));
+        Some weak

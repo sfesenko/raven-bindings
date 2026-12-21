@@ -27,19 +27,18 @@ type Window =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new Window ((epoch <<< 32) ||| uint64 value)
     /// Destroys the owned native object once and invalidates this
-    /// handle locally; repeated disposal is safe and makes later
-    /// calls on this handle inert.
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
     member this.Dispose() =
         let packed = this.value
         if packed <> 0UL then
             let current = this.IsCurrent
-            this.value <- 0UL
-            if current then
-                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Window packed (uint32 packed)
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Window packed (uint32 packed) then
+                this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
 
-/// A widget handle. Dispose destroys the widget and its subtree; use it only for a root widget returned by a creator, not for a borrowed child.
+/// A widget or TreeView item handle. Dispose destroys the widget/item and its descendants; use it only for a root widget returned by a creator, not for a borrowed child.
 [<Struct>]
 type Widget =
     val mutable private value : uint64
@@ -60,15 +59,14 @@ type Widget =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new Widget ((epoch <<< 32) ||| uint64 value)
     /// Destroys the owned native object once and invalidates this
-    /// handle locally; repeated disposal is safe and makes later
-    /// calls on this handle inert.
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
     member this.Dispose() =
         let packed = this.value
         if packed <> 0UL then
             let current = this.IsCurrent
-            this.value <- 0UL
-            if current then
-                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Widget packed (uint32 packed)
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Widget packed (uint32 packed) then
+                this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
 
@@ -93,15 +91,14 @@ type Font =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new Font ((epoch <<< 32) ||| uint64 value)
     /// Destroys the owned native object once and invalidates this
-    /// handle locally; repeated disposal is safe and makes later
-    /// calls on this handle inert.
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
     member this.Dispose() =
         let packed = this.value
         if packed <> 0UL then
             let current = this.IsCurrent
-            this.value <- 0UL
-            if current then
-                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Font packed (uint32 packed)
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Font packed (uint32 packed) then
+                this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
 
@@ -126,15 +123,14 @@ type Texture =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new Texture ((epoch <<< 32) ||| uint64 value)
     /// Destroys the owned native object once and invalidates this
-    /// handle locally; repeated disposal is safe and makes later
-    /// calls on this handle inert.
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
     member this.Dispose() =
         let packed = this.value
         if packed <> 0UL then
             let current = this.IsCurrent
-            this.value <- 0UL
-            if current then
-                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Texture packed (uint32 packed)
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Texture packed (uint32 packed) then
+                this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
 
@@ -159,15 +155,14 @@ type Document =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new Document ((epoch <<< 32) ||| uint64 value)
     /// Destroys the owned native object once and invalidates this
-    /// handle locally; repeated disposal is safe and makes later
-    /// calls on this handle inert.
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
     member this.Dispose() =
         let packed = this.value
         if packed <> 0UL then
             let current = this.IsCurrent
-            this.value <- 0UL
-            if current then
-                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Document packed (uint32 packed)
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Document packed (uint32 packed) then
+                this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
 
@@ -213,15 +208,14 @@ type Shader =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new Shader ((epoch <<< 32) ||| uint64 value)
     /// Destroys the owned native object once and invalidates this
-    /// handle locally; repeated disposal is safe and makes later
-    /// calls on this handle inert.
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
     member this.Dispose() =
         let packed = this.value
         if packed <> 0UL then
             let current = this.IsCurrent
-            this.value <- 0UL
-            if current then
-                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Shader packed (uint32 packed)
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Shader packed (uint32 packed) then
+                this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
 
@@ -246,15 +240,14 @@ type Resource =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new Resource ((epoch <<< 32) ||| uint64 value)
     /// Destroys the owned native object once and invalidates this
-    /// handle locally; repeated disposal is safe and makes later
-    /// calls on this handle inert.
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
     member this.Dispose() =
         let packed = this.value
         if packed <> 0UL then
             let current = this.IsCurrent
-            this.value <- 0UL
-            if current then
-                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Resource packed (uint32 packed)
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Resource packed (uint32 packed) then
+                this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
 
@@ -279,15 +272,14 @@ type Timer =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new Timer ((epoch <<< 32) ||| uint64 value)
     /// Destroys the owned native object once and invalidates this
-    /// handle locally; repeated disposal is safe and makes later
-    /// calls on this handle inert.
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
     member this.Dispose() =
         let packed = this.value
         if packed <> 0UL then
             let current = this.IsCurrent
-            this.value <- 0UL
-            if current then
-                Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Timer packed (uint32 packed)
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.Timer packed (uint32 packed) then
+                this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
 
@@ -1766,6 +1758,55 @@ type GoldenStatus =
     | Missing = 2980
     /// The window could not be captured, or a file could not be read or written.
     | Failed = 2981
+
+/// ErrorCode, including values newer headers may add.
+type ErrorCode =
+    | Known of Error
+    | Unknown of int
+
+[<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
+module ErrorCode =
+    let ofInt (value: int) : ErrorCode =
+        match value with
+        | 112 -> Known Error.NoError
+        | 113 -> Known Error.ErrorInvalidId
+        | 114 -> Known Error.ErrorInvalidEnum
+        | 115 -> Known Error.ErrorInvalidValue
+        | 116 -> Known Error.ErrorInvalidOperation
+        | 117 -> Known Error.ErrorBackend
+        | 118 -> Known Error.ErrorPlatform
+        | 119 -> Known Error.ErrorOutOfMemory
+        | 120 -> Known Error.ErrorInvalidFileFormat
+        | 121 -> Known Error.ErrorFileNotFound
+        | 122 -> Known Error.ErrorXml
+        | 123 -> Known Error.ErrorWrongThread
+        | 124 -> Known Error.ErrorScript
+        | value -> Unknown value
+
+    let toInt (value: ErrorCode) : int =
+        match value with
+        | Known known -> int known
+        | Unknown value -> value
+
+/// ErrorSeverity, including values newer headers may add.
+type ErrorSeverity =
+    | Known of Severity
+    | Unknown of int
+
+[<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
+module ErrorSeverity =
+    let ofInt (value: int) : ErrorSeverity =
+        match value with
+        | 128 -> Known Severity.WeakWarning
+        | 129 -> Known Severity.Warning
+        | 130 -> Known Severity.Error
+        | 131 -> Known Severity.Fatal
+        | value -> Unknown value
+
+    let toInt (value: ErrorSeverity) : int =
+        match value with
+        | Known known -> int known
+        | Unknown value -> value
 
 /// A kind of file in a file dialog (Raven.Raw.FileFilter keeps the
 /// native structure).

@@ -1,9 +1,11 @@
 (* The idiomatic Testing module: the generated wrappers. *)
 include module type of Testing_generated
 
-(** Invoke the callback installed by [Events.Window.on_close], if any.
-    [true] lets the close through, which is also the answer when no
-    subscription is installed. *)
+(** Invoke the callback installed by [Events.Window.on_close], if any, and
+    return its decision without side effects: [true] lets the close through,
+    which is also the answer when no subscription is installed. The window
+    is not closed, pruned or otherwise mutated; a real [Window.close] or
+    [Window.destroy] is still needed afterwards. *)
 val test_event_close : Types.window -> bool
 
 (** Invoke the callback installed by [Events.Core.on_device_reset], if any. *)
@@ -17,3 +19,13 @@ val test_event_count : unit -> int
 
 (** Runs the event registry prune now on the UI thread; for tests. *)
 val test_event_prune : unit -> unit
+
+(** The number of retained default window-close hooks (installed or waiting
+    for a safe release point); for tests. *)
+val test_window_close_hook_count : unit -> int
+
+(** A weak pointer to the default window-close hook closure currently
+    installed for [window], or [None] when none is retained (for example after
+    [Events.Window.on_close] replaced it). Lets tests observe closure identity
+    and collection without keeping the closure alive; for tests. *)
+val test_window_close_hook_weak : Types.window -> Obj.t Weak.t option

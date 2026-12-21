@@ -340,4 +340,113 @@ return function(h)
 			h.eq(app._frame, nil, "frame callback cleared")
 		end
 	end)
+
+	h.test("window value validation runs after wrapper and session checks", function()
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local win = app:window(XML)
+			win:destroy()
+			h.raises(function() win.content = 5 end, "gone")
+			h.raises(function() win.title = 5 end, "gone")
+			local closed = app:window(XML)
+			app:shutdown()
+			h.raises(function() closed.content = 5 end, "gone")
+			h.raises(function() closed.title = "closed" end, "gone")
+		end)
+	end)
+
+	h.test("window content rejects primitives, destroyed widgets and Window wrappers", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local win = app:window(XML)
+			local content = assert(win.content)
+			local content_id = content.id
+			local other = app:window(XML)
+			local doomed = app:wrap(raw.Rlabel_create("doomed"))
+			doomed:destroy()
+			raw.Rwidget_set_tooltip(raw.R_INVALID_ID, "phase3.stale.content")
+			h.raises(function() win.content = 5 end, "widget of this App session")
+			h.raises(function() win.content = "label" end, "widget of this App session")
+			h.raises(function() win.content = true end, "widget of this App session")
+			h.raises(function() win.content = doomed end, "widget of this App session")
+			h.raises(function() win.content = other end, "widget of this App session")
+			h.raises(function() win.content = {} end, "widget of this App session")
+			h.eq(win.content, content, "old content kept after rejected assignments")
+			h.eq(content:is_valid(), true, "old content remains valid")
+			h.eq(app._wrappers[content_id], content, "old content wrapper kept")
+			h.eq(app._to_free[1], nil, "no callback queued by rejected content")
+			local stale = app:last_error()
+			assert(stale and stale.code == "R_ERROR_INVALID_ID",
+				"content rejection preserves stale error")
+		end)
+	end)
+
+	h.test("window content replacement keeps the new widget subtree and its callbacks", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local win = app:window(XML)
+			local old = assert(win.content)
+			local old_button = assert(win:find("button"))
+			local old_ids = { old.id, old_button.id }
+			old_button:on_click(function() end)
+
+			local new_box = app:wrap(raw.Rwidget_create(raw.R_WIDGET_VBOX))
+			local new_button = app:wrap(raw.Rbutton_create("kept"))
+			h.eq(raw.Rwidget_add_child(new_box.id, new_button.id) ~= 0, true, "new subtree built")
+			local new_box_id, new_button_id = new_box.id, new_button.id
+			local clicks = 0
+			new_button:on_click(function() clicks = clicks + 1 end)
+
+			win.content = new_box
+			h.eq(win.content, new_box, "new container is content")
+			h.eq(new_box:is_valid(), true, "new container survives")
+			h.eq(new_button:is_valid(), true, "new descendant survives")
+			h.eq(new_button.parent, new_box, "new descendant stays attached")
+			h.eq(app._wrappers[new_box_id], new_box, "new container wrapper kept")
+			h.eq(app._wrappers[new_button_id], new_button, "new child wrapper kept")
+			h.eq(app._callbacks[new_button_id] ~= nil, true, "new child callback kept")
+			for _, id in ipairs(old_ids) do
+				h.eq(app._wrappers[id], nil, "old subtree wrapper pruned")
+				h.eq(app._callbacks[id], nil, "old subtree callback pruned")
+			end
+			h.eq(old:is_valid(), false, "old root invalid")
+			app:step(0)
+			h.eq(#app._to_free, 0, "old callbacks drained")
+			h.eq(clicks, 0, "new callback not fired by replacement")
+		end)
+	end)
+
+	h.test("refused native content replacement leaves the old tree and error slot untouched", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local win = app:window(XML)
+			local old = assert(win.content)
+			local old_button = assert(win:find("button"))
+			local old_id, old_button_id = old.id, old_button.id
+			old_button:on_click(function() end)
+			local replacement = app:wrap(raw.Rbutton_create("replacement"))
+			local replacement_id = replacement.id
+
+			local original = raw.Rwindow_set_content
+			local ok, err = pcall(function()
+				raw.Rwindow_set_content = function() end
+				raw.Rwidget_set_tooltip(raw.R_INVALID_ID, "phase3.stale.content.refusal")
+				win.content = replacement
+			end)
+			raw.Rwindow_set_content = original
+			if not ok then error(err, 0) end
+
+			h.eq(win.content, old, "old content still attached after native no-op")
+			h.eq(old:is_valid(), true, "old root still valid")
+			h.eq(old_button:is_valid(), true, "old child still valid")
+			h.eq(app._wrappers[old_id], old, "old root wrapper kept")
+			h.eq(app._wrappers[old_button_id], old_button, "old child wrapper kept")
+			h.eq(app._callbacks[old_button_id] ~= nil, true, "old child callback kept")
+			h.eq(replacement:is_valid(), true, "new widget itself remains valid")
+			h.eq(app._wrappers[replacement_id], replacement, "new widget wrapper unchanged")
+			h.eq(#app._to_free, 0, "nothing queued for release on refusal")
+			local stale = app:last_error()
+			assert(stale and stale.code == "R_ERROR_INVALID_ID",
+				"native no-op leaves error slot untouched")
+		end)
+	end)
 end
