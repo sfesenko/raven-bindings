@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -211,6 +212,269 @@ class OcamlApiTablesTest(unittest.TestCase):
                 gen_ocaml.check_nullable_tables(self.api)
         finally:
             gen_ocaml.NULLABLE_CSTR_ARGS.add(entry)
+
+    def test_internal_unsigned_conversion_bounds(self):
+        path = os.path.join(ROOT, "bindings", "ocaml", "src", "api",
+                            "internal.ml")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertNotIn("value > max_int", text)
+        self.assertNotIn("event_window_close", text)
+        self.assertNotIn("event_core_device_reset", text)
+        self.assertNotIn("event_xml_reload", text)
+        start = text.index("let size_t_of_int")
+        end = text.index("(* Called by the generated destroy", start)
+        section = text[start:end]
+        self.assertIn("if value < 0 then", section)
+        self.assertIn(
+            "Unsigned.Size_t.compare value (Unsigned.Size_t.of_int max_int) > 0",
+            section)
+        self.assertIn(
+            "Unsigned.UInt64.compare value (Unsigned.UInt64.of_int max_int) > 0",
+            section)
+        self.assertIn("let int_of_size_t", section)
+        self.assertIn("let int_of_uint64", section)
+
+    def test_typed_elsewhere_callback_cannot_get_generated_wrapper(self):
+        original = gen_ocaml.idiomatic_function
+        target = "Rbutton_set_clicked_callback"
+        self.assertIn(target, gen_ocaml.OCAML_TYPED_ELSEWHERE)
+
+        def fake(api, file, function):
+            if function.name == target:
+                return {"name": "fake"}
+            return original(api, file, function)
+
+        with mock.patch.object(gen_ocaml, "idiomatic_function",
+                               side_effect=fake):
+            with self.assertRaisesRegex(ValueError, target):
+                gen_ocaml.validate_callback_inventory(self.api)
+
+    def test_typed_elsewhere_source_references_are_validated(self):
+        with mock.patch.dict(
+                gen_ocaml.OCAML_TYPED_ELSEWHERE,
+                {"Raction_bind": "Missing.ml action_bind"}):
+            with self.assertRaisesRegex(ValueError, "Missing.ml"):
+                gen_ocaml.validate_callback_inventory(self.api)
+        with mock.patch.dict(
+                gen_ocaml.OCAML_TYPED_ELSEWHERE,
+                {"Raction_bind": "Events.ml"}):
+            with self.assertRaisesRegex(ValueError, "Raction_bind"):
+                gen_ocaml.validate_callback_inventory(self.api)
+
+    def test_size_t_and_uint64_wrappers(self):
+        set_size = self.idiomatic("controls", "Rmap_view_set_cache_size")
+        self.assertIsNotNone(set_size)
+        self.assertEqual(
+            set_size["params"],
+            [("map", "Types.widget", None), ("bytes", "int", None)])
+        self.assertEqual(set_size["result"], "unit")
+        self.assertEqual(
+            set_size["pre"],
+            ['let bytes = Internal.size_t_of_int ~what:"Rmap_view_set_cache_size" bytes in'])
+        self.assertEqual(
+            set_size["call_args"],
+            [(None, "Internal.widget_raw_rid map"), (None, "bytes")])
+        text = "\n".join(gen_ocaml.render_idiomatic(
+            self.api, self.function("Rmap_view_set_cache_size"), set_size))
+        self.assertIn("Internal.size_t_of_int", text)
+        self.assertIn("Raw_controls.rmap_view_set_cache_size", text)
+        self.assertLess(text.index("Internal.size_t_of_int"),
+                        text.index("Internal.is_valid_widget"))
+        self.assertLess(text.index("Internal.is_valid_widget"),
+                        text.index("Raw_controls.rmap_view_set_cache_size"))
+
+        usage = self.idiomatic("controls", "Rmap_view_get_cache_usage")
+        self.assertIsNotNone(usage)
+        self.assertEqual(usage["params"], [("map", "Types.widget", None)])
+        self.assertEqual(usage["result"], "int")
+        text = "\n".join(gen_ocaml.render_idiomatic(
+            self.api, self.function("Rmap_view_get_cache_usage"), usage))
+        self.assertIn("Internal.int_of_size_t", text)
+        self.assertIn('if not ((Internal.is_valid_widget map)) then 0', text)
+        self.assertLess(text.index("Raw_controls.rmap_view_get_cache_usage"),
+                        text.index("Internal.int_of_size_t"))
+
+        limits = self.idiomatic("script", "Rscript_set_limits")
+        self.assertIsNotNone(limits)
+        self.assertEqual(
+            [param[:2] for param in limits["params"]],
+            [("max_instructions", "int"), ("max_depth", "int"),
+             ("max_memory", "int")])
+        self.assertEqual(
+            [param[2] for param in limits["params"]],
+            ["max_instructions", "max_depth", "max_memory"])
+        self.assertEqual(limits["result"], "unit")
+        self.assertEqual(
+            limits["pre"],
+            ['let max_memory = Internal.size_t_of_int ~what:"Rscript_set_limits" max_memory in'])
+        text = "\n".join(gen_ocaml.render_idiomatic(
+            self.api, self.function("Rscript_set_limits"), limits))
+        self.assertIn("(Unsigned.UInt32.of_int max_instructions)", text)
+        self.assertIn("(max_memory)", text)
+        self.assertNotIn("~max_instructions:", text.split("Raw_script.rscript_set_limits", 1)[1])
+        self.assertLess(text.index("Internal.size_t_of_int"),
+                        text.index("Raw_script.rscript_set_limits"))
+
+    def test_size_t_raw_types_stay_unsigned(self):
+        set_size = self.function("Rmap_view_set_cache_size")
+        params = {p.name: p for p in set_size.params}
+        self.assertEqual(
+            gen_ocaml.type_expr(self.api, params["bytes"].ctype, "arg",
+                                set_size.name, "bytes"),
+            "Unsigned.size_t")
+        usage = self.function("Rmap_view_get_cache_usage")
+        self.assertEqual(
+            gen_ocaml.type_expr(self.api, usage.ret, "return", usage.name),
+            "Unsigned.size_t")
+        limits = self.function("Rscript_set_limits")
+        params = {p.name: p for p in limits.params}
+        self.assertEqual(
+            gen_ocaml.type_expr(self.api, params["max_memory"].ctype, "arg",
+                                limits.name, "max_memory"),
+            "Unsigned.size_t")
+        self.assertIn("val rmap_view_set_cache_size : rid -> Unsigned.size_t -> unit",
+                      gen_ocaml.emit_interface(self.api, "controls",
+                                               [set_size]))
+        self.assertIn("val rmap_view_get_cache_usage : rid -> Unsigned.size_t",
+                      gen_ocaml.emit_interface(self.api, "controls", [usage]))
+        self.assertIn(
+            "val rscript_set_limits : Unsigned.uint32 -> int -> Unsigned.size_t -> unit",
+            gen_ocaml.emit_interface(self.api, "script", [limits]))
+
+    def test_synthetic_uint64_wrapper_checks_argument_and_result(self):
+        f = cparse.Function(
+            "Rscript_probe_uint64", "uint64_t",
+            [cparse.Param("uint64_t", "value")], "", "")
+        wrapper = gen_ocaml.idiomatic_function(self.api, "script", f)
+        self.assertIsNotNone(wrapper)
+        self.assertEqual(wrapper["params"], [("value", "int", None)])
+        self.assertEqual(wrapper["result"], "int")
+        self.assertEqual(
+            wrapper["pre"],
+            ['let value = Internal.uint64_of_int ~what:"Rscript_probe_uint64" value in'])
+        text = "\n".join(gen_ocaml.render_idiomatic(self.api, f, wrapper))
+        self.assertIn("Internal.uint64_of_int ~what:\"Rscript_probe_uint64\" value", text)
+        self.assertIn("Internal.int_of_uint64 ~what:\"Rscript_probe_uint64\" raw_value", text)
+        self.assertLess(text.index("Internal.uint64_of_int"),
+                        text.index("Raw_script.rscript_probe_uint64"))
+        self.assertLess(text.index("Raw_script.rscript_probe_uint64"),
+                        text.index("Internal.int_of_uint64"))
+
+    def test_synthetic_uint64_out_parameter_converts_result(self):
+        f = cparse.Function(
+            "Rscript_probe_out_uint64", "int",
+            [cparse.Param("uint64_t*", "size")], "", "")
+        wrapper = gen_ocaml.idiomatic_function(self.api, "script", f)
+        self.assertIsNotNone(wrapper)
+        self.assertEqual(wrapper["result"], "int * int")
+        self.assertIn('Internal.int_of_uint64 ~what:"Rscript_probe_out_uint64"',
+                      "\n".join(gen_ocaml.render_idiomatic(self.api, f, wrapper)))
+
+    def test_stale_handle_defaults_for_converted_numeric_results(self):
+        self.assertEqual(gen_ocaml.ocaml_default_expr("int", "Rexample"), "0")
+        usage = self.idiomatic("controls", "Rmap_view_get_cache_usage")
+        self.assertEqual(gen_ocaml.ocaml_default_expr(usage["result"], "Rmap_view_get_cache_usage"),
+                         "0")
+
+    def test_handle_metadata_drives_types_and_internal_module(self):
+        metadata = gen_ocaml.HANDLE_METADATA
+        snapshot = list(metadata.items())
+        try:
+            metadata["probe"] = {
+                "doc": "A probe handle.\nSecond line.",
+                "ocaml_type": "probe",
+            }
+            mli = gen_ocaml.emit_idiomatic_types_mli(self.api)
+            ml = gen_ocaml.emit_idiomatic_types_ml(self.api)
+            internal = gen_ocaml.emit_internal_handles(self.api)
+            self.assertIn("(** A probe handle.\n    Second line. *)", mli)
+            self.assertIn("type probe", mli)
+            self.assertIn("val equal_probe : probe -> probe -> bool", mli)
+            self.assertIn("val hash_probe : probe -> int", mli)
+            self.assertIn("type probe", ml)
+            self.assertIn('external probe_to_packed : probe -> int = "%identity"', ml)
+            self.assertIn("let equal_probe left right", ml)
+            self.assertIn('external probe_to_packed : Types.probe -> int = "%identity"',
+                          internal)
+            self.assertIn('external probe_of_packed : int -> Types.probe = "%identity"',
+                          internal)
+            self.assertIn("let destroyed_probes = Atomic.make Packed_set.empty", internal)
+            self.assertIn("destroyed_probes;", internal)
+            self.assertIn("let probe_of_rid rid = probe_of_packed (handle_of_rid rid)",
+                          internal)
+            self.assertIn("let probe_to_rid handle =", internal)
+            self.assertIn("rid_of_packed_with destroyed_probes (probe_to_packed handle)",
+                          internal)
+            self.assertIn("let probe_raw_rid handle =", internal)
+            self.assertIn("let is_valid_probe handle =", internal)
+            self.assertIn("let mark_probe_destroyed handle =", internal)
+
+            metadata["probe"]["doc"] = "A changed probe handle."
+            changed = gen_ocaml.emit_idiomatic_types_mli(self.api)
+            self.assertIn("(** A changed probe handle. *)", changed)
+            self.assertNotIn("A probe handle.", changed)
+
+            del metadata["probe"]
+            removed_mli = gen_ocaml.emit_idiomatic_types_mli(self.api)
+            removed_ml = gen_ocaml.emit_idiomatic_types_ml(self.api)
+            removed_internal = gen_ocaml.emit_internal_handles(self.api)
+            for text in (removed_mli, removed_ml, removed_internal):
+                self.assertNotIn("probe", text)
+        finally:
+            metadata.clear()
+            metadata.update(snapshot)
+
+    def test_handle_metadata_is_validated(self):
+        metadata = gen_ocaml.HANDLE_METADATA
+        snapshot = list(metadata.items())
+        try:
+            metadata["bad"] = {"doc": "No type."}
+            with self.assertRaises(ValueError):
+                gen_ocaml.validate_handle_metadata()
+            metadata["bad"] = {"doc": "Duplicate.", "ocaml_type": "window"}
+            with self.assertRaises(ValueError):
+                gen_ocaml.validate_handle_metadata()
+            metadata["bad"] = {"doc": "", "ocaml_type": "bad"}
+            with self.assertRaises(ValueError):
+                gen_ocaml.validate_handle_metadata()
+        finally:
+            metadata.clear()
+            metadata.update(snapshot)
+
+    def test_generated_handle_modules_match_the_table(self):
+        base = os.path.join(ROOT, "bindings", "ocaml", "src", "api")
+        with open(os.path.join(base, "types.ml"), encoding="utf-8") as handle:
+            types_ml = handle.read()
+        with open(os.path.join(base, "types.mli"), encoding="utf-8") as handle:
+            types_mli = handle.read()
+        with open(os.path.join(base, "internal_handles.ml"), encoding="utf-8") as handle:
+            internal = handle.read()
+        with open(os.path.join(base, "internal.ml"), encoding="utf-8") as handle:
+            self.assertIn("include Internal_handles", handle.read())
+        for kind, data in gen_ocaml.HANDLE_METADATA.items():
+            ocaml_type = data["ocaml_type"]
+            self.assertIn("type %s" % ocaml_type, types_mli)
+            self.assertIn("type %s" % ocaml_type, types_ml)
+            self.assertIn("val equal_%s : %s -> %s -> bool"
+                          % (kind, ocaml_type, ocaml_type), types_mli)
+            self.assertIn("val hash_%s : %s -> int" % (kind, ocaml_type), types_mli)
+            self.assertIn('external %s_to_packed : %s -> int = "%%identity"'
+                          % (kind, ocaml_type), types_ml)
+            self.assertIn("let equal_%s left right" % kind, types_ml)
+            self.assertIn("let hash_%s value" % kind, types_ml)
+            self.assertIn('external %s_to_packed : Types.%s -> int = "%%identity"'
+                          % (kind, ocaml_type), internal)
+            self.assertIn('external %s_of_packed : int -> Types.%s = "%%identity"'
+                          % (kind, ocaml_type), internal)
+            self.assertIn("let destroyed_%ss = Atomic.make Packed_set.empty" % kind,
+                          internal)
+            self.assertIn("let %s_of_rid rid = %s_of_packed (handle_of_rid rid)"
+                          % (kind, kind), internal)
+            self.assertIn("let %s_to_rid handle =" % kind, internal)
+            self.assertIn("let %s_raw_rid handle =" % kind, internal)
+            self.assertIn("let is_valid_%s handle =" % kind, internal)
+            self.assertIn("let mark_%s_destroyed handle =" % kind, internal)
 
 
 if __name__ == "__main__":

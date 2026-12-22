@@ -9,8 +9,10 @@ Two layers in the core package:
 - **`Raven.Raw`** — the complete application C API generated from the headers:
   functions, structures, enums and callback delegates under their C names. Use
   it for the long tail: raw pointer/struct APIs, the viewport-draw callback and
-  platform internals. `raven_vulkan.h`, `raven_backend.h` and
-  `raven_emscripten.h` are C only and are not bound.
+  platform internals. Four headers are C only and are not bound:
+  `raven_vulkan.h` and `raven_backend.h` (included by `Raven.h` but skipped)
+  and `raven_emscripten.h` and `raven_android.h` (platform entry points not
+  included by `Raven.h`).
 
 `src/Generated/Raw.fs` (P/Invoke), `src/Generated/Api.fs` (typed handles and
 enums), `src/Generated/PublicApi.fs` (typed modules) and
@@ -276,8 +278,18 @@ records or copied text. Callbacks whose C return decides whether Raven consumes
 the event return `bool`; managed failures become “do not consume”, and a
 window-close exception keeps the window open.
 
-`Rviewport_set_draw_callback` is the one raw-only callback setter; use
-`Raven.Raw` directly if you need it.
+The generated event table covers the common widget/window callbacks. Other
+callback-taking functions have typed wrappers elsewhere: `Action.bind`,
+`Action.bindWithParameters` and `Action.setDefaultHandler`,
+`DeviceFiles.openFileAsync`/`saveFileAsync`/`exportFileAsync`/
+`selectFolderAsync`, `Error.setCallback`, `Custom.onPaint`/`Custom.onMeasure`,
+`CoreImpl.timerStart`, and `UiDispatcher.post` (an internal helper). The
+remaining callback-taking functions are explicitly recorded as raw-only
+(including `Rviewport_set_draw_callback`, one-shot device/permission/share
+callbacks, virtual list/table/tile data callbacks, `Rtask_run_async`,
+`Rparallel_for`, dialogs/popups, notification fallback, run-javascript,
+float-window, accessibility press, XML tag registration and external drag);
+use `Raven.Raw` directly for those.
 
 `CoreEvents.onDeviceReset` runs after the GPU device was lost and resources
 were rebuilt; recreate large pixel-backed textures there.

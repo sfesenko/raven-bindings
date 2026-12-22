@@ -1,5 +1,6 @@
 """The F# event table must account for every raw callback setter."""
 
+import contextlib
 import os
 import sys
 import unittest
@@ -13,14 +14,75 @@ import cparse  # noqa: E402
 import gen_fsharp  # noqa: E402
 
 RAW_ONLY = {
-    "Rviewport_set_draw_callback": "raw RViewportDrawInfo*; typed viewport drawing is out of scope",
+    'Rcamera_take_photo':
+        'device camera one-shot callback; result and picked-file data are not wrapped by the typed F# API, so use Raven.Raw directly',
+    'Rdialog_open':
+        'dialog closed callback; Dialogs typed API is synchronous, so use Raven.Raw directly',
+    'Rdock_area_set_float_window':
+        'float-window callback; the typed DockArea API has no callback form, so use Raven.Raw directly',
+    'Rdrag_begin_external':
+        'external drag lifecycle callback; not wrapped by typed events, so use Raven.Raw directly',
+    'Rlist_view_set_virtual_items':
+        'virtual list data model callback; the delegate is called on demand for rows, so use Raven.Raw directly',
+    'Rnotification_set_fallback':
+        'notification fallback callback; NotificationEvents covers installed callbacks only, so use Raven.Raw directly',
+    'Rparallel_for':
+        'parallel range callback; runs on worker threads and the calling thread, so use Raven.Raw directly',
+    'Rpermission_request':
+        'permission request one-shot callback; no typed permission request helper with result handling, so use Raven.Raw directly',
+    'Rphoto_pick':
+        'device photo picker one-shot callback; result and picked-file data are not wrapped by the typed F# API, so use Raven.Raw directly',
+    'Rpopup_open':
+        'popup closed callback; only exercised through Raven.Raw in tests',
+    'Rshare_show':
+        'device share sheet one-shot callback; the completion result is not wrapped by the typed F# API, so use Raven.Raw directly',
+    'Rsystem_web_view_run_javascript':
+        'async JavaScript result callback; result and error strings are not wrapped by a typed evaluation helper, so use Raven.Raw directly',
+    'Rtable_set_virtual_rows':
+        'virtual table data model callback; the delegate is called on demand for rows, so use Raven.Raw directly',
+    'Rtask_run_async':
+        'async task callback; runs on a worker thread and Subscription posts through Rtask_post only, so run tasks through Raven.Raw directly',
+    'Rtile_view_set_items':
+        'virtual tile item data model callback; the delegate is called on demand, so use Raven.Raw directly',
+    'Rtile_view_set_sections':
+        'virtual tile section data model callback; the delegate is called on demand, so use Raven.Raw directly',
+    'Rviewport_set_draw_callback':
+        'raw RViewportDrawInfo*; render-thread typed viewport drawing is out of scope',
+    'Rwidget_set_accessible_action':
+        'accessibility press callback; configure accessible actions through Raven.Raw directly',
+    'Rxml_register_tag':
+        'custom XML tag create/attribute callbacks; register tags through Raven.Raw directly',
 }
 
 TYPED_ELSEWHERE = {
-    "Raction_set_default_handler": "Action.setDefaultHandler in src/Api.fs",
-    "Rerror_set_callback": "Error.setCallback in src/Api.fs",
-    "Rcustom_set_paint_callback": "Custom.onPaint in src/Painter.fs",
-    "Rcustom_set_measure_callback": "Custom.onMeasure in src/Painter.fs",
+    'Raction_bind': 'Action.bind in src/Api.fs',
+    'Raction_bind_with_parameters': 'Action.bindWithParameters in src/Api.fs',
+    'Raction_set_default_handler': 'Action.setDefaultHandler in src/Api.fs',
+    'Rcustom_set_measure_callback': 'Custom.onMeasure in src/Painter.fs',
+    'Rcustom_set_paint_callback': 'Custom.onPaint in src/Painter.fs',
+    'Rerror_set_callback': 'Error.setCallback in src/Api.fs',
+    'Rfile_export_async': 'DeviceFiles.exportFileAsync in src/Api.fs',
+    'Rfile_open_async': 'DeviceFiles.openFileAsync in src/Api.fs',
+    'Rfile_save_async': 'DeviceFiles.saveFileAsync in src/Api.fs',
+    'Rfile_select_folder_async': 'DeviceFiles.selectFolderAsync in src/Api.fs',
+    'Rtask_post': 'UiDispatcher.post in src/Subscription.fs (internal helper)',
+    'Rtimer_create': 'CoreImpl.timerStart in src/Api.fs',
+}
+
+CALLBACK_FIELDS = {
+    ('RAllocator', 'alloc'): 'raw unmanaged allocator function pointer; supplied by host C code',
+    ('RAllocator', 'free'): 'raw unmanaged deallocator function pointer; supplied by host C code',
+    ('RAllocator', 'realloc'): 'raw unmanaged reallocator function pointer; supplied by host C code',
+    ('RHostPlatformDesc', 'clipboard_get'): 'raw unmanaged host clipboard_get pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'clipboard_set'): 'raw unmanaged host clipboard_set pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'download'): 'raw unmanaged host download pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'haptic'): 'raw unmanaged host haptic pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'open_url'): 'raw unmanaged host open_url pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'permission_request'): 'raw unmanaged host permission_request pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'permission_status'): 'raw unmanaged host permission_status pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'service_request'): 'raw unmanaged host service_request pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'set_cursor'): 'raw unmanaged host set_cursor pointer; supplied by platform host C code',
+    ('RHostPlatformDesc', 'wake'): 'raw unmanaged host wake pointer; supplied by platform host C code',
 }
 
 
@@ -34,8 +96,34 @@ class EventInventoryTest(unittest.TestCase):
     def test_raw_only_is_exact(self):
         self.assertEqual(gen_fsharp.FS_RAW_ONLY, RAW_ONLY)
 
+    def test_raw_only_rationales_are_permanent(self):
+        import re
+        for name, rationale in gen_fsharp.FS_RAW_ONLY.items():
+            with self.subTest(setter=name):
+                self.assertTrue(rationale.strip(), name)
+                self.assertIsNone(
+                    re.search(r"\b(yet|todo|slice|pending|temporary)\b",
+                              rationale, flags=re.I),
+                    "placeholder wording in %s: %s" % (name, rationale))
+
     def test_typed_elsewhere_is_exact(self):
         self.assertEqual(gen_fsharp.FS_TYPED_ELSEWHERE, TYPED_ELSEWHERE)
+
+    def test_callback_fields_exact(self):
+        self.assertEqual(gen_fsharp.FS_CALLBACK_FIELDS, CALLBACK_FIELDS)
+
+    def test_every_callback_taking_function_is_accounted_for(self):
+        import callback_inventory
+        functions = set(callback_inventory.callback_taking_functions(self.api))
+        accounted = (self.events
+                     | set(gen_fsharp.FS_RAW_ONLY)
+                     | set(gen_fsharp.FS_TYPED_ELSEWHERE))
+        self.assertEqual(sorted(functions - accounted), [])
+
+    def test_every_callback_field_is_accounted_for(self):
+        import callback_inventory
+        fields = set(callback_inventory.callback_fields(self.api))
+        self.assertEqual(fields, set(gen_fsharp.FS_CALLBACK_FIELDS))
 
     def test_no_pending_escape_hatch(self):
         self.assertFalse(hasattr(gen_fsharp, "FS_PENDING"))
@@ -86,6 +174,91 @@ class EventInventoryTest(unittest.TestCase):
         with mock.patch.object(gen_fsharp, "FS_EVENTS", events):
             with self.assertRaisesRegex(ValueError, "duplicate F# event subscriptions"):
                 gen_fsharp.validate_event_inventory(self.api)
+
+    @contextlib.contextmanager
+    def mutated_event(self, setter, params=None, delegate=None):
+        function = self.api.function(setter)
+        original_params = function.params
+        entry = next(e for e in gen_fsharp.FS_EVENTS if e["setter"] == setter)
+        original_entry = dict(entry)
+        try:
+            if params is not None:
+                function.params = params
+            if delegate is not None:
+                entry["delegate"] = delegate
+            yield
+        finally:
+            function.params = original_params
+            entry.clear()
+            entry.update(original_entry)
+
+    def _params(self, setter):
+        return list(self.api.function(setter).params)
+
+    def test_validation_rejects_swapped_sender_setter_params(self):
+        params = self._params("Rbutton_set_clicked_callback")
+        with self.mutated_event(
+                "Rbutton_set_clicked_callback",
+                params=[params[1], params[0], params[2]]):
+            with self.assertRaisesRegex(ValueError, "shape"):
+                gen_fsharp.validate_event_inventory(self.api)
+
+    def test_validation_rejects_wrong_callback_type_or_delegate(self):
+        params = self._params("Rbutton_set_clicked_callback")
+        wrong_type = [
+            params[0],
+            type(params[1])("RCheckboxChangedCallback", params[1].name),
+            params[2],
+        ]
+        with self.mutated_event(
+                "Rbutton_set_clicked_callback", params=wrong_type):
+            with self.assertRaisesRegex(
+                    ValueError, "no callback parameter.*RButtonClickedCallback"):
+                gen_fsharp.validate_event_inventory(self.api)
+        with self.mutated_event(
+                "Rbutton_set_clicked_callback",
+                delegate="CheckboxChangedCallback"):
+            with self.assertRaisesRegex(
+                    ValueError, "no callback parameter.*RCheckboxChangedCallback"):
+                gen_fsharp.validate_event_inventory(self.api)
+
+    def test_validation_rejects_wrong_third_setter_param(self):
+        params = self._params("Rbutton_set_clicked_callback")
+        wrong = [params[0], params[1], type(params[2])("int", "user_data")]
+        with self.mutated_event("Rbutton_set_clicked_callback", params=wrong):
+            with self.assertRaisesRegex(ValueError, "shape"):
+                gen_fsharp.validate_event_inventory(self.api)
+
+    def test_validation_rejects_missing_or_wrong_callback_param(self):
+        params = self._params("Rbutton_set_clicked_callback")
+        cases = {
+            "missing": [params[0], params[2]],
+            "not-a-callback": [params[0], type(params[1])("int", "callback"), params[2]],
+        }
+        for label, broken in cases.items():
+            with self.subTest(case=label):
+                with self.mutated_event(
+                        "Rbutton_set_clicked_callback", params=broken):
+                    with self.assertRaisesRegex(
+                            ValueError, "no callback parameter|event setter must have shape"):
+                        gen_fsharp.validate_event_inventory(self.api)
+
+    def test_validation_rejects_global_event_wrong_shape(self):
+        setter = "Rset_frame_callback"
+        params = self._params(setter)
+        cases = {
+            "swapped": [params[1], params[0]],
+            "leading-sender": [
+                type(params[0])("Rid", "window"), params[0], params[1]],
+            "missing-void-ptr": [params[0]],
+            "wrong-void-ptr": [params[0], type(params[1])("int", "user_data")],
+        }
+        for label, broken in cases.items():
+            with self.subTest(case=label):
+                with self.mutated_event(setter, params=broken):
+                    with self.assertRaisesRegex(
+                            ValueError, "shape|event setter must have|no callback parameter"):
+                        gen_fsharp.validate_event_inventory(self.api)
 
 
 if __name__ == "__main__":

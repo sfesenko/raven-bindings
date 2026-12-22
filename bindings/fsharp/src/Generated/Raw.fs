@@ -358,7 +358,6 @@ type DropPhase =
     | Dropped = 227
 
 /// What the application that takes a drag does with it (Rdrag_begin_external): a bitmask of what is allowed, or the one done.
-[<Flags>]
 type DragOperation =
     /// Nothing was taken: dropped where nothing accepted it, or cancelled.
     | None = 0
@@ -922,6 +921,7 @@ type PdfTextStyle =
     | Italic = 2
     | Underline = 4
 
+[<Flags>]
 type PdfPrintFlags =
     /// No dialog: printed at once on the printer named, else the default one.
     | Dialog = 1
@@ -2739,6 +2739,10 @@ let R_FALSE = 0
 let R_TRUE = 1
 [<Literal>]
 let R_INVALID_ID = 0xFFFFFFFFu
+[<Literal>]
+let R_COLOR_COUNT = 43
+[<Literal>]
+let R_METRIC_COUNT = 20
 
 /// Starts the library with default settings on the given backend.
 /// The calling thread becomes the UI thread.

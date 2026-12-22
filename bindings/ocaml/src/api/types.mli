@@ -408,14 +408,13 @@ module Drop_phase : sig
   val to_int : t -> int
 end
 
-(** RDragOperation: a bitmask. Combine two values with [( + )]. *)
 module Drag_operation : sig
-  type t
-  val none : t
-  val copy : t
-  val move : t
-  val link : t
-  val ( + ) : t -> t -> t
+  type t =
+    | None
+    | Copy
+    | Move
+    | Link
+    | Unknown of int
   val of_int : int -> t
   val to_int : t -> int
 end
@@ -909,10 +908,11 @@ module Pdf_text_style : sig
   val to_int : t -> int
 end
 
+(** RPdfPrintFlags: a bitmask. Combine two values with [( + )]. *)
 module Pdf_print_flags : sig
-  type t =
-    | Pdf_print_no_dialog
-    | Unknown of int
+  type t
+  val pdf_print_no_dialog : t
+  val ( + ) : t -> t -> t
   val of_int : int -> t
   val to_int : t -> int
 end

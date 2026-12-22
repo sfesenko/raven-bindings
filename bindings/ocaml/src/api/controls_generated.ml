@@ -2155,6 +2155,18 @@ let map_view_get_tile_size map =
   else
     Raw_controls.rmap_view_get_tile_size (Internal.widget_raw_rid map)
 
+let map_view_set_cache_size map bytes =
+  let bytes = Internal.size_t_of_int ~what:"Rmap_view_set_cache_size" bytes in
+  if not ((Internal.is_valid_widget map)) then ()
+  else
+    Raw_controls.rmap_view_set_cache_size (Internal.widget_raw_rid map) (bytes)
+
+let map_view_get_cache_usage map =
+  if not ((Internal.is_valid_widget map)) then 0
+  else
+    let raw_value = Raw_controls.rmap_view_get_cache_usage (Internal.widget_raw_rid map) in
+    Internal.int_of_size_t ~what:"Rmap_view_get_cache_usage" raw_value
+
 let map_view_clear_tiles map =
   if not ((Internal.is_valid_widget map)) then ()
   else

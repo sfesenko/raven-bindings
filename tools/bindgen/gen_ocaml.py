@@ -4,68 +4,33 @@ import os
 import re
 
 from cparse import classify, doc_lines
+import callback_inventory as callbacks
 from bindgen_core import (
-    IDIOMATIC_HANDLES, CREATABLE_HANDLES,
+    HANDLE_METADATA, IDIOMATIC_HANDLES, CREATABLE_HANDLES,
+    HANDLE_EPOCH_SHIFT, HANDLE_RID_MASK, HANDLE_EPOCH_MASK,
+    validate_handle_metadata,
     WINDOW_RETURNS, WIDGET_RETURNS, RESOURCE_RETURNS,
     TARGET_PARAMS,
     HANDLE_PARAM_OVERRIDES, HANDLE_RETURN_OVERRIDES,
     is_resource_function, param_handle, return_handle,
+    MODULES, grouped_functions, validate_handle_tables,
+    OCAML_SCALAR_TYPES as SCALAR_TYPE,
+    OCAML_SCALAR_CTYPES as SCALAR_TYP,
+)
+from bindgen_shared import (
+    NULLABLE_CSTR_RETURNS, NULLABLE_CSTR_ARGS,
+    validate_boolean_metadata,
+    BITS_PARAMS, BITS_RETURNS, SIZE_PAIRS, OUT_STRUCTS,
+    OPTION_RETURNS, RESULT_RETURNS, OPTION_PARAMS,
+    IDIOMATIC_SKIP,
+    BITS_DOMAINS, BITS_RETURN_DOMAINS, bits_domain, bits_return_domain,
+    check_nullable_tables,
+    quote, lower_first, local_name, snake, field_name,
+    idiomatic_name, c_param, is_creator,
+    is_output, type_expr, typ_expr, inline_fnptr, ctypes_function,
+    callable_type, public_call,
 )
 
-
-SCALAR_TYPE = {
-    "int": "int",
-    "float": "float",
-    "double": "float",
-    "char": "char",
-    "size_t": "Unsigned.size_t",
-    "uint64": "Unsigned.uint64",
-    "uintptr": "Ctypes.Uintptr.t",
-    "uint32": "Unsigned.uint32",
-    "uint8": "Unsigned.uint8",
-    "id": "rid",
-}
-
-SCALAR_TYP = {
-    "int": "int",
-    "float": "float",
-    "double": "double",
-    "char": "char",
-    "size_t": "size_t",
-    "uint64": "uint64_t",
-    "uintptr": "uintptr_t",
-    "uint32": "uint32_t",
-    "uint8": "uint8_t",
-    "id": "rid",
-}
-
-
-# One public module per public header, in the order of include/Raven.h.
-# (header, file name, OCaml module name)
-MODULES = [
-    ("raven_core.h", "core", "Core"),
-    ("raven_window.h", "window", "Window"),
-    ("raven_touch.h", "touch", "Touch"),
-    ("raven_style.h", "style", "Style"),
-    ("raven_resources.h", "resources", "Resources"),
-    ("raven_widget.h", "widget", "Widget"),
-    ("raven_layout.h", "layout", "Layout"),
-    ("raven_controls.h", "controls", "Controls"),
-    ("raven_text_editor.h", "text_editor", "Text_editor"),
-    ("raven_shell.h", "shell", "Shell"),
-    ("raven_tools.h", "tools", "Tools"),
-    ("raven_dialogs.h", "dialogs", "Dialogs"),
-    ("raven_device.h", "device", "Device"),
-    ("raven_viewport.h", "viewport", "Viewport"),
-    ("raven_draw.h", "draw", "Draw"),
-    ("raven_shader.h", "shader", "Shader"),
-    ("raven_xml.h", "xml", "Xml"),
-    ("raven_script.h", "script", "Script"),
-    ("raven_locale.h", "locale", "Locale"),
-    ("raven_accessibility.h", "accessibility", "Accessibility"),
-    ("raven_host.h", "host", "Host"),
-    ("raven_testing.h", "testing", "Testing"),
-]
 
 # Static fast path. A function is generated as a direct C stub only when it is
 # named here. The type checks below make a mismatch a generator failure rather
@@ -82,303 +47,9 @@ DIRECT_GROUPS = {
     "widget": ["Rwidget_create", "Rwidget_destroy", "Rwidget_find"],
 }
 
-# C texts that may be NULL: Raven documents them as NULL, or returns NULL when
-# there is nothing. The OCaml API makes them `string option` and Ctypes
-# `string_opt`, so that a NULL never reaches `string_from_ptr`, which would
-# read the null address. Every nullable text of the headers belongs here: the
-# checks below fail the generator when a documented NULL is missing, and when
-# an entry names a function, parameter or callback that does not exist.
-NULLABLE_CSTR_RETURNS = {
-    "Rdrag_get_data",
-    "Rdrag_get_type",
-    "Rblock_editor_get_kind",
-    "Rblock_editor_get_value",
-    "Rfile_browser_get_selection",
-    "Rfile_dialog_get_result",
-    "Rfile_dialog_open",
-    "Rfile_dialog_save",
-    "Rfile_dialog_select_folder",
-    "Ricon_get_name",
-    "Rlanguage_for_file",
-    "Rlanguage_get_name",
-    "Rlocale_get_language_at",
-    "Rscript_format",
-    "Rspell_get_language_at",
-    "Rspell_get_suggestion",
-    "Rstate_get_string",
-    "Rtext_editor_get_line",
-    "Rtheme_get_name_at",
-    "Rtheme_load",
-    "Rtheme_load_from_memory",
-    "Rwindow_get_remember",
-    "Rwindow_get_text_composition",
-    "Rwindow_get_text_input_text",
-    "Rxml_document_to_string",
-    "Rxml_get_registered_widget_name",
-    "Rxml_get_tag_name",
-    "Rxml_node_get_attribute",
-    "Rxml_node_get_attribute_name",
-    "Rxml_node_get_attribute_value",
-}
-
-NULLABLE_CSTR_ARGS = {
-    ("Rchart_set_center_text", "caption"),
-    ("Rchart_set_center_text", "text"),
-    ("Rchart_set_format", "format"),
-    ("Rclipboard_set_html", "html"),
-    ("Rdate_picker_set_time_zone", "zone"),
-    ("Rdiff_unified", "left"),
-    ("Rdiff_unified", "left_name"),
-    ("Rdiff_unified", "right"),
-    ("Rdiff_unified", "right_name"),
-    ("Rdiff_view_set_language", "language"),
-    ("Rdiff_view_set_names", "left_name"),
-    ("Rdiff_view_set_names", "right_name"),
-    ("Rdiff_view_set_texts", "left"),
-    ("Rdiff_view_set_texts", "right"),
-    ("Rheader_bar_create", "title"),
-    ("Rheader_bar_set_title", "title"),
-    ("Rhost_inject_composition", "text"),
-    ("Rmap_view_add_marker", "label"),
-    ("Rmap_view_set_attribution", "text"),
-    ("Rmap_view_set_tile_path", "path_template"),
-    ("Rmenu_item_set_shortcut_text", "text"),
-    ("Rmermaid_view_set_source", "source"),
-    ("Rmessage_box", "title"),
-    ("Rnode_graph_add_input", "type"),
-    ("Rnode_graph_add_output", "type"),
-    ("Rnode_graph_set_node_badge", "text"),
-    ("Rnode_graph_set_pin_tag", "text"),
-    ("Rpdf_view_load_file", "password"),
-    ("Rpdf_view_load_memory", "password"),
-    ("Rplot_add_drag_line", "label"),
-    ("Rplot_add_series", "name"),
-    ("Rplot_set_axis_format", "format"),
-    ("Rscript_check", "name"),
-    ("Rscript_format", "indent"),
-    ("Rscript_load", "name"),
-    ("Rspell_check", "language"),
-    ("Rspell_set_language", "language"),
-    ("Rstate_get_string", "fallback"),
-    ("Rstate_set_path", "path"),
-    ("Rstate_set_string", "value"),
-    ("Rsystem_web_view_load_html", "base_url"),
-    ("Rtable_add_row", "cells"),
-    ("Rtaskbar_set_badge", "text"),
-    ("Rtest_run_script", "source_name"),
-    ("Rtext_editor_add_completion", "detail"),
-    ("Rtext_editor_add_completion_insert", "detail"),
-    ("Rtext_editor_add_completion_insert", "insert"),
-    ("Rtext_editor_create", "text"),
-    ("Rtext_editor_set_language", "name"),
-    ("Rtext_editor_set_search", "query"),
-    ("Rtext_editor_set_spell_language", "language"),
-    ("Rtext_input_set_spell_language", "language"),
-    ("Rtheme_save", "name"),
-    ("Rtheme_set_style_color", "style_class"),
-    ("Rtheme_set_style_color", "widget"),
-    ("Rtime_picker_set_time_zone", "zone"),
-    ("Rtimezone_is_valid", "zone"),
-    ("Rtimezone_set_directory", "path"),
-    # raven_locale.h documents NULL / "" as the system zone once, for the
-    # whole family; rvn_tz_get maps both to the system zone.
-    ("Rtimezone_to_local", "zone"),
-    ("Rtimezone_from_local", "zone"),
-    ("Rtimezone_count_local", "zone"),
-    ("Rtimezone_get_offset", "zone"),
-    ("Rtimezone_is_daylight_saving", "zone"),
-    ("Rtimezone_get_abbreviation", "zone"),
-    ("Rtimezone_get_label", "zone"),
-    ("Rtoast_set_action_text", "text"),
-    ("Rtree_view_set_drag_type", "type"),
-    ("Rtray_set_title", "text"),
-    ("Rwidget_set_accessible_name", "name"),
-    ("Rwidget_set_class", "classes"),
-    ("Rwidget_set_text_key", "key"),
-    ("Rwidget_set_theme", "name"),
-    ("Rwidget_set_tooltip", "text"),
-    ("Rwindow_inject_composition", "text"),
-    ("Rwindow_set_remember", "key"),
-    ("Rwindow_set_theme", "name"),
-    ("Rxml_node_set_attribute", "value"),
-    ("Rxml_set_base_path", "path"),
-}
-
-NULLABLE_CSTR_CALLBACK_ARGS = {
-    ("RNotificationCallback", "action"),
-    ("RScriptDiagnosticCallback", "file"),
-    ("RSystemWebViewResultCallback", "error"),
-    ("RSystemWebViewResultCallback", "result"),
-}
-
-# Raven's booleans are ints documented with R_TRUE / R_FALSE (raven_core.h).
-# An int parameter whose name says it is a two-state flag becomes an OCaml
-# bool; the C ABI stays int (`Helpers.bool_typ`). The names are audited once
-# here, not per call, and the exceptions below are ints that share a name but
-# take three states (Rplot_set_axis_visible: -1 is automatic).
-BOOLEAN_PARAM_NAMES = {
-    "active", "add", "allow", "animated", "assertive", "auto_fit", "checkable",
-    "checked", "clip", "closable", "commit", "compact", "copy", "critical",
-    "crosshair", "dark", "deletable", "descending", "editable", "enabled",
-    "eraser", "expanded", "fill", "filled", "flip", "focusable", "focused",
-    "folded", "glow", "hidden", "hides", "hit_testable", "inside", "inverted",
-    "lit", "locked", "loop", "movable", "multiple", "muted", "native", "open",
-    "password", "playing", "pm", "popup", "pressed", "read_only", "realtime",
-    "repeat", "replace", "searchable", "selectable", "selected", "show",
-    "show_seconds", "shown", "sortable", "striped", "tearable", "tint",
-    "topmost", "visible", "whole_tree", "wrap", "zoomable",
-}
-
-BOOLEAN_PARAM_EXCEPTIONS = {
-    ("Rhost_set_system_dark", "dark"),              # -1: the platform does not tell
-    ("Rplot_set_axis_visible", "visible"),          # -1: the default axes
-    ("Rwidget_set_accessible_checked", "checked"),  # -1: the widget's own state
-}
-
-# An int return is a bool when its documentation says R_TRUE / R_FALSE (how
-# Raven documents most boolean results), or when its name says it is one: a
-# component is / has / can / wants / uses (Ris_running, Rwindow_is_valid,
-# Rwindow_has_popup), or a getter of a property that is a flag (Rget_vsync,
-# Rlabel_get_markdown). Rtheme_get_system_dark is the exception: -1 when the
-# platform does not say. The extra names are the boolean results whose
-# documentation is silent and whose name does not say it.
-BOOLEAN_RETURN_EXCEPTIONS = {"Rtheme_get_system_dark"}
-BOOLEAN_RETURN_EXTRA = {
-    "Rinit_ex", "Rwait_frame", "Rpdf_view_load_memory", "Rtimer_is_valid",
-    "Raction_bind_with_parameters",
-    # Success flags that return R_TRUE / R_FALSE in src/ but whose header has
-    # no @return line: a sibling of each returns bool, or its docs describe
-    # the result in prose.
-    "Rlanguage_register", "Rscript_load_file", "Rtext_editor_find_previous",
-    "Rtimeline_set_item_style", "Rnode_graph_set_type_style",
-    "Rnode_graph_set_pin_style", "Rblock_editor_set_kind_label",
-    "Rmermaid_view_save_svg", "Rwindow_request_attention", "Rtaskbar_set_badge",
-    "Rwindow_get_native_handle", "Rviewport_get_native_handle",
-    "Rwindow_set_text_input_selection", "Rtest_save_tree", "Rtest_save_png",
-    "Rfile_register_memory",
-}
-BOOLEAN_RETURN_MARKERS = {"is", "has", "can", "wants", "uses"}
-
-# Getters of a boolean property: their name does not contain a marker, and
-# their documentation does not repeat R_TRUE / R_FALSE.
-BOOLEAN_RETURN_GETTERS = {
-    "Rget_vsync",
-    "Rget_animations_enabled",
-    "Rlabel_get_markdown",
-    "Rlabel_get_mermaid",
-    "Rlabel_get_selectable",
-    "Rtext_input_get_spell_check",
-    "Rtext_editor_get_markdown",
-    "Rtext_editor_get_spell_check",
-    "Rtext_editor_get_folding",
-    "Rwidget_get_touch_gestures",
-    "Rwidget_get_pen_mouse",
-    "Rxml_get_auto_load",
-    "Rxml_get_live_reload",
-    "Risland_get_notch",
-    "Rcarousel_get_loop",
-    "Rcarousel_get_indicators_visible",
-    "Rcarousel_get_arrows_visible",
-}
 
 
-def boolean_return_name(name):
-    """Whether a function name says its int result is a boolean."""
-    prop = lower_first(name[1:]) if name.startswith("R") else name
-    if any(part in BOOLEAN_RETURN_MARKERS for part in prop.split("_")):
-        return True
-    return name in BOOLEAN_RETURN_GETTERS
 
-# Bitmasks of the C API are Ruint / uint32_t values documented as a
-# combination of R_* constants (RWindowFlags, RModifier, RSearchFlags...).
-# In OCaml they are plain ints (`Helpers.bits_typ`), so that the r_* constants
-# of Types combine with lor / land.
-BITS_PARAMS = {
-    ("Rwindow_create", "flags"),
-    ("Rwindow_inject_key", "modifiers"),
-    ("Rwindow_register_shortcut", "modifiers"),
-    ("Rwindow_unregister_shortcut", "modifiers"),
-    ("Rwindow_inject_pen", "buttons"),
-    ("Rmenu_item_set_shortcut", "modifiers"),
-    ("Rpdf_document_draw_rect", "paint"),
-    ("Rpdf_document_draw_ellipse", "paint"),
-    ("Rpdf_document_set_font", "style"),
-    ("Rtext_editor_set_search", "flags"),
-    ("Rheader_bar_set_buttons", "buttons"),
-    ("Rdock_area_set_float_window", "flags"),
-    ("Rshader_create", "flags"),
-    ("Rshader_create_from_file", "flags"),
-    ("Rhost_inject_mouse_move", "modifiers"),
-    ("Rhost_inject_mouse_button", "modifiers"),
-    ("Rhost_inject_mouse_wheel", "modifiers"),
-    ("Rhost_inject_key", "modifiers"),
-    ("Rtest_click_at", "modifiers"),
-    ("Rtest_key", "modifiers"),
-    ("Rdrag_begin_external", "operations"),
-    ("Rdiff_unified", "flags"),
-    ("Rdiff_count_changes", "flags"),
-    ("Rdiff_view_set_flags", "flags"),
-}
-
-BITS_RETURNS = {
-    "Rwindow_get_modifiers",
-    "Rtext_editor_get_search_flags",
-    "Rshader_get_flags",
-    "Rdiff_view_get_flags",
-}
-
-# (text parameter, length parameter): the length is the OCaml string length, so
-# the public signature leaves it out and the wrapper computes it. A const void*
-# becomes a string (Ctypes copies it for the call) instead of a unit ptr.
-# Rfile_register_memory keeps its explicit pointer: copy = 0 keeps it.
-SIZE_PAIRS = {
-    "Rtheme_load_from_memory": "xml",
-    "Rfont_create": "data",
-    "Rtexture_create": "data",
-    "Rtexture_create_async": "data",
-    "Rtexture_create_from_svg": "svg",
-    "Rimage_decode": "data",
-    "Rimage_decode_info": "data",
-    "Rimage_decode_frame": "data",
-    "Rpdf_view_load_memory": "data",
-    "Rmap_view_set_tile_data": "data",
-    "Rpdf_document_add_font": "data",
-    "Rpdf_print": "data",
-    "Rfile_write": "data",
-    "Rfile_save_async": "data",
-    "Rshader_create": "spirv",
-    "Rwindow_create_from_xml": "xml",
-    "Rwidget_create_from_xml": "xml",
-    "Rxml_register_widgets": "xml",
-    "Rxml_document_parse": "xml",
-    "Rxml_node_add_xml": "xml",
-    "Rscript_load": "source",
-    "Rscript_check": "source",
-    "Rscript_format": "source",
-    "Rlocale_load_csv_from_memory": "csv",
-}
-
-# Structure pointers the function only fills: the public function returns the
-# structure value instead of taking its address. Rdraw_spring, Rspring_* and
-# Rshader_look_init read and write their structure, so they keep the pointer.
-OUT_STRUCTS = {
-    "Rmemory_get_stats": {"stats"},
-    "Rwindow_get_frame_stats": {"stats"},
-    "Rwindow_get_safe_area": {"insets"},
-    "Rwindow_get_keyboard_area": {"insets"},
-    "Rwindow_get_native_handle": {"native"},
-    "Rwindow_get_text_input_info": {"info"},
-    "Rtouch_get_settings": {"settings"},
-    "Rtouch_get_default_settings": {"settings"},
-    "Rwindow_get_touch_settings": {"settings"},
-    "Rlanguage_get": {"desc"},
-    "Rviewport_get_native_handle": {"native"},
-    "Reffect_get_defaults": {"look"},
-    "Rxml_document_parse": {"error"},
-    "Rxml_get_attribute_info": {"info"},
-    "Raccessibility_get_system_settings": {"settings"},
-    "Rtest_expect_golden": {"result"},
-}
 
 # Notes added to the generated interface, for OCaml-specific contracts the C
 # header does not state.
@@ -472,267 +143,187 @@ IDIOMATIC_DOCS = {
     ],
 }
 
-NULL_WORD = re.compile(r"(?<![A-Za-z])NULL(?![A-Za-z])")
 
 
-def is_nullable_text(owner, parameter, context):
-    """Whether `owner`'s text (its return, or a parameter) may be NULL."""
-    if context == "return":
-        return owner in NULLABLE_CSTR_RETURNS
-    if context == "callback_arg":
-        return (owner, parameter) in NULLABLE_CSTR_CALLBACK_ARGS
-    return (owner, parameter) in NULLABLE_CSTR_ARGS
 
 
-def doc_parts(doc):
-    """The description lines of a documentation comment, and its @param blocks."""
-    description = []
-    blocks = {}
-    current = None
-    for line in (doc or "").split("\n"):
-        stripped = line.strip()
-        match = re.match(r"@param\s+(\w+)", stripped)
-        if match:
-            current = match.group(1)
-            blocks.setdefault(current, []).append(stripped)
-        elif stripped.startswith("@"):
-            current = None
-            description.append(stripped)
-        elif not stripped:
-            current = None
-        elif current:
-            blocks[current].append(stripped)
-        else:
-            description.append(stripped)
-    return description, blocks
 
 
-def says_null(lines, name=None):
-    """Whether one of `lines` documents NULL as a value (not as a refusal).
-
-    With `name`, the line must put the name next to the NULL ("`html` is
-    NULL", "NULL: `left_name`"), so that a sentence that mentions another
-    parameter and a NULL is not taken for this one."""
-    for line in lines:
-        if not NULL_WORD.search(line):
-            continue
-        if re.search(r"(?i)\b(never|not)\s+NULL\b", line):
-            continue
-        if name is None:
-            return True
-        word = r"\b" + re.escape(name) + r"\b"
-        if re.search(word + r"[^\n]{0,10}" + NULL_WORD.pattern, line):
-            return True
-        if re.search(NULL_WORD.pattern + r"[^\n]{0,10}" + word, line):
-            return True
-    return False
 
 
-def check_nullable_tables(api):
-    """Fails when the tables and the headers disagree."""
-    returns = {f.name for f in api.functions if classify(f.ret, api)[0] == "cstr"}
-    for name in sorted(NULLABLE_CSTR_RETURNS - returns):
-        raise ValueError("%s: in NULLABLE_CSTR_RETURNS, but it is not a function returning const char*" % name)
-    strings = {(f.name, p.name) for f in api.functions for p in f.params if p.ctype == "const char*"}
-    for function, parameter in sorted(NULLABLE_CSTR_ARGS - strings):
-        raise ValueError("%s(%s): in NULLABLE_CSTR_ARGS, but there is no such const char* parameter"
-                         % (function, parameter))
-    callback_strings = {(c.name, p.name) for c in api.callbacks for p in c.params if p.ctype == "const char*"}
-    for callback, parameter in sorted(NULLABLE_CSTR_CALLBACK_ARGS - callback_strings):
-        raise ValueError("%s(%s): in NULLABLE_CSTR_CALLBACK_ARGS, but there is no such const char* parameter"
-                         % (callback, parameter))
-    for f in api.functions:
-        description, blocks = doc_parts(f.doc)
-        if f.ret == "const char*" and f.name not in NULLABLE_CSTR_RETURNS and says_null(description):
-            raise ValueError("%s: its documentation says NULL; add it to NULLABLE_CSTR_RETURNS" % f.name)
-        for p in f.params:
-            if p.ctype != "const char*" or (f.name, p.name) in NULLABLE_CSTR_ARGS:
-                continue
-            if says_null(blocks.get(p.name, [])) or says_null(description, p.name):
-                raise ValueError("%s(%s): its documentation says NULL; add it to NULLABLE_CSTR_ARGS"
-                                 % (f.name, p.name))
-        strings = [p for p in f.params if p.ctype == "const char*"]
-        callbacks = [p for p in f.params
-                     if classify(p.ctype, api)[0] == "callback"]
-        if (f.ret == "void" and len(strings) == 1 and not callbacks
-                and (f.name, strings[0].name) not in NULLABLE_CSTR_ARGS
-                and says_null(description)):
-            raise ValueError("%s(%s): its documentation says NULL; add it to NULLABLE_CSTR_ARGS"
-                             % (f.name, strings[0].name))
-    for c in api.callbacks:
-        description, blocks = doc_parts(c.doc)
-        for p in c.params:
-            if p.ctype != "const char*" or (c.name, p.name) in NULLABLE_CSTR_CALLBACK_ARGS:
-                continue
-            if says_null(blocks.get(p.name, [])) or says_null(description, p.name):
-                raise ValueError("%s(%s): its documentation says NULL; add it to NULLABLE_CSTR_CALLBACK_ARGS"
-                                 % (c.name, p.name))
+# Callback inventory for the idiomatic OCaml layer. Every callback-taking C
+# function is either typed by a handwritten/internal wrapper here, or
+# explicitly raw-only with a rationale. Every callback/function-pointer field
+# of a C structure is listed as raw-only.
+OCAML_TYPED_ELSEWHERE = {
+    'Raction_bind': 'Action.ml / common/core_helpers.ml action_bind',
+    'Raction_bind_with_parameters': 'Action.ml / common/core_helpers.ml action_bind_with_parameters',
+    'Raction_set_default_handler': 'Action.ml / common/core_helpers.ml set_default_handler',
+    'Rbutton_set_clicked_callback': 'Events.ml Button.on_clicked',
+    'Rcheckbox_set_changed_callback': 'Events.ml Checkbox.on_changed',
+    'Rcustom_set_measure_callback': 'Painter.ml Custom.on_measure',
+    'Rcustom_set_paint_callback': 'Painter.ml Custom.on_paint',
+    'Rerror_set_callback': 'Error.ml / common/core_helpers.ml set_callback',
+    'Rlist_view_set_selection_changed_callback': 'Events.ml List_view.on_selection_changed',
+    'Rset_device_reset_callback': 'Events.ml Core.on_device_reset',
+    'Rset_frame_callback': 'Events.ml Core.on_frame',
+    'Rslider_set_changed_callback': 'Events.ml Slider.on_changed',
+    'Rtab_view_set_changed_callback': 'Events.ml Tab_view.on_changed',
+    'Rtask_post': 'Action.ml internal post_task (UiDispatcher equivalent)',
+    'Rtext_input_set_changed_callback': 'Events.ml Text_input.on_changed',
+    'Rtext_input_set_committed_callback': 'Events.ml Text_input.on_committed',
+    'Rtimer_create': 'Core.ml / common/core_helpers.ml timer_start',
+    'Rwindow_set_close_callback': 'Events.ml Window.on_close / Internal.ml default window close hook',
+    'Rwindow_set_resize_callback': 'Events.ml Window.on_resize',
+    'Rxml_set_reload_callback': 'Events.ml Xml.on_reload',
+}
 
+OCAML_RAW_ONLY = {
+    'Rblock_editor_set_changed_callback': 'block editor callback; raw-only: no typed OCaml wrapper',
+    'Rblock_editor_set_clicked_callback': 'block editor callback; raw-only: no typed OCaml wrapper',
+    'Rblock_editor_set_context_callback': 'block editor callback; raw-only: no typed OCaml wrapper',
+    'Rbreadcrumb_set_clicked_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rcamera_take_photo': 'device async/one-shot callback; raw-only: no typed OCaml wrapper',
+    'Rcarousel_set_page_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rchart_set_cell_clicked_callback': 'plot/chart callback; raw-only: no typed OCaml wrapper',
+    'Rchart_set_slice_clicked_callback': 'plot/chart callback; raw-only: no typed OCaml wrapper',
+    'Rcolor_picker_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rcombo_box_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rcombo_box_set_text_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rdate_picker_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rdialog_open': 'dialog/popup closed callback; raw-only: no typed OCaml wrapper',
+    'Rdiff_view_set_line_clicked_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rdock_area_set_changed_callback': 'dock area callback; raw-only: no typed OCaml wrapper',
+    'Rdock_area_set_close_callback': 'dock area callback; raw-only: no typed OCaml wrapper',
+    'Rdock_area_set_float_window': 'dock area callback; raw-only: no typed OCaml wrapper',
+    'Rdrag_begin_external': 'external drag finished callback; raw-only: no typed OCaml wrapper',
+    'Rexpander_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rfile_browser_set_accepted_callback': 'file browser callback; raw-only: no typed OCaml wrapper',
+    'Rfile_browser_set_cancelled_callback': 'file browser callback; raw-only: no typed OCaml wrapper',
+    'Rfile_browser_set_selection_changed_callback': 'file browser callback; raw-only: no typed OCaml wrapper',
+    'Rfile_export_async': 'device async/one-shot callback; raw-only: no typed OCaml wrapper',
+    'Rfile_open_async': 'device async/one-shot callback; raw-only: no typed OCaml wrapper',
+    'Rfile_save_async': 'device async/one-shot callback; raw-only: no typed OCaml wrapper',
+    'Rfile_select_folder_async': 'device async/one-shot callback; raw-only: no typed OCaml wrapper',
+    'Rimage_set_finished_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Risland_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rlabel_set_link_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rlist_view_set_activated_callback': 'list view callback; raw-only: no typed OCaml wrapper',
+    'Rlist_view_set_item_color_callback': 'color output callback; raw-only: no typed OCaml wrapper',
+    'Rlist_view_set_virtual_items': 'virtual data callback; raw-only: no typed OCaml wrapper',
+    'Rlocale_set_changed_callback': 'global script/locale/XML callback; raw-only: no typed OCaml wrapper',
+    'Rmap_view_set_marker_clicked_callback': 'map view callback; raw-only: no typed OCaml wrapper',
+    'Rmap_view_set_tile_callback': 'map view callback; raw-only: no typed OCaml wrapper',
+    'Rmap_view_set_tile_cancel_callback': 'map view callback; raw-only: no typed OCaml wrapper',
+    'Rmap_view_set_view_changed_callback': 'map view callback; raw-only: no typed OCaml wrapper',
+    'Rmenu_item_set_clicked_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_activated_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_canvas_activated_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_connect_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_context_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_linked_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_moved_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_pin_clicked_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_removed_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_selection_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_unlinked_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_wire_dropped_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnotification_set_callback': 'notification callback; raw-only: no typed OCaml wrapper',
+    'Rnotification_set_clicked_callback': 'notification callback; raw-only: no typed OCaml wrapper',
+    'Rnotification_set_fallback': 'notification callback; raw-only: no typed OCaml wrapper',
+    'Rpagination_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rparallel_for': 'global task/event callback; raw-only: no typed OCaml helper',
+    'Rpdf_view_set_page_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rpermission_request': 'device async/one-shot callback; raw-only: no typed OCaml wrapper',
+    'Rphoto_pick': 'device async/one-shot callback; raw-only: no typed OCaml wrapper',
+    'Rplot_set_drag_line_callback': 'plot/chart callback; raw-only: no typed OCaml wrapper',
+    'Rplot_set_series_toggled_callback': 'plot/chart callback; raw-only: no typed OCaml wrapper',
+    'Rplot_set_view_changed_callback': 'plot/chart callback; raw-only: no typed OCaml wrapper',
+    'Rpopup_open': 'dialog/popup closed callback; raw-only: no typed OCaml wrapper',
+    'Rrating_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rscript_set_diagnostic_callback': 'global script/locale/XML callback; raw-only: no typed OCaml wrapper',
+    'Rscript_set_log_callback': 'global script/locale/XML callback; raw-only: no typed OCaml wrapper',
+    'Rset_app_event_callback': 'global task/event callback; raw-only: no typed OCaml helper',
+    'Rshare_show': 'device async/one-shot callback; raw-only: no typed OCaml wrapper',
+    'Rspin_box_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rsystem_web_view_run_javascript': 'run-javascript result callback; raw-only: no typed OCaml wrapper',
+    'Rsystem_web_view_set_event_callback': 'web view message/event callback; raw-only: no typed OCaml wrapper',
+    'Rsystem_web_view_set_message_callback': 'web view message/event callback; raw-only: no typed OCaml wrapper',
+    'Rtab_view_set_close_callback': 'tab view callback; raw-only: no typed OCaml wrapper',
+    'Rtable_set_activated_callback': 'table callback; raw-only: no typed OCaml wrapper',
+    'Rtable_set_cell_color_callback': 'color output callback; raw-only: no typed OCaml wrapper',
+    'Rtable_set_cell_edited_callback': 'table callback; raw-only: no typed OCaml wrapper',
+    'Rtable_set_selection_changed_callback': 'table callback; raw-only: no typed OCaml wrapper',
+    'Rtable_set_sort_callback': 'table callback; raw-only: no typed OCaml wrapper',
+    'Rtable_set_virtual_rows': 'virtual data callback; raw-only: no typed OCaml wrapper',
+    'Rtask_run_async': 'global task/event callback; raw-only: no typed OCaml helper',
+    'Rtext_editor_set_changed_callback': 'text editor callback; raw-only: no typed OCaml wrapper',
+    'Rtext_editor_set_completion_callback': 'text editor callback; raw-only: no typed OCaml wrapper',
+    'Rtext_editor_set_hover_callback': 'text editor callback; raw-only: no typed OCaml wrapper',
+    'Rtext_editor_set_zoom_callback': 'text editor callback; raw-only: no typed OCaml wrapper',
+    'Rtile_view_set_activated_callback': 'tile view callback; raw-only: no typed OCaml wrapper',
+    'Rtile_view_set_context_callback': 'tile view callback; raw-only: no typed OCaml wrapper',
+    'Rtile_view_set_drag_data_callback': 'tile view callback; raw-only: no typed OCaml wrapper',
+    'Rtile_view_set_drag_out_callback': 'tile view callback; raw-only: no typed OCaml wrapper',
+    'Rtile_view_set_items': 'virtual data callback; raw-only: no typed OCaml wrapper',
+    'Rtile_view_set_section_toggled_callback': 'tile view callback; raw-only: no typed OCaml wrapper',
+    'Rtile_view_set_sections': 'virtual data callback; raw-only: no typed OCaml wrapper',
+    'Rtile_view_set_selection_changed_callback': 'tile view callback; raw-only: no typed OCaml wrapper',
+    'Rtime_picker_set_changed_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rtimeline_set_activated_callback': 'timeline callback; raw-only: no typed OCaml wrapper',
+    'Rtimeline_set_changed_callback': 'timeline callback; raw-only: no typed OCaml wrapper',
+    'Rtimeline_set_removed_callback': 'timeline callback; raw-only: no typed OCaml wrapper',
+    'Rtimeline_set_selection_callback': 'timeline callback; raw-only: no typed OCaml wrapper',
+    'Rtimeline_set_time_callback': 'timeline callback; raw-only: no typed OCaml wrapper',
+    'Rtoast_set_action_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rtray_set_clicked_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rtree_view_set_activated_callback': 'tree view callback; raw-only: no typed OCaml wrapper',
+    'Rtree_view_set_context_callback': 'tree view callback; raw-only: no typed OCaml wrapper',
+    'Rtree_view_set_selection_changed_callback': 'tree view callback; raw-only: no typed OCaml wrapper',
+    'Rviewport_set_draw_callback': 'render-thread viewport draw callback; raw-only by design',
+    'Rviewport_set_resize_callback': 'viewport resize callback; raw-only: no typed OCaml wrapper',
+    'Rwidget_set_accessible_action': 'accessibility press callback; raw-only: no typed OCaml wrapper',
+    'Rwidget_set_destroy_callback': 'widget-level event callback; raw-only: no typed OCaml wrapper',
+    'Rwidget_set_drop_callback': 'widget-level event callback; raw-only: no typed OCaml wrapper',
+    'Rwidget_set_event_callback': 'widget-level event callback; raw-only: no typed OCaml wrapper',
+    'Rwidget_set_gesture_callback': 'widget-level event callback; raw-only: no typed OCaml wrapper',
+    'Rwidget_set_pen_callback': 'widget-level event callback; raw-only: no typed OCaml wrapper',
+    'Rwidget_set_touch_callback': 'widget-level event callback; raw-only: no typed OCaml wrapper',
+    'Rwindow_set_back_callback': 'window navigation/input callback; raw-only: no typed OCaml wrapper',
+    'Rwindow_set_drop_callback': 'window navigation/input callback; raw-only: no typed OCaml wrapper',
+    'Rwindow_set_event_hook': 'window navigation/input callback; raw-only: no typed OCaml wrapper',
+    'Rwindow_set_keyboard_callback': 'window navigation/input callback; raw-only: no typed OCaml wrapper',
+    'Rxml_register_tag': 'global script/locale/XML callback; raw-only: no typed OCaml wrapper',
+}
 
-def quote(text):
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def lower_first(name):
-    return name[0].lower() + name[1:]
-
-
-_BOOLEAN_RETURNS = None
-
-
-def boolean_returns(api):
-    """The functions whose int return is a boolean."""
-    global _BOOLEAN_RETURNS
-    if _BOOLEAN_RETURNS is None:
-        found = set()
-        for f in api.functions:
-            if f.name in BOOLEAN_RETURN_EXCEPTIONS:
-                continue
-            if classify(f.ret, api) != ("scalar", "int"):
-                continue
-            if f.name in BOOLEAN_RETURN_EXTRA or boolean_return_name(f.name):
-                found.add(f.name)
-                continue
-            description, blocks = doc_parts(f.doc)
-            text = " ".join(description + blocks.get("return", []))
-            if "R_TRUE" in text or "R_FALSE" in text:
-                found.add(f.name)
-        _BOOLEAN_RETURNS = found
-    return _BOOLEAN_RETURNS
-
-
-def is_boolean_param(owner, parameter):
-    return parameter in BOOLEAN_PARAM_NAMES and (owner, parameter) not in BOOLEAN_PARAM_EXCEPTIONS
-
-
-def is_output(api, f, p):
-    """A pointer the function writes through, not a buffer or an array."""
-    kind, _detail = classify(p.ctype, api)
-    return kind in ("out", "cstr_out") or p.name in OUT_STRUCTS.get(f.name, ())
-
-
-RESERVED = set("""and as assert asr begin class constraint do done downto else end
-exception external false for fun function functor if in include inherit
-initializer land lazy let lor lsl lsr lxor match method mod module mutable new
-nonrec object of open or private rec sig struct then to true try type val
-virtual when while with effect""".split())
-
-
-def local_name(name):
-    """A C parameter name as an OCaml variable or label, avoiding keywords."""
-    safe = re.sub(r"[^A-Za-z0-9_']", "_", name)
-    if not safe or safe[0].isdigit():
-        safe = "value_" + safe
-    if safe in RESERVED or safe.startswith("_"):
-        safe = safe + "_"
-    return safe
-
-
-def public_call(api, f, raw_text_option=False):
-    """The public signature of f, and what its wrapper does.
-
-    params   (name, OCaml type, label or None) in public order
-    result   the OCaml result type (possibly a tuple)
-    results  (name, read expression, type), the C return value first
-    pre      lines that allocate the output cells
-    call     the raw arguments, in C order
-    wrapper  whether the public value needs a wrapper at all
-    """
-    data = SIZE_PAIRS.get(f.name)
-    params, pre, call, results = [], [], [], []
-    taken = set()
-    text_option = (
-        raw_text_option
-        and classify(f.ret, api)[0] == "cstr"
-        and not is_nullable_text(f.name, None, "return"))
-    if classify(f.ret, api)[0] != "void":
-        read = ("Raven_common.Helpers.text_of_opt result"
-                if text_option else "result")
-        results.append(("result", read, type_expr(api, f.ret, "return", f.name)))
-    previous = None
-    data_local = None
-    for p in f.params:
-        local = local_name(p.name)
-        while local in taken:
-            local += "_"
-        taken.add(local)
-        if data and previous == data and p.ctype == "size_t":
-            if is_nullable_text(f.name, data, "arg"):
-                call.append("(match %s with None -> 0 | Some text -> String.length text)" % data_local)
-            else:
-                call.append("(Unsigned.Size_t.of_int (String.length %s))" % data_local)
-            previous = p.name
-            continue
-        if is_output(api, f, p):
-            kind, detail = classify(p.ctype, api)
-            cell = local + "_out"
-            while cell in taken:
-                cell += "_"
-            taken.add(cell)
-            if kind == "out":
-                if detail[0] == "scalar":
-                    typ = SCALAR_TYP[detail[1]]
-                    init = {
-                        "int": "0", "double": "0.0", "float": "0.0", "char": "'\\000'",
-                        "uint32_t": "Unsigned.UInt32.of_int 0",
-                        "uint64_t": "Unsigned.UInt64.of_int 0",
-                        "size_t": "Unsigned.Size_t.of_int 0",
-                        "uint8_t": "Unsigned.UInt8.of_int 0",
-                    }[typ]
-                    public = SCALAR_TYPE[detail[1]]
-                else:
-                    typ, init, public = "int", "0", "int"
-                pre.append("let %s = allocate %s (%s) in" % (cell, typ, init))
-                call.append(cell)
-                results.append((p.name, "!@%s" % cell, public))
-            elif kind == "cstr_out":
-                pre.append("let %s = allocate (ptr char) (from_voidp char null) in" % cell)
-                call.append(cell)
-                read = ("(match !@%s with pointer when is_null pointer -> None"
-                        " | pointer -> Some (Raven_common.Helpers.text pointer))" % cell)
-                results.append((p.name, read, "string option"))
-            else:
-                typ = snake(detail)
-                pre.append("let %s = Raven_common.Helpers.make_zeroed Raven_common.Types.%s in" % (cell, typ))
-                call.append("(addr %s)" % cell)
-                results.append((p.name, cell, "%s structure" % typ))
-            previous = p.name
-            continue
-        params.append([local, type_expr(api, p.ctype, "arg", f.name, p.name), None])
-        call.append(local)
-        previous = p.name
-        if data and p.name == data:
-            data_local = local
-    # Swapping two parameters of the same OCaml type is silent: every member of
-    # such a run is labelled, so that the call says which is which.
-    types = [p[1] for p in params]
-    labels = {}
-    index = 0
-    while index < len(types):
-        end = index
-        while end + 1 < len(types) and types[end + 1] == types[index]:
-            end += 1
-        if end > index:
-            for position in range(index, end + 1):
-                labels[position] = params[position][0]
-        index = end + 1
-    for position, name in labels.items():
-        params[position][2] = params[position][0]
-    if not results:
-        result = "unit"
-    elif len(results) == 1:
-        result = results[0][2]
-    else:
-        result = " * ".join(r[2] for r in results)
-    return {
-        "params": params,
-        "result": result,
-        "results": results,
-        "pre": pre,
-        "post": text_option,
-        "call": call,
-        "wrapper": bool(pre) or data is not None or bool(labels) or text_option,
-    }
+OCAML_CALLBACK_FIELDS = {
+    ("RAllocator", "alloc"):
+        "raw unmanaged allocator function pointer in a raw structure; not exposed as a typed OCaml value",
+    ("RAllocator", "realloc"):
+        "raw unmanaged reallocator function pointer in a raw structure; not exposed as a typed OCaml value",
+    ("RAllocator", "free"):
+        "raw unmanaged deallocator function pointer in a raw structure; not exposed as a typed OCaml value",
+    ("RHostPlatformDesc", "set_cursor"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "clipboard_set"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "clipboard_get"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "wake"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "permission_status"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "permission_request"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "service_request"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "open_url"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "haptic"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+    ("RHostPlatformDesc", "download"):
+        "raw unmanaged host callback pointer in a raw structure; supplied by platform C code",
+}
 
 
 def wrapper_lines(api, f, raw, raw_text_option=False):
@@ -771,27 +362,22 @@ def doc_notes(api, f, call):
 
 
 def check_api_tables(api):
-    """Fails when the tables name a parameter or a function that is not there."""
-    ints = {(f.name, p.name) for f in api.functions for p in f.params
-            if classify(p.ctype, api) == ("scalar", "int")}
+    """Fails when the OCaml tables name a parameter or a function that is not there."""
+    validate_handle_tables(api)
+    validate_boolean_metadata(api)
     uint32s = {(f.name, p.name) for f in api.functions for p in f.params
                if classify(p.ctype, api) == ("scalar", "uint32")}
     for entry in sorted(BITS_PARAMS - uint32s):
         raise ValueError("%s: in BITS_PARAMS, but there is no such Ruint parameter" % (entry,))
-    for entry in sorted(BOOLEAN_PARAM_EXCEPTIONS - ints):
-        raise ValueError("%s: in BOOLEAN_PARAM_EXCEPTIONS, but there is no such int parameter"
-                         % (entry,))
-    for name in sorted(BOOLEAN_PARAM_NAMES - {p for _f, p in ints}):
-        raise ValueError("%s: in BOOLEAN_PARAM_NAMES, but no int parameter has that name" % name)
     returns = {f.name: f for f in api.functions}
     for name in sorted(BITS_RETURNS):
+        if name not in returns:
+            raise ValueError("%s: in BITS_RETURNS, but there is no such function" % name)
         if classify(returns[name].ret, api) != ("scalar", "uint32"):
             raise ValueError("%s: in BITS_RETURNS, but it does not return Ruint" % name)
-    for name in sorted(boolean_returns(api) | BOOLEAN_RETURN_EXCEPTIONS | BOOLEAN_RETURN_EXTRA
-                       | BOOLEAN_RETURN_GETTERS):
-        if name not in returns:
-            raise ValueError("%s: in the boolean tables, but there is no such function" % name)
     for function, data in sorted(SIZE_PAIRS.items()):
+        if function not in returns:
+            raise ValueError("%s: in SIZE_PAIRS, but there is no such function" % function)
         params = returns[function].params
         names = [p.name for p in params]
         if data not in names:
@@ -831,62 +417,22 @@ def check_api_tables(api):
             raise ValueError("%s: in BITS_RETURN_DOMAINS, but there is no such function" % function)
         if enum not in enums or not enums[enum].flags:
             raise ValueError("%s: in BITS_RETURN_DOMAINS, but it is not a flags enum" % enum)
-    rid_returns = {f.name for f in api.functions if f.ret == "Rid"}
     rid_params = {(f.name, p.name) for f in api.functions for p in f.params if p.ctype == "Rid"}
     for function, parameter in sorted(OPTION_PARAMS):
         if (function, parameter) not in rid_params:
             raise ValueError("%s(%s): in OPTION_PARAMS, but it is not a Rid parameter"
                              % (function, parameter))
-    for function, parameter in sorted(TARGET_PARAMS):
-        if (function, parameter) not in rid_params:
-            raise ValueError("%s(%s): in TARGET_PARAMS, but it is not a Rid parameter"
-                             % (function, parameter))
-    for (function, parameter), handle in sorted(HANDLE_PARAM_OVERRIDES.items()):
-        if (function, parameter) not in rid_params:
-            raise ValueError("%s(%s): in HANDLE_PARAM_OVERRIDES, but it is not a Rid parameter"
-                             % (function, parameter))
-        if handle not in IDIOMATIC_HANDLES:
-            raise ValueError("%s(%s): in HANDLE_PARAM_OVERRIDES, but %s is not a handle"
-                             % (function, parameter, handle))
-    for function, handle in sorted(HANDLE_RETURN_OVERRIDES.items()):
-        if function not in returns:
-            raise ValueError("%s: in HANDLE_RETURN_OVERRIDES, but there is no such function"
-                             % function)
-        if function not in rid_returns:
-            raise ValueError("%s: in HANDLE_RETURN_OVERRIDES, but it does not return Rid"
-                             % function)
-        if handle not in IDIOMATIC_HANDLES:
-            raise ValueError("%s: in HANDLE_RETURN_OVERRIDES, but %s is not a handle"
-                             % (function, handle))
+    rid_returns = {f.name for f in api.functions if f.ret == "Rid"}
     for name, table in (("OPTION_RETURNS", OPTION_RETURNS),
-                        ("RESULT_RETURNS", RESULT_RETURNS),
-                        ("WINDOW_RETURNS", WINDOW_RETURNS),
-                        ("WIDGET_RETURNS", WIDGET_RETURNS),
-                        ("RESOURCE_RETURNS", RESOURCE_RETURNS)):
+                        ("RESULT_RETURNS", RESULT_RETURNS)):
         for function in sorted(table):
             if function not in returns:
                 raise ValueError("%s: in %s, but there is no such function" % (function, name))
             if function not in rid_returns:
                 raise ValueError("%s: in %s, but it does not return Rid" % (function, name))
-    for left, right in (("WINDOW_RETURNS", "WIDGET_RETURNS"),
-                        ("WINDOW_RETURNS", "RESOURCE_RETURNS"),
-                        ("WIDGET_RETURNS", "RESOURCE_RETURNS")):
-        both = globals()[left] & globals()[right]
-        if both:
-            raise ValueError("%s: in both %s and %s" % (", ".join(sorted(both)), left, right))
 
 
 
-def snake(name):
-    """RInitDesc -> r_init_desc, Rid -> rid, R_BACKEND_NULL -> r_backend_null."""
-    if name.isupper() or "_" in name:
-        return name.lower()
-    parts = re.findall(r"[A-Z]+(?=[A-Z][a-z]|$)|[A-Z]?[a-z]+|[0-9]+", name)
-    return "_".join(part.lower() for part in parts)
-
-
-def field_name(struct, field):
-    return "%s_%s" % (snake(struct), field.name)
 
 
 def ocaml_doc(out, doc, indent="", extra=None):
@@ -905,149 +451,8 @@ def ocaml_doc(out, doc, indent="", extra=None):
     out.append(indent + "*)")
 
 
-def type_expr(api, ctype, context="arg", owner=None, parameter=None):
-    """The OCaml type. `owner` is the function or callback the type is in, so
-    that a text that may be NULL becomes `string option`, a boolean `bool`, a
-    bitmask `int`, and the length of a text leaves the signature."""
-    kind, detail = classify(ctype, api)
-    if kind == "void":
-        return "unit"
-    if kind == "scalar":
-        if detail == "int":
-            if context == "return" and owner in boolean_returns(api):
-                return "bool"
-            if context == "arg" and parameter is not None and is_boolean_param(owner, parameter):
-                return "bool"
-        if detail == "uint32":
-            if context == "return" and owner in BITS_RETURNS:
-                return "int"
-            if context == "arg" and (owner, parameter) in BITS_PARAMS:
-                return "int"
-        return SCALAR_TYPE[detail]
-    if kind == "enum":
-        return "int"
-    if kind == "callback":
-        return "%s option" % snake(detail)
-    if kind == "fnptr":
-        return "unit static_funptr"
-    if kind in ("cstr", "owned_str"):
-        if kind == "cstr" and context in ("arg", "return", "callback_arg"):
-            if is_nullable_text(owner, parameter, context):
-                return "string option"
-            return "string"
-        return "char ptr"
-    if kind in ("cstr_out", "cstr_array"):
-        return "char ptr ptr"
-    if kind in ("ptr", "cptr"):
-        if kind == "cptr" and context == "arg" and SIZE_PAIRS.get(owner) == parameter:
-            return "string"
-        return "unit ptr"
-    if kind in ("bytes", "cbytes"):
-        return "Unsigned.uint8 ptr"
-    if kind == "out":
-        if detail[0] == "scalar":
-            return "%s ptr" % SCALAR_TYPE[detail[1]]
-        return "int ptr"
-    if kind == "carray":
-        return "%s ptr" % SCALAR_TYPE[detail]
-    if kind == "struct":
-        return "%s structure" % snake(detail)
-    if kind in ("struct_ptr", "cstruct_ptr"):
-        return "%s structure ptr" % snake(detail)
-    if kind == "opaque_ptr":
-        return "%s structure ptr" % snake(detail)
-    raise ValueError("no OCaml type for %s" % ctype)
 
 
-def typ_expr(api, ctype, context="arg", owner=None, parameter=None, qualify=True):
-    """The Ctypes type. `qualify` is false inside the common library, where
-    Helpers is a sibling module and Raven_common.Helpers would be a cycle."""
-    helpers = "Raven_common.Helpers." if qualify else "Helpers."
-    kind, detail = classify(ctype, api)
-    if kind == "void":
-        return "void"
-    if kind == "scalar":
-        if detail == "int" and (
-                (context == "return" and owner in boolean_returns(api))
-                or (context == "arg" and parameter is not None and is_boolean_param(owner, parameter))):
-            return helpers + "bool_typ"
-        if detail == "uint32" and (
-                (context == "return" and owner in BITS_RETURNS)
-                or (context == "arg" and (owner, parameter) in BITS_PARAMS)):
-            return helpers + "bits_typ"
-        return SCALAR_TYP[detail]
-    if kind == "enum":
-        return "int"
-    if kind == "callback":
-        return snake(detail)
-    if kind == "fnptr":
-        return "static_funptr (void @-> returning void)"
-    if kind in ("cstr", "owned_str"):
-        if kind != "cstr" or context not in ("arg", "return", "callback_arg"):
-            # Keep the current spelling: changing it to "char ptr" would
-            # regenerate every struct text field for no semantic change.
-            return "ptr char"
-        if is_nullable_text(owner, parameter, context):
-            return "string_opt"
-        # A text Raven returns is read with the built-in string_opt view: it
-        # copies in C and turns an undocumented NULL into None. The raw wrapper
-        # maps None to "". Callback arguments keep the defensive view until the
-        # callback types are migrated.
-        if context == "return":
-            return "string_opt"
-        if context == "callback_arg":
-            return helpers + "text_typ"
-        return "string"
-    if kind in ("cstr_out", "cstr_array"):
-        return "ptr (ptr char)"
-    if kind in ("ptr", "cptr"):
-        if kind == "cptr" and context == "arg" and SIZE_PAIRS.get(owner) == parameter:
-            return "string"
-        return "ptr void"
-    if kind in ("bytes", "cbytes"):
-        return "ptr uint8_t"
-    if kind == "out":
-        return "ptr %s" % (SCALAR_TYP[detail[1]] if detail[0] == "scalar" else "int")
-    if kind == "carray":
-        return "ptr %s" % SCALAR_TYP[detail]
-    if kind == "struct":
-        return snake(detail)
-    if kind in ("struct_ptr", "cstruct_ptr", "opaque_ptr"):
-        return "ptr %s" % snake(detail)
-    raise ValueError("no Ctypes representation for %s" % ctype)
-
-
-def inline_fnptr(api, f, qualify=True):
-    ret, params = f.fnptr
-    return "static_funptr (%s)" % ctypes_function(api, ret, params, "callback", qualify=qualify)
-
-
-def ctypes_function(api, ret, params, context, owner=None, qualify=True):
-    arg_context = "callback_arg" if context == "callback" else "arg"
-    args = [typ_expr(api, p.ctype, arg_context, owner, p.name, qualify) for p in params]
-    if not args:
-        args = ["void"]
-    args.append("returning (%s)" % typ_expr(
-        api, ret, "callback_return" if context == "callback" else "return", owner, qualify=qualify))
-    return " @-> ".join(args)
-
-
-def callable_type(api, ret, params, owner):
-    args = [type_expr(api, p.ctype, "callback_arg", owner, p.name) for p in params] or ["unit"]
-    return " -> ".join(args + [type_expr(api, ret, "callback_return", owner)])
-
-
-def grouped_functions(api):
-    by_header = {header: [] for header, _file, _module in MODULES}
-    for f in api.functions:
-        if f.header not in by_header:
-            raise ValueError("function %s is in an unknown header %s" % (f.name, f.header))
-        by_header[f.header].append(f)
-    for header, file, module in MODULES:
-        functions = by_header[header]
-        if not functions:
-            raise ValueError("no functions found for %s" % header)
-        yield file, module, functions
 
 
 def emit_types(api):
@@ -1098,7 +503,7 @@ def emit_types(api):
                 t = inline_fnptr(api, f, qualify=False)
             else:
                 t = typ_expr(api, f.ctype, "field")
-            if f.array:
+            if f.array is not None:
                 t = "array %d (%s)" % (f.array, t)
             w("let %s = field %s %s (%s)" % (field_name(s.name, f), snake(s.name), quote(f.name), t))
         w("let () = seal %s" % snake(s.name))
@@ -1379,12 +784,17 @@ def emit_direct_ml(api, file, functions):
             w("")
             arg_names = [local_name(p.name) for p in f.params]
             text_name = local_name(text.name)
+            # The temporary holding the copied C string must not shadow a
+            # parameter named `copy` (or any other parameter local).
+            temp = "copy"
+            while temp in arg_names:
+                temp += "_"
             w("let %s %s =" % (name, " ".join(arg_names)))
-            w("  let copy = %s_copy %s in" % (name, text_name))
+            w("  let %s = %s_copy %s in" % (temp, name, text_name))
             w("  Fun.protect")
-            w("    ~finally:(fun () -> %s_free copy)" % name)
+            w("    ~finally:(fun () -> %s_free %s)" % (name, temp))
             call_args = " ".join(
-                "copy" if p is text else local_name(p.name)
+                temp if p is text else local_name(p.name)
                 for p in f.params)
             w("    (fun () -> %s_set %s)" % (name, call_args))
             w("")
@@ -1612,48 +1022,6 @@ def capitalized(file):
 # The C type of a bitmask parameter is Ruint, so the C header alone does not
 # say which flag set it belongs to. These are the documented ones: the
 # idiomatic wrapper takes the typed bitmask module of Types.
-BITS_DOMAINS = {
-    ("Rwindow_create", "flags"): "RWindowFlags",
-    ("Rwindow_inject_key", "modifiers"): "RModifier",
-    ("Rwindow_register_shortcut", "modifiers"): "RModifier",
-    ("Rwindow_unregister_shortcut", "modifiers"): "RModifier",
-    ("Rwindow_inject_pen", "buttons"): "RPenButton",
-    ("Rmenu_item_set_shortcut", "modifiers"): "RModifier",
-    ("Rtext_editor_set_search", "flags"): "RSearchFlags",
-    ("Rheader_bar_set_buttons", "buttons"): "RHeaderButtons",
-    ("Rdock_area_set_float_window", "flags"): "RWindowFlags",
-    ("Rshader_create", "flags"): "RShaderFlags",
-    ("Rshader_create_from_file", "flags"): "RShaderFlags",
-    ("Rhost_inject_key", "modifiers"): "RModifier",
-    ("Rhost_inject_mouse_move", "modifiers"): "RModifier",
-    ("Rhost_inject_mouse_button", "modifiers"): "RModifier",
-    ("Rhost_inject_mouse_wheel", "modifiers"): "RModifier",
-    ("Rtest_click_at", "modifiers"): "RModifier",
-    ("Rtest_key", "modifiers"): "RModifier",
-    ("Rdrag_begin_external", "operations"): "RDragOperation",
-    ("Rdiff_unified", "flags"): "RDiffFlags",
-    ("Rdiff_count_changes", "flags"): "RDiffFlags",
-    ("Rdiff_view_set_flags", "flags"): "RDiffFlags",
-    ("Rpdf_document_draw_rect", "paint"): "RPdfPaint",
-    ("Rpdf_document_draw_ellipse", "paint"): "RPdfPaint",
-    ("Rpdf_document_set_font", "style"): "RPdfTextStyle",
-}
-
-BITS_RETURN_DOMAINS = {
-    "Rwindow_get_modifiers": "RModifier",
-    "Rtext_editor_get_search_flags": "RSearchFlags",
-    "Rshader_get_flags": "RShaderFlags",
-    "Rdiff_view_get_flags": "RDiffFlags",
-}
-
-
-def bits_domain(function, parameter):
-    return BITS_DOMAINS.get((function, parameter))
-
-
-def bits_return_domain(function):
-    return BITS_RETURN_DOMAINS.get(function)
-
 
 def emit_raw_module(api):
     out = []
@@ -1669,7 +1037,7 @@ def emit_raw_module(api):
     w("   session epoch; [*_to_rid] decodes a current handle and gives")
     w("   [r_invalid_id] for a stale one instead of resurrecting it. *)")
     w("module Handle = struct")
-    for handle in IDIOMATIC_HANDLES:
+    for handle, _data in handle_items():
         w("  let %s_to_rid = Internal.%s_to_rid" % (handle, handle))
         w("  let %s_of_rid = Internal.%s_of_rid" % (handle, handle))
     w("")
@@ -1689,23 +1057,6 @@ def emit_raw_module(api):
 # ---------------------------------------------------------------------------
 # The idiomatic layer: handles, typed enums and the application surface.
 # ---------------------------------------------------------------------------
-
-# The C API under its own names is complete; the idiomatic wrapper of a
-# function whose OCaml shape needs hand-written code is left out here and
-# written in src/api/<module>.ml.
-IDIOMATIC_SKIP = {
-    "Rinit", "Rinit_ex", "Rshutdown",
-    "Rwindow_create", "Rwindow_create_from_xml", "Rwindow_create_from_xml_file",
-    "Rwindow_get_frame_stats",
-    "Raction_bind", "Raction_unbind", "Raction_set_default_handler",
-    "Raction_fire", "Raction_is_builtin", "Raction_set_builtins",
-    "Rtimer_create", "Rtimer_destroy", "Rtimer_is_valid",
-    "Rerror_get_last", "Rerror_set_callback",
-    "Rmemory_get_stats",
-    # A node became either a window or a widget: hand-written in xml.ml so it
-    # can return the tagged Types.target.
-    "Rxml_node_get_widget",
-}
 
 # Generated wrappers whose body is hand-specified because the operation is
 # transactional: destroy/clear/content/owner/add-child mutate native state and
@@ -1747,86 +1098,8 @@ WRAPPER_BODIES = {
     ],
 }
 
-# The functions whose Rid return uses R_INVALID_ID for absence, and the
-# functions whose return is a resource that can be refused.
-OPTION_RETURNS = {
-    "Rwidget_get_parent", "Rwidget_get_child", "Rwidget_get_window",
-    "Rwidget_get_font",
-    "Rwindow_get_content", "Rwindow_get_owner", "Rwindow_get_inspector",
-    "Rwindow_get_focused_widget", "Rwindow_get_hovered_widget",
-    "Rwindow_get_popup", "Rwindow_get_island",
-    "Rdock_area_get_panel_window",
-    "Rtab_view_get_tab",
-    "Rtree_item_get_parent", "Rtree_item_get_child",
-    "Rtree_view_get_item", "Rtree_view_get_selected_item",
-    "Rtree_view_get_item_at", "Rtree_view_get_selection",
-    "Rfont_get_variant", "Reffect_get", "Rborder_get_effect",
-    "Rtheme_get_wallpaper", "Rtest_find",
-}
-RESULT_RETURNS = {
-    "Rfont_create", "Rfont_create_from_file",
-    "Rtexture_create", "Rtexture_create_async",
-    "Rtexture_create_from_file", "Rtexture_create_from_file_async",
-    "Rtexture_create_from_svg", "Rtexture_create_from_url_async",
-    "Ricon_get", "Rshader_create", "Rshader_create_from_file", "Rtray_create",
-    "Rxml_document_create", "Rxml_document_load", "Rxml_document_parse",
-    "Rxml_document_create_widget", "Rxml_document_create_window",
-    "Rxml_node_add_child", "Rxml_node_add_comment", "Rxml_node_add_xml",
-    "Rxml_node_duplicate",
-    "Rtree_view_add_item", "Rmenu_add_menu", "Rmenu_add_item",
-    "Rmenu_add_separator", "Rmenu_add_header", "Rmenu_bar_add_divider",
-    "Rwidget_add_child", "Rwidget_insert_child",
-    "Rdock_area_float_panel",
-}
-OPTION_PARAMS = {
-    ("Rfont_set_variant", "variant"),
-    ("Rfont_set_fallback", "fallback"),
-    ("Rfont_measure_text", "font"),
-    ("Rlabel_set_font", "font"),
-    ("Rtext_editor_set_font", "font"),
-    ("Rwidget_set_font", "font"),
-    ("Rimage_set_texture", "texture"),
-    ("Rmenu_item_set_icon", "texture"),
-    ("Rtree_item_set_icon", "texture"),
-    ("Rtree_view_add_item", "parent_item"),
-    ("Rtree_view_set_selected_item", "item"),
-    ("Rtree_view_set_drop_highlight", "item"),
-    ("Rdock_area_add_panel", "relative"),
-    ("Rdock_area_move_panel", "relative"),
-    ("Rdock_area_set_panel_icon", "texture"),
-    ("Rviewport_set_texture", "texture"),
-    ("Rwindow_set_owner", "owner"),
-    ("Rwindow_set_background", "texture"),
-    ("Rwindow_set_island", "widget"),
-    ("Rtab_view_set_tab_icon", "texture"),
-    ("Rnode_graph_set_node_content", "widget"),
-    ("Rnode_graph_set_node_icon", "texture"),
-    ("Rtheme_set_wallpaper", "texture"),
-    ("Rtaskbar_set_menu", "menu"),
-    ("Rtray_set_menu", "menu"),
-    ("Rnotification_set_fallback_toast", "toast"),
-    ("Rmessage_box", "window"),
-    ("Rwidget_set_context_menu", "menu"),
-    ("Rtest_dump_tree", "target"),
-    ("Rtest_save_tree", "target"),
-}
-OPTION_RETURNS.update({
-    "Rwidget_find", "Rwidget_hit_test", "Rwidget_pick", "Rwidget_get_xml_node",
-    "Rnode_graph_get_node_content",
-    "Reffect_find",
-    "Rxml_document_get_root", "Rxml_node_get_document",
-    "Rxml_node_get_parent", "Rxml_node_get_child",
-})
 
 
-# The functions that create a window or a widget: the idiomatic wrapper
-# returns a result, and an invalid handle becomes an error.
-CREATOR_SUFFIXES = (
-    "_create", "_create_async", "_create_ex", "_create_from_file",
-    "_create_from_file_async", "_create_from_memory", "_create_from_pixels",
-    "_create_from_svg", "_create_from_url_async", "_create_from_xml",
-    "_create_from_xml_file",
-)
 
 
 
@@ -1875,49 +1148,47 @@ def enum_type_name(enum):
     return "Types.%s.t" % enum_module(enum.name)
 
 
+def handle_items():
+    """The shared handle table as ordered (kind, metadata) pairs."""
+    validate_handle_metadata()
+    return list(HANDLE_METADATA.items())
+
+
+def emit_handle_doc_mli(w, doc):
+    """Emit an OCaml doc comment, preserving multi-line handle docs."""
+    lines = doc.splitlines() or [""]
+    if len(lines) == 1:
+        w("(** %s *)" % lines[0])
+        return
+    w("(** " + lines[0])
+    for line in lines[1:-1]:
+        w("    " + line)
+    w("    " + lines[-1] + " *)")
+
+
 def emit_idiomatic_types_mli(api):
     out = []
     w = out.append
+    handles = handle_items()
     w("(* Handles and typed constants of the idiomatic API.")
     w("   Generated from the C headers by tools/bindgen (Raven %s). *)" % api.version)
     w("")
-    w("(** A window handle. *)")
-    w("type window")
-    w("")
-    w("(** A widget handle: every kind of widget Raven creates. *)")
-    w("type widget")
-    w("")
-    w("(** A font handle. *)")
-    w("type font")
-    w("")
-    w("(** A texture handle. *)")
-    w("type texture")
-    w("")
-    w("(** An XML document handle. *)")
-    w("type document")
-    w("")
-    w("(** An XML node handle. *)")
-    w("type xml_node")
-    w("")
-    w("(** A shader handle. *)")
-    w("type shader")
-    w("")
-    w("(** A resource that is none of the typed handles above: a tray or a")
-    w("    PDF document. *)")
-    w("type resource")
-    w("")
-    w("(** A timer handle. *)")
-    w("type timer")
-    w("")
+    for _handle, data in handles:
+        emit_handle_doc_mli(w, data["doc"])
+        w("type %s" % data["ocaml_type"])
+        w("")
+    window_type = HANDLE_METADATA["window"]["ocaml_type"]
+    widget_type = HANDLE_METADATA["widget"]["ocaml_type"]
     w("(** A window or a widget, for the APIs that accept either ([Widget.find],")
     w("    the test functions and an XML node that became a window). *)")
     w("type target =")
-    w("  | Window_target of window")
-    w("  | Widget_target of widget")
-    for handle in IDIOMATIC_HANDLES:
+    w("  | Window_target of %s" % window_type)
+    w("  | Widget_target of %s" % widget_type)
+    for handle, data in handles:
+        t = data["ocaml_type"]
         w("")
-        w("val equal_%s : %s -> %s -> bool" % (handle, handle, handle))
-        w("val hash_%s : %s -> int" % (handle, handle))
+        w("val equal_%s : %s -> %s -> bool" % (handle, t, t))
+        w("val hash_%s : %s -> int" % (handle, t))
     for e in api.enums:
         module = enum_module(e.name)
         w("")
@@ -1947,24 +1218,21 @@ def emit_idiomatic_types_mli(api):
 def emit_idiomatic_types_ml(api):
     out = []
     w = out.append
+    handles = handle_items()
     w("(* Handles and typed constants of the idiomatic API.")
     w("   Generated from the C headers by tools/bindgen (Raven %s): do not edit. *)" % api.version)
     w("")
-    w("type window")
-    w("type widget")
-    w("type font")
-    w("type texture")
-    w("type document")
-    w("type xml_node")
-    w("type shader")
-    w("type resource")
-    w("type timer")
+    for _handle, data in handles:
+        w("type %s" % data["ocaml_type"])
+    window_type = HANDLE_METADATA["window"]["ocaml_type"]
+    widget_type = HANDLE_METADATA["widget"]["ocaml_type"]
     w("type target =")
-    w("  | Window_target of window")
-    w("  | Widget_target of widget")
-    for handle in IDIOMATIC_HANDLES:
+    w("  | Window_target of %s" % window_type)
+    w("  | Widget_target of %s" % widget_type)
+    for handle, data in handles:
+        t = data["ocaml_type"]
         w("")
-        w("external %s_to_packed : %s -> int = \"%%identity\"" % (handle, handle))
+        w("external %s_to_packed : %s -> int = \"%%identity\"" % (handle, t))
         w("let equal_%s left right = %s_to_packed left = %s_to_packed right"
           % (handle, handle, handle))
         w("let hash_%s value = Hashtbl.hash (%s_to_packed value)" % (handle, handle))
@@ -2000,22 +1268,280 @@ def emit_idiomatic_types_ml(api):
     return "\n".join(out) + "\n"
 
 
-def idiomatic_name(file, f):
-    prefix = "R" + file + "_"
-    if f.name.startswith(prefix):
-        name = f.name[len(prefix):]
-    elif f.name.startswith("R"):
-        name = f.name[1:]
-    else:
-        name = f.name
-    return local_name(name)
+INTERNAL_HANDLES_SESSION = """(* Window ownership tracked from typed [Window.set_owner] calls: only after
+   the native read-back confirms what Raven actually stores. Guarded by a
+   mutex because set_owner and destroy are typed UI-thread entry points but
+   session clearing can run from shutdown. *)
+let ownership_mutex = Mutex.create ()
+
+let with_ownership_lock function_ =
+  Mutex.lock ownership_mutex;
+  Fun.protect ~finally:(fun () -> Mutex.unlock ownership_mutex) function_
+
+let window_owners : (int, int) Hashtbl.t = Hashtbl.create 16
+let owned_windows : (int, int list) Hashtbl.t = Hashtbl.create 16
+
+let clear_window_ownership () =
+  with_ownership_lock (fun () ->
+      Hashtbl.reset window_owners;
+      Hashtbl.reset owned_windows)
+
+(* Per-window default close hooks. Each native install converts an OCaml
+   function to a fresh Ctypes trampoline, so one callback value is created and
+   installed once per window. When the window is known destroyed the entry is
+   moved to a pending list instead of being dropped immediately: a close
+   callback may still be running, or may itself have triggered the prune. The
+   pending callbacks are released at the next safe lifecycle barrier, outside
+   any close callback. *)
+let window_close_mutex = Mutex.create ()
+
+let with_window_close_lock function_ =
+  Mutex.lock window_close_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock window_close_mutex)
+    function_
+
+let window_close_callbacks :
+    (int, Raven_common.Types.r_window_close_callback) Hashtbl.t =
+  Hashtbl.create 16
+
+let pending_window_close_releases :
+    (int * Raven_common.Types.r_window_close_callback) list ref = ref []
+
+let window_close_depth = ref 0
+
+let flush_window_close_hooks () =
+  with_window_close_lock (fun () ->
+      if !window_close_depth = 0 then
+        pending_window_close_releases := [])
+
+let release_window_close_hook raw =
+  let key = Unsigned.UInt32.to_int raw in
+  with_window_close_lock (fun () ->
+      match Hashtbl.find_opt window_close_callbacks key with
+      | None -> ()
+      | Some callback ->
+          Hashtbl.remove window_close_callbacks key;
+          pending_window_close_releases :=
+            (key, callback) :: !pending_window_close_releases)
+
+(* Called when another callback replaces the default close hook. Outside a
+   close callback the default hook is no longer referenced and can be dropped
+   immediately; inside one it is still executing, so defer its release to the
+   next safe barrier. *)
+let detach_default_window_close_hook raw =
+  let key = Unsigned.UInt32.to_int raw in
+  with_window_close_lock (fun () ->
+      match Hashtbl.find_opt window_close_callbacks key with
+      | None -> ()
+      | Some callback ->
+          Hashtbl.remove window_close_callbacks key;
+          if !window_close_depth > 0 then
+            pending_window_close_releases :=
+              (key, callback) :: !pending_window_close_releases)
+
+let window_close_hook_callback_raw raw =
+  let key = Unsigned.UInt32.to_int raw in
+  with_window_close_lock (fun () ->
+      Hashtbl.find_opt window_close_callbacks key)
+
+let window_close_hook_count () =
+  with_window_close_lock (fun () ->
+      Hashtbl.length window_close_callbacks
+      + List.length !pending_window_close_releases)
+
+let detach_window_from_owner_locked packed =
+  match Hashtbl.find_opt window_owners packed with
+  | Some owner ->
+      Hashtbl.remove window_owners packed;
+      (match Hashtbl.find_opt owned_windows owner with
+       | Some children ->
+           let remaining = List.filter (fun child -> child <> packed) children in
+           if remaining = [] then Hashtbl.remove owned_windows owner
+           else Hashtbl.replace owned_windows owner remaining
+       | None -> ())
+  | None -> ()
+
+(* Forget a window that has actually been destroyed: detach it from its
+   current owner, then recursively drop its own owned children (which the
+   native destroy also removes). Reparenting/detaching uses only
+   [detach_window_from_owner_locked] so a window keeps its own children. *)
+let rec forget_window_ownership_locked packed =
+  detach_window_from_owner_locked packed;
+  match Hashtbl.find_opt owned_windows packed with
+  | Some children ->
+      Hashtbl.remove owned_windows packed;
+      List.iter
+        (fun child ->
+           if Hashtbl.find_opt window_owners child = Some packed then
+             Hashtbl.remove window_owners child;
+           forget_window_ownership_locked child)
+        children
+  | None -> ()
+
+let forget_window_ownership packed =
+  with_ownership_lock (fun () -> forget_window_ownership_locked packed)
+
+let owned_windows_of packed =
+  with_ownership_lock (fun () ->
+      Option.value ~default:[] (Hashtbl.find_opt owned_windows packed))
+
+let clear_destroyed () =
+  List.iter (fun cell -> Atomic.set cell Packed_set.empty) destroyed_sets;
+  with_window_close_lock (fun () ->
+      Hashtbl.reset window_close_callbacks;
+      pending_window_close_releases := [])
+
+let mark_destroyed set packed =
+  if packed <> 0 then
+    let rec add () =
+      let current = Atomic.get set in
+      if Packed_set.mem packed current then ()
+      else if not (Atomic.compare_and_set set current
+                    (Packed_set.add packed current)) then add ()
+    in
+    add ()
+
+let was_destroyed set packed = Packed_set.mem packed (Atomic.get set)
+
+let begin_session () =
+  if !next_epoch = epoch_mask then next_epoch := 1
+  else incr next_epoch;
+  current_epoch := !next_epoch;
+  clear_destroyed ();
+  clear_window_ownership ()
+
+let end_session () =
+  current_epoch := 0;
+  clear_destroyed ();
+  clear_window_ownership ()
+
+let current_session_epoch () = !current_epoch"""
+
+INTERNAL_HANDLES_SESSION_LOOKUP = """let handle_of_rid rid =
+  let raw = Unsigned.UInt32.to_int rid in
+  if raw = 0 || raw = rid_mask then 0
+  else (!current_epoch lsl epoch_shift) lor raw
+
+let is_valid_handle packed =
+  let epoch = !current_epoch in
+  packed <> 0
+  && epoch <> 0
+  && ((packed lsr epoch_shift) land epoch_mask) = epoch
+  && (let raw = packed land rid_mask in raw <> 0 && raw <> rid_mask)"""
+
+INTERNAL_HANDLES_RID_HELPERS = """let raw_rid_of_packed packed =
+  Unsigned.UInt32.of_int (packed land rid_mask)
+
+let rid_of_packed_with destroyed packed =
+  if is_valid_handle packed && not (was_destroyed destroyed packed) then
+    raw_rid_of_packed packed
+  else Raven_common.Types.r_invalid_id"""
+
+INTERNAL_HANDLES_VALID_WITH = """let is_valid_with destroyed packed =
+  is_valid_handle packed && not (was_destroyed destroyed packed)"""
+
+INTERNAL_HANDLES_TARGETS = """let is_valid_target = function
+  | Types.Window_target window -> is_valid_window window
+  | Types.Widget_target widget -> is_valid_widget widget
+
+let target_to_rid = function
+  | Types.Window_target window -> window_to_rid window
+  | Types.Widget_target widget -> widget_to_rid widget
+
+let target_raw_rid = function
+  | Types.Window_target window -> window_raw_rid window
+  | Types.Widget_target widget -> widget_raw_rid widget
+
+let invalid_widget = widget_of_packed 0
+
+let is_valid_rid rid =
+  rid <> Raven_common.Types.r_invalid_id && rid <> Unsigned.UInt32.zero"""
 
 
-def c_param(f, name):
-    for p in f.params:
-        if local_name(p.name) == name:
-            return p
-    return None
+def emit_internal_handles(api):
+    """The generated handle half of Internal: typing, epoch and validity.
+
+    Everything that varies by handle comes from HANDLE_METADATA; the session,
+    ownership and window-close machinery is a fixed template.
+    """
+    out = []
+    w = out.append
+
+    def block(text):
+        for line in text.splitlines():
+            w(line)
+
+    handles = handle_items()
+
+    w("(* Generated from the C headers by tools/bindgen (Raven %s): do not edit. *)" % api.version)
+    w("")
+    w("(* Conversions between raw handles and the session-tagged handles of the")
+    w("   idiomatic API. A typed handle is one unboxed int:")
+    w("     (session_epoch << 32) | rid")
+    w("   The %identity conversions below keep typed <-> packed free. Crossing to C")
+    w("   still decodes the low Rid and therefore creates the Ctypes value at the")
+    w("   call boundary; every generated wrapper checks the epoch first. *)")
+    w("")
+    for handle, data in handles:
+        t = "Types.%s" % data["ocaml_type"]
+        w("external %s_to_packed : %s -> int = \"%%identity\"" % (handle, t))
+        w("external %s_of_packed : int -> %s = \"%%identity\"" % (handle, t))
+    w("")
+    w("let epoch_shift = %d" % HANDLE_EPOCH_SHIFT)
+    w("let rid_mask = 0x%x" % HANDLE_RID_MASK)
+    w("let epoch_mask = 0x%x" % HANDLE_EPOCH_MASK)
+    w("")
+    w("let next_epoch = ref 0")
+    w("let current_epoch = ref 0")
+    w("")
+    w("(* Destroyed handles are remembered per handle kind as immutable sets in")
+    w("   atomic cells: writes are rare (destroy is low frequency), reads are")
+    w("   lock-free persistent-set lookups, and shutdown/init clears all sets so")
+    w("   they never grow across sessions. *)")
+    w("module Packed_set = Set.Make (struct")
+    w("  type t = int")
+    w("  let compare = compare")
+    w("end)")
+    w("")
+    for handle, _data in handles:
+        w("let destroyed_%ss = Atomic.make Packed_set.empty" % handle)
+    w("")
+    destroyed_names = ["destroyed_%ss" % handle for handle, _data in handles]
+    w("let destroyed_sets = [")
+    for index in range(0, len(destroyed_names), 3):
+        w("  " + " ".join(name + ";" for name in destroyed_names[index:index + 3]))
+    w("]")
+    w("")
+    block(INTERNAL_HANDLES_SESSION)
+    w("")
+    block(INTERNAL_HANDLES_SESSION_LOOKUP)
+    w("")
+    for handle, _data in handles:
+        w("let %s_of_rid rid = %s_of_packed (handle_of_rid rid)" % (handle, handle))
+    w("")
+    block(INTERNAL_HANDLES_RID_HELPERS)
+    w("")
+    for handle, _data in handles:
+        w("let %s_to_rid handle =" % handle)
+        w("  rid_of_packed_with destroyed_%ss (%s_to_packed handle)" % (handle, handle))
+    w("")
+    for handle, _data in handles:
+        w("let %s_raw_rid handle = raw_rid_of_packed (%s_to_packed handle)"
+          % (handle, handle))
+    w("")
+    block(INTERNAL_HANDLES_VALID_WITH)
+    w("")
+    for handle, _data in handles:
+        w("let is_valid_%s handle =" % handle)
+        w("  is_valid_with destroyed_%ss (%s_to_packed handle)" % (handle, handle))
+    w("")
+    for handle, _data in handles:
+        w("let mark_%s_destroyed handle =" % handle)
+        w("  mark_destroyed destroyed_%ss (%s_to_packed handle)" % (handle, handle))
+    w("")
+    block(INTERNAL_HANDLES_TARGETS)
+    return "\n".join(out) + "\n"
 
 
 def idiomatic_param(api, f, name, raw_type):
@@ -2047,6 +1573,12 @@ def idiomatic_param(api, f, name, raw_type):
         return raw_type, name
     if raw_type == "Unsigned.uint32":
         return "int", "Unsigned.UInt32.of_int %s" % name
+    if raw_type == "Unsigned.size_t":
+        return "int", ("Internal.size_t_of_int ~what:%s %s"
+                       % (quote(f.name), name))
+    if raw_type == "Unsigned.uint64":
+        return "int", ("Internal.uint64_of_int ~what:%s %s"
+                       % (quote(f.name), name))
     return None, None
 
 
@@ -2076,11 +1608,15 @@ def idiomatic_result(api, f, name, raw_type):
         return raw_type, name
     if raw_type == "Unsigned.uint32":
         return "int", "Unsigned.UInt32.to_int %s" % name
+    if raw_type == "Unsigned.size_t":
+        return "int", ("Internal.int_of_size_t ~what:%s %s"
+                       % (quote(f.name), name))
+    if raw_type == "Unsigned.uint64":
+        return "int", ("Internal.int_of_uint64 ~what:%s %s"
+                       % (quote(f.name), name))
     return None, None
 
 
-def is_creator(f):
-    return any(f.name.endswith(suffix) for suffix in CREATOR_SUFFIXES)
 
 
 def ocaml_default_expr(type_name, what, full_type=None):
@@ -2110,9 +1646,9 @@ def ocaml_default_expr(type_name, what, full_type=None):
         return "Error (Error.invalid_handle %s)" % quote(what)
     if text.startswith("Types.") and text.endswith(".t"):
         return "%s.of_int 0" % text[:-len(".t")]
-    if text in ("Types." + h for h in IDIOMATIC_HANDLES):
-        handle = text[len("Types."):]
-        return "Internal.%s_of_rid Raven_common.Types.r_invalid_id" % handle
+    for handle, data in handle_items():
+        if text == "Types." + data["ocaml_type"]:
+            return "Internal.%s_of_rid Raven_common.Types.r_invalid_id" % handle
     if text.startswith("Raven_common.Types.") and text.endswith(" structure"):
         return "Raven_common.Helpers.make_zeroed %s" % text[:-len(" structure")]
     raise ValueError(
@@ -2141,15 +1677,36 @@ def idiomatic_function(api, file, f):
     if not name:
         return None
     call = public_call(api, f)
-    params, call_args, guards = [], [], []
+    params, call_args, guards, pre = [], [], [], []
     for (parameter, raw_type, label) in call["params"]:
         itype, conversion = idiomatic_param(api, f, parameter, raw_type)
         if itype is None:
             return None
         params.append((parameter, itype, label))
-        call_args.append((label, conversion))
+        if raw_type in ("Unsigned.size_t", "Unsigned.uint64"):
+            # Range-check and convert before the handle guards and native call.
+            pre.append("let %s = %s in" % (parameter, conversion))
+            call_args.append((label, parameter))
+        else:
+            call_args.append((label, conversion))
         if raw_type == "rid":
             guards.append(ocaml_handle_guard(f, c_param(f, parameter), parameter))
+    # Label a run of the same idiomatic type too: conversions can make two
+    # different C types (an Ruint and a size_t, say) both OCaml int.
+    index = 0
+    while index < len(params):
+        end = index
+        while end + 1 < len(params) and params[end + 1][1] == params[index][1]:
+            end += 1
+        if end > index:
+            for position in range(index, end + 1):
+                parameter, itype = params[position][0], params[position][1]
+                params[position] = (parameter, itype, parameter)
+                # The raw module keeps the labels its own signature has;
+                # a label added only for the idiomatic type stays positional.
+                call_args[position] = (call_args[position][0],
+                                       call_args[position][1])
+        index = end + 1
     result = None
     raw_results = call["results"]
     conversions = []
@@ -2180,6 +1737,7 @@ def idiomatic_function(api, file, f):
         "file": file,
         "params": params,
         "guards": guards,
+        "pre": pre,
         "raw_name": lower_first(f.name),
         "call_args": call_args,
         "result": result,
@@ -2188,7 +1746,7 @@ def idiomatic_function(api, file, f):
         "results": raw_results,
         "create": create,
         "optional": optional,
-        "handle": return_handle(f),
+        "handle": return_handle(f) if f.ret == "Rid" else None,
         "body": WRAPPER_BODIES.get(f.name),
         "doc": f.doc,
     }
@@ -2248,13 +1806,14 @@ def render_idiomatic(api, f, wrapper):
                                     names[i], conversions[i])
                 converted.append("(%s)" % conversion)
             body.append("  " + ("(%s)" % ", ".join(converted)))
+    pre = ["  " + line for line in wrapper.get("pre", [])]
     guards = wrapper["guards"]
     if not guards:
-        return [head] + body
+        return [head] + pre + body
     condition = " && ".join("(%s)" % guard for guard in guards)
     fallback = ocaml_default_expr(wrapper["result"], f.name)
-    return ([head,
-             "  if not (%s) then %s" % (condition, fallback),
+    return ([head] + pre +
+            ["  if not (%s) then %s" % (condition, fallback),
              "  else"]
             + ["  " + line for line in body])
 
@@ -2293,13 +1852,85 @@ def emit_idiomatic_mli(api, file, module, functions):
     return "\n".join(out).rstrip() + "\n"
 
 
+def validate_typed_elsewhere():
+    """Check that each typed-elsewhere entry names a handwritten wrapper.
+
+    The location strings are documentation for the callback inventory; they
+    must point at existing `.ml` sources under `bindings/ocaml/src` that
+    actually call the raw C function (or its helper counterpart).
+    """
+    source_root = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__)))),
+        "bindings", "ocaml", "src")
+    api_dir = os.path.join(source_root, "api")
+    common_dir = os.path.join(source_root, "common")
+    for name, location in sorted(OCAML_TYPED_ELSEWHERE.items()):
+        if not isinstance(location, str) or not location.strip():
+            raise ValueError(
+                "OCaml: typed-elsewhere entry %s has no handwritten wrapper "
+                "location" % name)
+        refs = re.findall(r"[A-Za-z0-9_./]+\.ml\b", location)
+        if not refs:
+            raise ValueError(
+                "OCaml: typed-elsewhere entry %s must name a handwritten .ml "
+                "wrapper" % name)
+        raw_name = name[0].lower() + name[1:]
+        found_raw = False
+        for ref in refs:
+            if "/" in ref:
+                candidates = [os.path.join(source_root, ref.lower())]
+            else:
+                candidates = [
+                    os.path.join(api_dir, ref.lower()),
+                    os.path.join(common_dir, ref.lower()),
+                ]
+            path = next(
+                (candidate for candidate in candidates
+                 if os.path.isfile(candidate)), None)
+            if path is None:
+                raise ValueError(
+                    "OCaml: typed-elsewhere entry %s references missing "
+                    "handwritten source %s" % (name, ref))
+            with open(path, encoding="utf-8") as handle:
+                if raw_name in handle.read():
+                    found_raw = True
+        if not found_raw:
+            raise ValueError(
+                "OCaml: typed-elsewhere entry %s does not reference %s in %s"
+                % (name, raw_name, ", ".join(refs)))
+
+
+def validate_callback_inventory(api):
+    """Check the callback manifest and that no generated wrapper handles callbacks."""
+    callbacks.validate_callback_inventory(
+        api, "OCaml", OCAML_TYPED_ELSEWHERE, OCAML_RAW_ONLY,
+        OCAML_CALLBACK_FIELDS)
+    validate_typed_elsewhere()
+    callback_functions = set(callbacks.callback_taking_functions(api))
+    for file, _module, functions in grouped_functions(api):
+        for f in functions:
+            if f.name not in callback_functions:
+                continue
+            if idiomatic_function(api, file, f) is not None:
+                kind = ("typed-elsewhere"
+                        if f.name in OCAML_TYPED_ELSEWHERE else "raw-only")
+                raise ValueError(
+                    "OCaml: generated idiomatic wrapper for %s callback "
+                    "function %s" % (kind, f.name))
+
+
 def generate(api):
+    validate_handle_tables(api)
+    validate_boolean_metadata(api)
     check_nullable_tables(api)
     check_api_tables(api)
+    validate_callback_inventory(api)
     files = {
         "ocaml/src/common/types.ml": emit_types(api),
         "ocaml/src/api/types.ml": emit_idiomatic_types_ml(api),
         "ocaml/src/api/types.mli": emit_idiomatic_types_mli(api),
+        "ocaml/src/api/internal_handles.ml": emit_internal_handles(api),
         "ocaml/src/api/raw.ml": emit_raw_module(api),
     }
     for file, module, functions in grouped_functions(api):

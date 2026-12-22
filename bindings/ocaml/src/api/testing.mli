@@ -20,6 +20,12 @@ val test_event_count : unit -> int
 (** Runs the event registry prune now on the UI thread; for tests. *)
 val test_event_prune : unit -> unit
 
+(** Rebinds [window]'s close-event key with a distinct descriptor of the same
+    event name. On a destroyed window this raises [Invalid_argument] while a
+    matching raw-key entry is retained, and returns an inert subscription once
+    the entry is gone; for tests. *)
+val test_event_rebind_descriptor_alias : Types.window -> Subscription.t
+
 (** The number of retained default window-close hooks (installed or waiting
     for a safe release point); for tests. *)
 val test_window_close_hook_count : unit -> int

@@ -17,13 +17,22 @@ M.next_epoch = 0
 -- build them once and share them across every App instance.
 local shared_classes
 local function app_classes(raw)
-	if not shared_classes then
-		local specs = require("raven.classes")
-		local ok, generated = pcall(require, "raven.generated_classes")
-		if ok and type(generated) == "table" then
-			for name, spec in pairs(generated) do specs[name] = spec end
+	local specs = require("raven.classes")
+	local generated = require("raven.generated_classes")
+	if type(generated) ~= "table" then
+		error("raven: raven.generated_classes did not return a table", 2)
+	end
+	for name in pairs(generated) do
+		if specs[name] ~= nil then
+			error(("raven: class '%s' is defined in both raven.classes and " ..
+				"raven.generated_classes"):format(tostring(name)), 2)
 		end
-		shared_classes = runtime.build(specs, raw)
+	end
+	if not shared_classes then
+		local merged = {}
+		for name, spec in pairs(specs) do merged[name] = spec end
+		for name, spec in pairs(generated) do merged[name] = spec end
+		shared_classes = runtime.build(merged, raw)
 	end
 	return shared_classes
 end
@@ -45,8 +54,11 @@ App.__index = App
 local function backend_value(raw, backend)
 	if type(backend) == "number" then return backend end
 	if backend == nil or backend == "vulkan" then return raw.R_BACKEND_VULKAN end
+	if backend == "default" then return raw.R_BACKEND_DEFAULT end
 	if backend == "null" then return raw.R_BACKEND_NULL end
 	if backend == "custom" then return raw.R_BACKEND_CUSTOM end
+	if backend == "webgl" then return raw.R_BACKEND_WEBGL end
+	if backend == "metal" then return raw.R_BACKEND_METAL end
 	error("unknown backend " .. tostring(backend), 3)
 end
 
@@ -192,6 +204,7 @@ function App:_finish_pending_shutdown()
 	if M.active == self then M.active = nil end
 	for _, registry in pairs(callbacks) do
 		for _, bound in pairs(registry) do
+			bound.buffer = nil
 			self:_release(bound.callback)
 		end
 	end
@@ -246,6 +259,7 @@ function App:run()
 end
 
 function App:quit(code)
+	runtime.assert_ui_thread(self, "App:quit")
 	self._raw.Rquit(code or 0)
 	return self
 end
@@ -505,7 +519,7 @@ function App:off(action)
 	return self
 end
 
--- Replaced by the object model in Task 5.
+-- Wrap a raw handle (widget, window or tree item) as its class object.
 function App:wrap(id)
 	return runtime.wrap(self, id)
 end

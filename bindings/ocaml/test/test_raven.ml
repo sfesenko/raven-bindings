@@ -47,6 +47,13 @@ let _context_menu : widget:Types.widget -> menu:Types.widget option -> unit =
   Widget.set_context_menu
 let _font_fallback : font:Types.font -> fallback:Types.font option -> unit =
   Resources.font_set_fallback
+let _map_view_set_cache_size : Types.widget -> int -> unit =
+  Controls.map_view_set_cache_size
+let _map_view_get_cache_usage : Types.widget -> int =
+  Controls.map_view_get_cache_usage
+let _script_set_limits :
+    max_instructions:int -> max_depth:int -> max_memory:int -> unit =
+  Script.set_limits
 
 (* The generated callback type of the raw layer: a text that may be NULL
    arrives as None. *)
@@ -1690,6 +1697,47 @@ let () =
   (match Script.format "let x = 1;\n" None with
    | Some formatted -> check "script format computes the length" (formatted = "let x = 1;\n")
    | None -> check "script format computes the length" false);
+  (* size_t/uint64 wrappers take range-checked OCaml ints. *)
+  (match Controls.map_view_create () with
+   | Error _ -> check "map view cache size wrapper works" false
+   | Ok map ->
+       Controls.map_view_set_cache_size map (1024 * 1024);
+       check "map view cache usage is a non-negative int"
+         (Controls.map_view_get_cache_usage map >= 0);
+       ignore (Error.get_last ());
+       Raw.Window.rwindow_set_title Raw.Types.r_invalid_id
+         "stale cache size error";
+       let rejected =
+         try
+           Controls.map_view_set_cache_size map (-1);
+           false
+         with Invalid_argument _ -> true
+       in
+       let preserved =
+         match Error.get_last () with
+         | Some error -> error.code = Types.Error.Error_invalid_id
+         | None -> false
+       in
+       check "negative cache size raises before the native call"
+         (rejected && preserved);
+       Widget.destroy map);
+  (ignore (Error.get_last ());
+   Raw.Window.rwindow_set_title Raw.Types.r_invalid_id
+     "stale script limits error";
+   let rejected =
+     try
+       Script.set_limits ~max_instructions:0 ~max_depth:0 ~max_memory:(-1);
+       false
+     with Invalid_argument _ -> true
+   in
+   let preserved =
+     match Error.get_last () with
+     | Some error -> error.code = Types.Error.Error_invalid_id
+     | None -> false
+   in
+   Script.set_limits ~max_instructions:0 ~max_depth:0 ~max_memory:0;
+   check "script limits reject negative memory before the native call"
+     (rejected && preserved));
 
   (* Actions: the subscription keeps the OCaml handler alive until unbind. *)
   let fired = ref 0 in
@@ -2200,7 +2248,7 @@ let () =
     | None -> None
   in
 
-  (* Phase 3: error formatting, local stale-error preservation, wrong-thread
+  (* Error formatting, local stale-error preservation, wrong-thread
      boundaries and parameterized action contexts. *)
   check "Error.to_string formats unknown code and severity"
     (let unknown =
@@ -2212,8 +2260,25 @@ let () =
   check "raw unknown error strings are RVN_*_UNKNOWN"
     (Raw.Core.rerror_to_string 999 = "RVN_ERROR_UNKNOWN"
      && Raw.Core.rseverity_to_string 999 = "RVN_SEVERITY_UNKNOWN");
-  check "pdf print flags keep NO_DIALOG"
-    (Types.Pdf_print_flags.to_int Types.Pdf_print_flags.Pdf_print_no_dialog = 1);
+  check "pdf print flags keep NO_DIALOG and combine/roundtrip"
+    (Types.Pdf_print_flags.to_int Types.Pdf_print_flags.pdf_print_no_dialog = 1
+     && Types.Pdf_print_flags.to_int (Types.Pdf_print_flags.of_int 5) = 5
+     && Types.Pdf_print_flags.to_int
+          Types.Pdf_print_flags.(pdf_print_no_dialog + of_int 4) = 5);
+  check "drag operations roundtrip and keep unknown values"
+    (Types.Drag_operation.of_int 0 = Types.Drag_operation.None
+     && Types.Drag_operation.to_int Types.Drag_operation.None = 0
+     && Types.Drag_operation.of_int 1 = Types.Drag_operation.Copy
+     && Types.Drag_operation.to_int Types.Drag_operation.Copy = 1
+     && Types.Drag_operation.of_int 2 = Types.Drag_operation.Move
+     && Types.Drag_operation.to_int Types.Drag_operation.Move = 2
+     && Types.Drag_operation.of_int 4 = Types.Drag_operation.Link
+     && Types.Drag_operation.to_int Types.Drag_operation.Link = 4
+     && Types.Drag_operation.of_int 3 = Types.Drag_operation.Unknown 3
+     && Types.Drag_operation.to_int (Types.Drag_operation.Unknown 3) = 3
+     && Types.Drag_operation.to_int (Types.Drag_operation.of_int 99) = 99);
+  check "raw color and metric counts match the C headers"
+    (Raw.Types.r_color_count = 43 && Raw.Types.r_metric_count = 20);
 
   check "Action.bind_with_parameters rejects blank names locally"
     (ignore (Error.get_last ());
@@ -2273,6 +2338,147 @@ let () =
          let absent_allows = Testing.test_event_close window in
          Window.destroy window;
          kept_open && alive && absent_allows);
+
+  (* Shared cross-binding fixtures; scenario ids are listed in
+     tests/cross_binding/scenarios.tsv. *)
+  check "cross-binding fixture stale_handles: widget handle"
+    (match Widget.create Types.Widget_type.Label with
+     | Error _ -> false
+     | Ok old_widget ->
+         Widget.set_name old_widget "cross.fixture.old";
+         Controls.label_set_text old_widget "old";
+         let old_raw = Raw.Handle.widget_to_rid old_widget in
+         Widget.destroy old_widget;
+         let stale_inert =
+           (not (Widget.is_valid old_widget))
+           && Controls.label_get_text old_widget = ""
+           && Widget.get_name old_widget = ""
+         in
+         (match Widget.create Types.Widget_type.Label with
+          | Error _ -> false
+          | Ok fresh ->
+              Widget.set_name fresh "cross.fixture.old";
+              Controls.label_set_text fresh "fresh";
+              let fresh_ok =
+                Raw.Handle.widget_to_rid fresh <> old_raw
+                && Widget.is_valid fresh
+                && Controls.label_get_text fresh = "fresh"
+              in
+              Widget.destroy fresh;
+              stale_inert && fresh_ok));
+  check "cross-binding fixture stale_handles: window handle"
+    (match Window.create "cross.fixture.window" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok old_window ->
+         let old_raw = Raw.Handle.window_to_rid old_window in
+         Window.destroy old_window;
+         let stale_inert =
+           (not (Window.is_valid old_window))
+           && Window.get_title old_window = ""
+           && Window.get_size old_window = (0, 0)
+         in
+         (match Window.create "cross.fixture.fresh" ~width:120 ~height:80 with
+          | Error _ -> false
+          | Ok fresh ->
+              let fresh_raw = Raw.Handle.window_to_rid fresh in
+              Window.set_title fresh "fresh";
+              let fresh_ok =
+                fresh_raw <> old_raw
+                && Window.is_valid fresh
+                && Window.get_title fresh = "fresh"
+              in
+              Window.destroy fresh;
+              stale_inert && fresh_ok));
+  check "cross-binding fixture destroy_prunes_registry"
+    (let before = Testing.test_event_count () in
+     match Window.create_from_xml
+             "<Window Title='cross.fixture.prune' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+     | Error _ -> false
+     | Ok window ->
+         (match Widget.find (Types.Window_target window) "button" with
+          | None ->
+              Window.destroy window;
+              false
+          | Some button ->
+              let subscription =
+                Events.Button.on_clicked button (fun () -> ())
+              in
+              let bound = Testing.test_event_count () = before + 1 in
+              Widget.destroy button;
+              let pruned = Testing.test_event_count () = before in
+              Subscription.dispose subscription;
+              Window.destroy window;
+              bound && pruned));
+  check "cross-binding fixture exception_fallbacks"
+    (let click_ok =
+       match Window.create_from_xml
+               "<Window Title='cross.fixture.click' Width='120' Height='80'><Button Name='button' Text='go'/></Window>" with
+       | Error _ -> false
+       | Ok window ->
+           (match Widget.find (Types.Window_target window) "button" with
+            | None ->
+                Window.destroy window;
+                false
+            | Some button ->
+                let throwing =
+                  Events.Button.on_clicked button (fun () -> failwith "cross fixture boom")
+                in
+                ignore (Testing.test_click button);
+                Subscription.dispose throwing;
+                let clicks = ref 0 in
+                let current =
+                  Events.Button.on_clicked button (fun () -> incr clicks)
+                in
+                ignore (Testing.test_click button);
+                Subscription.dispose current;
+                let ok = !clicks = 1 && Widget.is_valid button in
+                Window.destroy window;
+                ok)
+     in
+     let close_ok =
+       match Window.create "cross.fixture.close" ~width:120 ~height:80 with
+       | Error _ -> false
+       | Ok window ->
+           let subscription =
+             Events.Window.on_close window (fun () -> failwith "cross fixture close")
+           in
+           let kept_open =
+             not (Testing.test_event_close window) && Window.is_valid window
+           in
+           Subscription.dispose subscription;
+           let absent_allows = Testing.test_event_close window in
+           Window.destroy window;
+           kept_open && absent_allows
+     in
+     click_ok && close_ok);
+  check "cross-binding fixture bool_agreement"
+    (let contrast_before = Accessibility.get_high_contrast () in
+     Accessibility.set_high_contrast true;
+     let contrast_true = Accessibility.get_high_contrast () in
+     Accessibility.set_high_contrast false;
+     let contrast_false = not (Accessibility.get_high_contrast ()) in
+     Accessibility.set_high_contrast contrast_before;
+     let contrast_ok = contrast_true && contrast_false in
+     match Controls.button_create "cross.fixture.bool" with
+     | Error _ -> false
+     | Ok widget ->
+         Widget.set_enabled widget false;
+         let disabled = not (Widget.is_enabled widget) in
+         Widget.set_enabled widget true;
+         let enabled = Widget.is_enabled widget in
+         Widget.set_enabled widget false;
+         let disabled_again = not (Widget.is_enabled widget) in
+         Widget.destroy widget;
+         contrast_ok && disabled && enabled && disabled_again);
+  check "cross-binding fixture error_conversion"
+    (let unknown =
+       { Error.code = Types.Error.Unknown 999;
+         severity = Types.Severity.Unknown 998;
+         detail = "" }
+     in
+     Error.to_string unknown = "S998: E999"
+     && Raw.Core.rerror_to_string 999 = "RVN_ERROR_UNKNOWN"
+     && Raw.Core.rseverity_to_string 998 = "RVN_SEVERITY_UNKNOWN");
 
   (match Window.create_from_xml
            "<Window Title='phase3-actions' Width='240' Height='120'><Label Name='out' Text='before'/></Window>" with
@@ -3041,6 +3247,36 @@ let () =
                 pruned)
      in
      default_ok && true_ok && false_ok);
+  check "event descriptor mismatch raises for a destroyed key before prune"
+    (let before = Testing.test_event_count () in
+     match Window.create "event-descriptor-stale" ~width:120 ~height:80 with
+     | Error _ -> false
+     | Ok window ->
+         let raw = Raw.Handle.window_to_rid window in
+         let subscription =
+           Events.Window.on_close window (fun () -> true)
+         in
+         let bound = Testing.test_event_count () = before + 1 in
+         Raw.Window.rwindow_destroy raw;
+         let stale = not (Window.is_valid window) in
+         let mismatch =
+           try
+             let extra = Testing.test_event_rebind_descriptor_alias window in
+             Subscription.dispose extra;
+             false
+           with Invalid_argument _ -> true
+         in
+         Testing.test_event_prune ();
+         let pruned = Testing.test_event_count () = before in
+         let inert =
+           try
+             let extra = Testing.test_event_rebind_descriptor_alias window in
+             Subscription.dispose extra;
+             Testing.test_event_count () = before
+           with Invalid_argument _ -> false
+         in
+         Subscription.dispose subscription;
+         bound && stale && mismatch && pruned && inert);
   check "Testing.test_event_close is side-effect free"
     (match Window.create "close-dry-run" ~width:120 ~height:80 with
      | Error _ -> false

@@ -2,8 +2,8 @@ return function(h)
 	h.test("class runtime and property dispatch", function()
 		local runtime = require("raven.runtime")
 
-		runtime.specials.test_get = function(self) return self._test end
-		runtime.specials.test_set = function(self, value) self._test = value end
+		runtime.specials.test_get = function(self) return rawget(self, "_test") end
+		runtime.specials.test_set = function(self, value) rawset(self, "_test", value) end
 		runtime.specials.test_ping = function() return "pong" end
 
 		local classes = runtime.build({

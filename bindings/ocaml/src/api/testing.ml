@@ -6,32 +6,54 @@ include Testing_generated
 let test_event_close window =
   if not (Internal.is_valid_window window) then true
   else
+    let rid = Internal.window_to_rid window in
     match
       Event_registry.callback
-        (Event_registry.Window (Internal.window_to_rid window, Internal.event_window_close))
+        (Event_registry.window_key rid Event_registry.window_close_event)
     with
     | None -> true
     | Some callback ->
-        let callback : Raw.Types.r_window_close_callback = Obj.obj callback in
-        callback (Internal.window_to_rid window) Ctypes.null <> 0
+        callback rid Ctypes.null <> 0
 
 let test_event_device_reset () =
-  match Event_registry.callback (Event_registry.Global Internal.event_core_device_reset) with
+  match
+    Event_registry.callback
+      (Event_registry.global_key Event_registry.core_device_reset_event)
+  with
   | None -> ()
   | Some callback ->
-      let callback : Raw.Types.r_device_reset_callback = Obj.obj callback in
       callback Ctypes.null
 
 let test_event_reload path ok =
-  match Event_registry.callback (Event_registry.Global Internal.event_xml_reload) with
+  match
+    Event_registry.callback
+      (Event_registry.global_key Event_registry.xml_reload_event)
+  with
   | None -> ()
   | Some callback ->
-      let callback : Raw.Types.r_xml_reload_callback = Obj.obj callback in
       callback path (if ok then 1 else 0) Ctypes.null
 
 let test_event_count () = Event_registry.count ()
 
 let test_event_prune () = Event_registry.prune ()
+
+(* Rebind a window-close key with a distinct descriptor that has the same
+   event name. Used by tests to check descriptor identity validation on a
+   destroyed key before and after its retained entry is pruned. *)
+let test_event_rebind_descriptor_alias window =
+  let event = Event_registry.window_close_event in
+  let alias =
+    Event_registry.event ~name:event.name
+      ~pack_handler:event.pack_handler
+      ~unpack_handler:event.unpack_handler
+      ~pack_callback:event.pack_callback
+      ~unpack_callback:event.unpack_callback
+  in
+  Event_registry.rebind
+    (Event_registry.window_key (Internal.window_to_rid window) alias)
+    ~make_callback:(fun _ _ _ -> 1)
+    ~install:(fun _ -> ())
+    (fun () -> true)
 
 let test_window_close_hook_count () = Internal.window_close_hook_count ()
 

@@ -12,12 +12,12 @@ val get_text_scale : unit -> float
 *)
 val set_high_contrast : bool -> unit
 
-val get_high_contrast : unit -> int
+val get_high_contrast : unit -> bool
 
 (** R_TRUE: the focus ring is always shown (not only after the keyboard was used), and thicker. *)
 val set_focus_always_visible : bool -> unit
 
-val get_focus_always_visible : unit -> int
+val get_focus_always_visible : unit -> bool
 
 (** Reduced motion, for the whole application: R_TRUE and nothing
     moves by itself. Changes are immediate (no spring, no slide, no bounce,
@@ -26,7 +26,7 @@ val get_focus_always_visible : unit -> int
 *)
 val set_reduce_motion : bool -> unit
 
-val get_reduce_motion : unit -> int
+val get_reduce_motion : unit -> bool
 
 (** A filter on the colors of the interface (pictures and viewports keep theirs). *)
 val set_color_filter : Types.Color_filter.t -> unit

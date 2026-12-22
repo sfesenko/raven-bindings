@@ -15,12 +15,12 @@ val raccessibility_get_text_scale : unit -> float
 *)
 val raccessibility_set_high_contrast : bool -> unit
 
-val raccessibility_get_high_contrast : unit -> int
+val raccessibility_get_high_contrast : unit -> bool
 
 (** R_TRUE: the focus ring is always shown (not only after the keyboard was used), and thicker. *)
 val raccessibility_set_focus_always_visible : bool -> unit
 
-val raccessibility_get_focus_always_visible : unit -> int
+val raccessibility_get_focus_always_visible : unit -> bool
 
 (** Reduced motion, for the whole application: R_TRUE and nothing
     moves by itself. Changes are immediate (no spring, no slide, no bounce,
@@ -29,7 +29,7 @@ val raccessibility_get_focus_always_visible : unit -> int
 *)
 val raccessibility_set_reduce_motion : bool -> unit
 
-val raccessibility_get_reduce_motion : unit -> int
+val raccessibility_get_reduce_motion : unit -> bool
 
 (** A filter on the colors of the interface (pictures and viewports keep theirs). *)
 val raccessibility_set_color_filter : int -> unit

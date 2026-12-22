@@ -1270,6 +1270,12 @@ val map_view_set_tile_size : Types.widget -> int -> unit
 
 val map_view_get_tile_size : Types.widget -> int
 
+(** Memory the decoded tiles may take, in bytes (default 64 MiB). The tiles on screen are always kept. *)
+val map_view_set_cache_size : Types.widget -> int -> unit
+
+(** Memory the decoded tiles take now, in bytes. *)
+val map_view_get_cache_usage : Types.widget -> int
+
 (** Forgets every tile (they are asked for again): the tiles of the source changed. *)
 val map_view_clear_tiles : Types.widget -> unit
 

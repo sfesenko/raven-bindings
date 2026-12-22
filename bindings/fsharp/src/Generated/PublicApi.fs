@@ -9709,17 +9709,17 @@ module Accessibility =
     let setHighContrast (enabled: bool) : unit =
         R.Raccessibility_set_high_contrast((if enabled then 1 else 0))
 
-    let getHighContrast () : int =
+    let getHighContrast () : bool =
         let raw_value = R.Raccessibility_get_high_contrast()
-        raw_value
+        (raw_value <> 0)
 
     /// R_TRUE: the focus ring is always shown (not only after the keyboard was used), and thicker.
     let setFocusAlwaysVisible (enabled: bool) : unit =
         R.Raccessibility_set_focus_always_visible((if enabled then 1 else 0))
 
-    let getFocusAlwaysVisible () : int =
+    let getFocusAlwaysVisible () : bool =
         let raw_value = R.Raccessibility_get_focus_always_visible()
-        raw_value
+        (raw_value <> 0)
 
     /// Reduced motion, for the whole application: R_TRUE and nothing
     /// moves by itself. Changes are immediate (no spring, no slide, no bounce,
@@ -9728,9 +9728,9 @@ module Accessibility =
     let setReduceMotion (enabled: bool) : unit =
         R.Raccessibility_set_reduce_motion((if enabled then 1 else 0))
 
-    let getReduceMotion () : int =
+    let getReduceMotion () : bool =
         let raw_value = R.Raccessibility_get_reduce_motion()
-        raw_value
+        (raw_value <> 0)
 
     /// A filter on the colors of the interface (pictures and viewports keep theirs).
     let setColorFilter (filter: Raven.Types.ColorFilter) : unit =

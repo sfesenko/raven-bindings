@@ -2,7 +2,207 @@
 
 `raven.lua` is the object API (App, Window, Widgets, properties, events and
 actions) built on the generated FFI in `raven.raw`. The shared library is
-loaded from `RAVEN_LIBRARY` or from the system library path.
+loaded from `RAVEN_LIBRARY` when set, otherwise from the system library path
+(`raven` / `libraven.so` / `.dll` as resolved by LuaJIT).
+
+```sh
+cd bindings/luajit
+RAVEN_LIBRARY=/path/to/libraven.so luajit tests/run.lua
+RAVEN_LIBRARY=/path/to/libraven.so luajit example.lua --test
+```
+
+From the repository root, `scripts/test-all.sh --suite luajit` builds the
+shared library if needed and runs the same tests plus the Lua samples.
+
+## Layers
+
+- `require("raven.raw")` is the generated FFI layer: it is the C API itself.
+  It uses C integers as-is: offsets, rows, columns, slices, series, tabs, and
+  selections are **0-based**, and `Rid` values are raw handles.
+- `require("raven")` is the object API. Values are converted and validated at
+  the boundary; see [Values and validation](#values-and-validation),
+  [Indexing convention](#indexing-convention), and
+  [Errors and callback failures](#errors-and-callback-failures). Raw names are
+  also re-exported from `raven` (`raven.Rdraw_frame`, `raven.Rwindow_*`, ...).
+
+`raven.init` accepts the backend names `default`, `vulkan`, `null`, `custom`,
+`webgl` and `metal` (or a numeric `R_BACKEND_*` value); unknown backend names
+are errors. `default` selects Raven's default backend; the other names select
+the named backend constant.
+
+## Handles and class tables
+
+`App:wrap(id)` wraps a raw handle as its class object; `app:window(xml)` and
+`app:window_file(path)` create and wrap windows. Widget handles wrap as their
+`RWidgetType` class (with `Widget` as the fallback), window handles as
+`Window`, and tree-item handles as `TreeItem`. Wrapping is cached per App
+epoch; invalid, destroyed, or stale handles return `nil` (and methods that
+return a `Rid` handle return `nil` for an invalid result). Object arguments
+accept either a wrapper table or a raw numeric handle id: wrapper arguments are
+checked locally for a live, non-disposed object from the same App session and
+epoch, and are additionally classified by handle kind before any native call
+(normal widget arguments reject `Window` and `TreeItem`; audited
+`tree_item`/`window` parameters accept those kinds). Wrapper validity checks
+(`M.check`) and pruning are local state/epoch checks plus read-only native
+`R*_is_valid` queries; native-only destruction is reconciled by typed subtree
+pruning hooks or by the `App:step` fallback sweep, not by a blanket per-call
+native sweep. `TreeItem` objects expose `id`, `text`, `is_valid()` and
+`destroy()`.
+
+The hand-written class specs are in `raven/classes.lua`; the generator emits
+`raven/generated_classes.lua` for the remaining widgets that have a C API.
+`raven.app` merges the two tables when an App starts and rejects a class name
+defined in both (the generated class names are checked against the
+`HANDWRITTEN` set in `tools/bindgen/gen_luajit_classes.py`). The cached
+hand-written specs table is never mutated; the merged table is built once and
+shared by Apps. Generated classes are built lazily on first use and inherit
+from `Widget`; unknown widget types still fall back to `Widget`.
+
+## Values and validation
+
+The object layer validates generated methods, properties and events before
+calling Raven:
+
+- **Strings** require a Lua string. Property setters accept an explicit `nil`
+  to clear a nullable text property (`label.tooltip = nil`, label text, ...);
+  method arguments do not accept `nil`. The runtime never converts arbitrary
+  values with `tostring`.
+- **Numbers** require a finite numeric value: a Lua number, or a numeric
+  cdata returned by FFI (for example 64-bit/`size_t` results such as
+  `MapView.cache_usage`), converted with `tonumber`. Strings, tables, booleans,
+  non-numeric cdata/pointers, NaN and infinity are rejected. Integer-only kinds
+  (`int`, indices, ids) also require an integral value. Native results and event
+  arguments are validated the same way: non-finite numbers, fractional
+  integers and invalid conversions raise clear errors (inside callbacks they
+  are caught and reported through `app:on_error`).
+- **Booleans** accept `true`/`false` and the C-style `1`/`0`/`nil`; the value
+  is converted with `(value == true or value == 1) -> 1`, everything else
+  accepted (`false`, `nil`, `0`) -> `0`. Strings, tables and other numbers are
+  rejected. Boolean getters and event arguments return real Lua booleans
+  (`true`/`false`, never `0`/`1`); audited callback boolean parameters are
+  listed in `CALLBACK_BOOL_PARAMS` in
+  `tools/bindgen/gen_luajit_classes.py`. Setter and getter agree for every
+  generated boolean property (`Carousel.loop`, `Table.column_sortable`,
+  `Plot.axis_auto_fit`, `TileView.set_section_folded`/`is_section_folded`,
+  etc.).
+- **Enums** accept an enum name/alias string (case and `-`/`_` normalized) or
+  a finite integer numeric value; cdata values and other types are rejected by
+  setters/methods. Getters and event arguments return the canonical short
+  string name from native integer enum values. Unknown names list the accepted
+  aliases; non-finite/fractional numbers and out-of-range native enum values
+  are rejected.
+- **Indices** require a positive integer (`>= 1`, finite, integral); see
+  [Indexing convention](#indexing-convention). **Ids** are positive integer
+  identifiers (Timeline/NodeGraph/BlockEditor/MapView) passed through unchanged.
+- **Widget handles** require a live wrapper table from the same App session and
+  epoch or a raw numeric handle id; other tables/primitives are rejected.
+  Normal `widget` arguments reject `Window` and `TreeItem` wrappers, audited
+  `tree_item` arguments accept `TreeItem` wrappers (TreeView item operations),
+  and the audited `window` argument (`Menu.open`) accepts `Window` wrappers.
+  `window.content` accepts `nil` or a live widget wrapper of the same App
+  session/epoch and rejects `Window` and `TreeItem` objects with a clear error
+  before any native call.
+
+Generated **methods** validate the exact argument count (`select("#", ...)`)
+and all argument types before the wrapper/session/UI-thread check and before
+any native call. Missing, extra, or wrong-typed arguments raise an error naming
+the class, method, expected count/type and actual value, instead of passing
+`nil`/wrong values to FFI. Generated **property setters** likewise require
+exactly one argument and validate/convert it before `M.check`; getters
+(including special getters such as `Combo.items`, `List.selected`,
+`Window.content` and `Widget.id`) reject unexpected arguments and reject
+unknown/missing property kinds at build time.
+The few hand-written specials (`window.content`, size/position/padding/range,
+Combo/List helpers) keep their own explicit validation and error messages
+instead of passing through `convert_to`; the window content setter validates
+the receiver/session first, then accepts `nil` or a live widget of the same App
+session that is not a `Window` or `TreeItem`.
+
+Generated property/method/event specs never contain `"any"` kinds. Build-time
+validation rejects unknown kinds, invalid event return descriptors (legacy
+`allow_close` is rejected; only `nil`, `close`, `accept`, `color`, `string`
+and `widget` are accepted), malformed/duplicate `color_outputs` names and
+`color_outputs` on non-color events, and a property with a generic
+getter/setter must declare a valid kind. Out-parameter property getters declare
+explicit `out_kinds` (finite integer/`index`/number conversions per field);
+TextEditor `cursor` and `selection` fields are converted to 1-based values,
+and `selection.selected` reflects the C `R_FALSE`/no-selection result.
+
+## Indexing convention
+
+The object API uses **1-based** indices for dense user-facing lists (rows,
+columns, items, tracks, slices, series, lines, pages, tabs, selections,
+segments, cells, markers, frames, matches, cursors) while `raven.raw` remains
+**0-based**:
+
+| Object call | Raw C equivalent |
+| --- | --- |
+| `table:get_cell(1, 2)` | `raw.Rtable_get_cell(id, 0, 1)` |
+| `tree:get_item(1)` | `raw.Rtree_view_get_item(id, 0)` |
+| `chart:set_slice_value(2, 5)` | `raw.Rchart_set_slice_value(id, 1, 5)` |
+| `plot:set_series_color(1, ...)` | `raw.Rplot_set_series_color(id, 0, ...)` |
+| `editor:set_cursor(2, 2)` | `raw.Rtext_editor_set_cursor(id, 1, 1)` |
+| `tile:set_selected(1, true)` | `raw.Rtile_view_set_selected(id, 0, 1)` |
+| `table:on_cell_edited(...)` receives row `1` | C callback receives `0` |
+
+Index arguments are validated as positive integers before subtracting 1.
+Index results add 1; a C result of `-1` (or any negative sentinel, such as
+"none"/"no change"/invalid) becomes `nil`, and a valid raw `0` becomes `1`.
+This applies to the audited metadata tables `INDEX_PARAMS`, `INDEX_RETURNS`,
+`ID_PARAMS`, `ID_RETURNS`, `EVENT_INDEX_ARGS`, `EVENT_ID_ARGS`,
+`OUT_INDEX_FIELDS`, `INDEX_EMPTY_COUNTS`, `TREE_ITEM_PARAMS` and
+`WINDOW_PARAMS` in `tools/bindgen/gen_luajit_classes.py` (Table, TreeView,
+Chart, Plot, TextEditor including `cursor`/`selection` out fields, TileView,
+Timeline dense lookups, Carousel, Pagination, PdfView, TabView, Switcher,
+Image frame, DiffView rows/changes, Breadcrumb, Grid, FileBrowser,
+BlockEditor mouth/slot/kind indices, and the corresponding events). Index
+getters for empty widgets return `nil` instead of wrapping C's default 0:
+`Image.frame`, `TabView.active` and `PdfView.page` check their audited count
+function first.
+
+Timeline, NodeGraph, BlockEditor and MapView use opaque integer object IDs in C
+(they start at `1`; `0` means none and MapView returns `-1` on error). Generated
+specs still use the `"index"` kind; explicit `id_args`, `id_return` and
+property `id` markers tell the runtime that these arguments/returns are opaque
+1-based IDs rather than 0-based dense offsets: positive IDs pass through
+unchanged, non-positive returns become `nil`, and `nil` is returned for `0`
+event arguments. Timeline track/item IDs are never reused by C, so use the
+returned ID rather than assuming dense ordering; `get_track(1)`, `get_item(1)`
+and `get_selected(1)` are dense 1-based lookups that return IDs.
+
+Two audited exceptions:
+
+- DiffView line numbers (including `on_line_clicked`'s `line` and
+  `add_annotation`'s line) are already documented by C as counted from 1, so
+  they are left unchanged; DiffView rows and change indices are converted.
+- Some C functions accept a `-1`/non-positive sentinel to mean "none" or
+  "whole row" on input (for example `Rtable_sort` column `-1`,
+  `Rtile_view_set_drop_highlight` `-1`, `Rtable_set_cell_text_color` column
+  `-1`, `Rtext_editor_add_marker` `to_column` `-1`, `Rtimeline_set_item` track
+  `0`). The object API requires a positive index for these parameters; use
+  `raven.raw` directly for sentinel input operations.
+
+Combo/List handwritten specials are already 1-based (`items`, `selected`,
+`item`, `remove_item`, `scroll_to_item`, `add_item`) and are not converted a
+second time. Their `on_change`/`on_activate`/`on_item_color` events use the
+`"index"` kind and convert C 0-based indices to 1-based.
+
+## Object internals and unknown fields
+
+Wrapper internals (`_id`, `_app`, `_class`, `_epoch`, `_disposed`) are stored
+outside the wrapper table and are readable on a wrapper (`item._id`,
+`widget._class`), but assigning any `_`-prefixed key (`_id`, `_app`, `_class`,
+`_epoch`, `_disposed`, `_foo`, ...) raises an error and leaves the internals
+unchanged. Internal runtime code updates state through its private state
+table; ordinary public operations keep working. App internals such as
+`app._callbacks` are ordinary App fields used by the lifecycle and tests.
+
+Unknown lookups are explicit errors, not silent `nil`:
+
+- Reading `widget.missing` raises `"<Class> has no property or method 'missing'"`.
+- Writing `widget.missing = value` raises `"<Class> has no property 'missing'"`.
+- Hyphenated keys are normalized to underscores for property/method lookup
+  (`widget["read-only"]`), as are enum names and option tables.
 
 ## Threading contract
 
@@ -50,14 +250,17 @@ The LuaJIT binding is **single-state and UI-thread only**:
 - Programmer errors are Lua errors: script-side argument validation runs before
   wrapper/session/UI-thread checks (a blank/non-string action name, wrong
   signature type, wrong or missing handler type, wrong `on_*` handler type,
-  wrong `App:window`/`window_file` argument type). Event setters validate the
-  handler type before wrapper/session/UI-thread checks, so a wrong handler type
-  is reported even for a stale or disposed wrapper. Those argument checks are
-  local and do not call Raven. The wrapper/session/UI-thread guards run next and
-  may perform read-only native queries (`Ris_initialized`, `Ris_ui_thread`,
-  `Rwidget_is_valid`, `Rwindow_is_valid`), so a stale/closed wrapper reports
-  that it is gone before a property setter's value is validated; these guards
-  do not clear Raven's last-error slot.
+  wrong `App:window`/`window_file` argument type, and generated method argument
+  counts/types and property setter values). Event setters validate the handler
+  type before wrapper/session/UI-thread checks, so a wrong handler type is
+  reported even for a stale or disposed wrapper. Generated methods and generic
+  property setters validate argument count and converted types first too, so a
+  stale wrapper with a wrong value reports the type/arity error; specials such
+  as `window.content` keep their documented receiver-first validation. Those
+  argument checks are local and do not call Raven. The wrapper/session/UI-thread
+  guards run next and may perform read-only native queries (`Ris_initialized`,
+  `Ris_ui_thread`, `Rwidget_is_valid`, `Rwindow_is_valid`); these guards do not
+  clear Raven's last-error slot.
   `App:on("x", signature, handler)` does not validate the signature syntax
   locally: after the session/UI-thread check,
   `Raction_bind_with_parameters` validates it, and on refusal the wrapper
@@ -89,26 +292,53 @@ The LuaJIT binding is **single-state and UI-thread only**:
   strings for values newer than the headers.
 - Callback exceptions are caught with `xpcall(..., debug.traceback)`, reported
   once through `app:on_error` (or standard error) with the full traceback, and
-  never unwind into C frames. All handler/reporting/error-handler work and
-  `Raction_fail` calls run inside the entered-callback region with
-  `leave_callback` last, so an error handler that rebinds the same action and
-  calls `step` cannot free the active callback early; a failing error handler
-  is reported to `stderr` and the callback depth stays balanced. Event handlers
-  do not consume/refuse: an `int`-returning event callback returns `0` on
-  failure and accepts/closes only on explicit `true`.
-- Close policy for `window:on_close` (and other int-returning event callbacks
-  with the same explicit-true protocol):
+  never unwind into C frames. All argument conversion, `app:wrap`, handler
+  invocation, return marshalling/output writing, buffer management and error
+  reporting run inside the protected callback region with `leave_callback`
+  last, so an error handler that rebinds the same event and calls `step` cannot
+  free the active callback early; a failing error handler is reported to
+  `stderr` and the callback depth stays balanced.
+- Event return values use explicit per-callback descriptors (there is no
+  blanket rule for int-returning callbacks):
+  - **`close`** (`Window.on_close`, `TabView.on_close`, `DockArea.on_close`) and
+    **`accept`** (`NodeGraph.on_connect`, `Table.on_cell_edited`): only an
+    explicit `true` returns `1` (allow close / accept); `false`, `nil`, other
+    values and handler failure return `0` and report failures once.
+  - **`color`** (`Table.on_cell_color`, `ListView.on_item_color`): the handler
+    receives the non-output arguments (plus the sender widget) and returns a
+    color table `{ r = ..., g = ..., b = ..., a = ... }` or positional
+    `{ r, g, b, a }` in 0..1. The runtime writes the `float*` output pointers
+    and returns `1`; `nil`, `false` or no value writes nothing and returns `0`.
+    An invalid color table or handler failure reports the error, writes
+    nothing and returns `0`. Event specs never expose `"any"` output args.
+  - **`string`** (`TextEditor.on_hover`, `TileView.on_drag_data`): the handler
+    returns a Lua string or `nil`. A NUL-terminated UTF-8 C buffer is kept per
+    binding, valid until the next callback call and released on replacement,
+    unbind, dispose or shutdown. `nil` returns `NULL`.
+- Event arguments are converted like properties: enums become their string
+  alias (`values.enum_name`), child `Rid` arguments become wrapped widgets
+  (invalid ids become `nil`), index arguments become 1-based (`-1` becomes
+  `nil`), opaque ID arguments are 1-based IDs (`0` becomes `nil`), booleans
+  become real Lua booleans, numbers must be finite and integer kinds integral,
+  and the sender widget is the first handler argument. Generated methods
+  returning raw `Rid` handles wrap them through `App:wrap` too (tree items wrap
+  as `TreeItem`; invalid ids become `nil`). Conversion failures in the
+  trampoline are caught by the callback `xpcall`, reported through
+  `app:on_error` (or stderr), return the descriptor fallback (including `0` for
+  color/close/accept), and never unwind into C.
+- Close policy for `window:on_close` (and the other `close`/`accept`
+  descriptors):
 
   | Handler / result | Effect |
   | --- | --- |
   | no handler installed | C default allows close (`window:close()` closes it) |
-  | handler returns explicit `true` | allows close |
-  | handler returns `false` | keeps the window open |
-  | handler returns `nil` (or no value) | keeps the window open |
-  | handler raises an error | reported once; keeps the window open (`0`) |
+  | handler returns explicit `true` | allows close / accepts |
+  | handler returns `false` | keeps open / refuses |
+  | handler returns `nil` (or no value) | keeps open / refuses |
+  | handler raises an error | reported once; keeps open / refuses (`0`) |
 
-  Color/edited/connect events use the same explicit-true protocol (failure and
-  non-`true` use the C default `0`).
+  Color events return `0` (unset) on nil/false/invalid/failure as described
+  above.
 - Parameterized actions: `app:on(action, signature, handler)` receives a
   context table with `sender`, `name`, `argument_count`, 1-based
   `get_number(index)` / `get_text(index)` / `get_flag(index)`,
@@ -137,9 +367,88 @@ Lua/App object model. In particular:
   marshal work to the UI thread with `Rtask_post`.
   (`Rviewport_set_resize_callback` / `viewport:on_resize` runs on the UI thread
   and is available in the object model.)
-- Backend/Vulkan queue-lock callbacks, worker job/parallel callbacks, task
-  callbacks and error callbacks that may fire from render/worker threads are
-  raw-only for the same reason.
+- `Rcustom_set_paint_callback` (receives an `RPainter*`) and
+  `Rcustom_set_measure_callback` (writes `float*` outputs) are raw-only:
+  `custom:on_paint(...)` and `custom:on_measure(...)` raise a clear raw-only
+  error; use `raven.raw` for those callbacks.
+- Raw pointer/output callback arguments are never exposed as `"any"` event
+  arguments. Generated specs omit properties/methods whose types cannot be
+  marshalled (for example opaque pointer getters). `Chart` uses
+  `hovered_index`/`fill_area` to avoid colliding with `Widget.hovered`/`fill`.
+- The complete raw-only callback inventory is audited in
+  `tools/bindgen/gen_luajit_classes.py`: `LUA_RAW_ONLY` (with a rationale per
+  function), `LUA_HANDWRITTEN_EVENTS` and `LUA_CALLBACK_FIELDS`, and
+  `callback_inventory.py` fails generation for any callback-taking API not
+  explicitly typed or listed. It covers:
+  - render-thread / raw-pointer callbacks: `Rviewport_set_draw_callback`,
+    `Rcustom_set_paint_callback`, `Rcustom_set_measure_callback`;
+  - global action/lifecycle/error callbacks: `Raction_bind`,
+    `Raction_bind_with_parameters`, `Raction_set_default_handler`,
+    `Rerror_set_callback`, `Rset_app_event_callback`,
+    `Rset_device_reset_callback`, `Rset_frame_callback`,
+    `Rnotification_set_callback`, `Rnotification_set_clicked_callback`,
+    `Rnotification_set_fallback`, `Rlocale_set_changed_callback`,
+    `Rscript_set_diagnostic_callback`, `Rscript_set_log_callback`;
+  - worker/task/timer/parallel callbacks: `Rtask_post`, `Rtask_run_async`,
+    `Rparallel_for`, `Rtimer_create`;
+  - virtual-data callbacks: `Rlist_view_set_virtual_items`,
+    `Rtable_set_virtual_rows`, `Rtile_view_set_items`,
+    `Rtile_view_set_sections`;
+  - async device/dialog callbacks: `Rcamera_take_photo`,
+    `Rpermission_request`, `Rphoto_pick`, `Rshare_show`,
+    `Rfile_open_async`, `Rfile_save_async`, `Rfile_export_async`,
+    `Rfile_select_folder_async`, `Rdialog_open`, `Rpopup_open`,
+    `Rfile_dialog_*` modal helpers, `Rmessage_box`,
+    `Rdrag_begin_external`, `Rdock_area_set_float_window`,
+    `Rsystem_web_view_run_javascript`;
+  - widget/window/tray/XML/accessibility callbacks not in the generated or
+    handwritten class events: `Rcombo_box_set_text_changed_callback`,
+    `Rlabel_set_link_callback`, `Rtray_set_clicked_callback`,
+    `Rwidget_set_accessible_action`, `Rwidget_set_destroy_callback`,
+    `Rwidget_set_drop_callback`, `Rwidget_set_event_callback`,
+    `Rwidget_set_gesture_callback`, `Rwidget_set_pen_callback`,
+    `Rwidget_set_touch_callback`, `Rwindow_set_back_callback`,
+    `Rwindow_set_drop_callback`, `Rwindow_set_event_hook`,
+    `Rwindow_set_keyboard_callback`, `Rxml_register_tag`,
+    `Rxml_set_reload_callback`.
+  - Raw structure function-pointer fields (`RAllocator`, callback fields of
+    `RHostPlatformDesc`) are raw-only; see `LUA_CALLBACK_FIELDS`.
+
+## PUMPS manifest
+
+LuaJIT cannot safely run a Lua callback from a C function that compiled code
+called ("PANIC: bad callback"). `tools/bindgen/luajit_pumps.py` is the checked-in
+manifest of the public C entry points known to invoke a Lua callback, with a
+rationale per symbol. `CALLBACK_PUMPS` covers every callback-taking C function
+(validated for exact equality against
+`callback_inventory.callback_taking_functions`, currently 135 functions);
+`INDIRECT_PUMPS` is the checked-in audited list of 124 non-callback entry points
+that synchronously dispatch or destroy their way into callbacks (frame/event
+loops, `Rwait_events`, `Rinject_app_event`, all `Rhost_inject_*` host input and
+`Rhost_window_set_size`, window/widget content replacement/destruction,
+`Rwidget_add_child`/`Rwidget_insert_child`/`Rwidget_clear_children`,
+XML/document parse/build/reload including `Rxml_set_live_reload`, locale
+mutators invoking `rvn_locale_refresh`, notification show/fallback paths,
+fallback-toast show/hide/clear reporting, drag begin/cancel drop callbacks,
+`Rdock_area_close_panel`/move/hide/open/dock/float/load-layout,
+`Rnode_graph_set_node_content`/remove/clear, `Rtab_view_show_tab`,
+`Rtext_editor_insert_text`/replace/replace_all/undo/redo,
+`Rfile_browser_set_directory`/select, `Rmap_view_animate_to`,
+`Rtable_end_edit`/edit_cell, script/test helpers, modal dialogs, task/timer
+helpers, etc.); `PUMPS` is their union of 259 symbols. `gen_luajit.validate_pumps`
+fails generation if a manifest symbol is missing from the parsed headers, has
+no rationale, if `CALLBACK_PUMPS` differs from the callback inventory
+(missing or extra non-callback entries), if `CALLBACK_PUMPS` and `INDIRECT_PUMPS`
+overlap, or if `PUMPS` omits/duplicates an entry from either manifest. This
+validates the checked-in manifest against the parsed API and callback
+inventory; it cannot statically prove every arbitrary C call graph, so every
+known public callback-invoking path is listed explicitly and new paths must be
+added with a rationale. (`Rerror_set_callback` is itself callback-taking; any
+API that reports an error may invoke an installed error callback.) In
+`raven/raw.lua` each manifest symbol is wrapped in a `jit.off` Lua pump, and
+load time verifies that the loaded library exports every pumped symbol before
+returning the module; a missing or older `libraven` fails with a message naming
+the symbol and suggesting a matching build / `RAVEN_LIBRARY`.
 
 ## Ownership and cleanup
 
@@ -165,3 +474,17 @@ cd bindings/luajit
 RAVEN_LIBRARY=/path/to/libraven.so luajit tests/run.lua
 RAVEN_LIBRARY=/path/to/libraven.so luajit example.lua --test
 ```
+
+`tests/phase4_runtime_test.lua` covers runtime method/property/special-getter
+validation, strict native value/event conversion, boolean agreement and
+callback boolean metadata, handle kind validation (widget/TreeItem/Window),
+1-based index/ID conversions and audited out fields (`TextEditor.cursor`/
+`selection`) across generated classes and events (plus raw 0-based checks),
+empty-widget index guards, event descriptor build validation, event conversion
+failures inside callback handling, and protected internals/unknown lookups.
+`tests/phase4_test.lua` covers return descriptors, color validation, event
+marshalling, string-buffer lifetime/destroy/shutdown and class-merge behavior.
+`tests/generated_classes_test.lua` covers every generated/handwritten class,
+widget-type uniqueness and event registration. `tools/bindgen/test_*.py` cover
+generator metadata, inventory, full PUMPS manifest callbacks/indirect invokers
+and raw library loading.

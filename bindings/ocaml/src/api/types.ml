@@ -871,14 +871,26 @@ module Drop_phase = struct
 end
 
 module Drag_operation = struct
-  type t = int
-  let none = 0
-  let copy = 1
-  let move = 2
-  let link = 4
-  let ( + ) = ( lor )
-  let of_int value = value
-  let to_int value = value
+  type t =
+    | None
+    | Copy
+    | Move
+    | Link
+    | Unknown of int
+
+  let of_int = function
+    | 0 -> None
+    | 1 -> Copy
+    | 2 -> Move
+    | 4 -> Link
+    | value -> Unknown value
+
+  let to_int = function
+    | None -> 0
+    | Copy -> 1
+    | Move -> 2
+    | Link -> 4
+    | Unknown value -> value
 end
 
 module Touch_mode = struct
@@ -1974,17 +1986,11 @@ module Pdf_text_style = struct
 end
 
 module Pdf_print_flags = struct
-  type t =
-    | Pdf_print_no_dialog
-    | Unknown of int
-
-  let of_int = function
-    | 1 -> Pdf_print_no_dialog
-    | value -> Unknown value
-
-  let to_int = function
-    | Pdf_print_no_dialog -> 1
-    | Unknown value -> value
+  type t = int
+  let pdf_print_no_dialog = 1
+  let ( + ) = ( lor )
+  let of_int value = value
+  let to_int value = value
 end
 
 module Map_tile_state = struct

@@ -114,8 +114,35 @@ module Custom = struct
   type paint_handler = t -> width:float -> height:float -> unit
   type measure_handler = unit -> float * float
 
-  let widget_key widget event =
-    Event_registry.Widget (Internal.widget_to_rid widget, event)
+  type Event_registry.handler +=
+    | Paint_handler of paint_handler
+    | Measure_handler of measure_handler
+
+  type Event_registry.callback +=
+    | Paint_callback of Raw.Types.r_paint_callback
+    | Measure_callback of Raw.Types.r_measure_callback
+
+  let paint_event :
+      (paint_handler, Raw.Types.r_paint_callback) Event_registry.event =
+    Event_registry.event ~name:"custom.paint"
+      ~pack_handler:(fun handler -> Paint_handler handler)
+      ~unpack_handler:(function Paint_handler handler -> Some handler | _ -> None)
+      ~pack_callback:(fun callback -> Paint_callback callback)
+      ~unpack_callback:(function
+        | Paint_callback callback -> Some callback
+        | _ -> None)
+
+  let measure_event :
+      (measure_handler, Raw.Types.r_measure_callback) Event_registry.event =
+    Event_registry.event ~name:"custom.measure"
+      ~pack_handler:(fun handler -> Measure_handler handler)
+      ~unpack_handler:(function
+        | Measure_handler handler -> Some handler
+        | _ -> None)
+      ~pack_callback:(fun callback -> Measure_callback callback)
+      ~unpack_callback:(function
+        | Measure_callback callback -> Some callback
+        | _ -> None)
 
   let on_paint widget handler =
     if not (Raw_core.ris_ui_thread ()) then
@@ -124,22 +151,21 @@ module Custom = struct
       Subscription.create (fun () -> ())
     else
     Event_registry.rebind ~widget_type:Types.Widget_type.Custom
-      (widget_key widget "custom.paint")
+      (Event_registry.widget_key (Internal.widget_to_rid widget) paint_event)
       ~make_callback:(fun slot ->
-        Obj.repr (fun _widget painter width height _user ->
-            Event_registry.with_active slot (fun () ->
-                match Event_registry.get slot with
-                | None -> ()
-                | Some handler ->
-                    Raven_common.Helpers.protect "custom paint" (fun () ->
-                        with_painter painter (fun painter ->
-                            (Obj.obj handler : paint_handler)
-                              painter ~width ~height)))))
+        fun _widget painter width height _user ->
+          Event_registry.with_active slot (fun () ->
+              match Event_registry.get slot with
+              | None -> ()
+              | Some handler ->
+                  Raven_common.Helpers.protect "custom paint" (fun () ->
+                      with_painter painter (fun painter ->
+                          handler painter ~width ~height))))
       ~install:(fun callback ->
         Raw_draw.rcustom_set_paint_callback
           (Internal.widget_to_rid widget)
-          (Some (Obj.obj callback)) Ctypes.null)
-      (Obj.repr handler)
+          (Some callback) Ctypes.null)
+      handler
 
   let on_measure widget handler =
     if not (Raw_core.ris_ui_thread ()) then
@@ -148,32 +174,30 @@ module Custom = struct
       Subscription.create (fun () -> ())
     else
     Event_registry.rebind ~widget_type:Types.Widget_type.Custom
-      (widget_key widget "custom.measure")
+      (Event_registry.widget_key (Internal.widget_to_rid widget) measure_event)
       ~make_callback:(fun slot ->
         let last_width = ref 0.0 in
         let last_height = ref 0.0 in
-        Obj.repr (fun _widget width height _user ->
-            Event_registry.with_active slot (fun () ->
-                match Event_registry.get slot with
-                | None ->
-                    width <-@ 0.0;
-                    height <-@ 0.0
-                | Some handler ->
-                    (* A handler that raises keeps the last size instead of
-                       collapsing the widget to 0 x 0. *)
-                    width <-@ !last_width;
-                    height <-@ !last_height;
-                    Raven_common.Helpers.protect "custom measure" (fun () ->
-                        let measured_width, measured_height =
-                          (Obj.obj handler : measure_handler) ()
-                        in
-                        last_width := measured_width;
-                        last_height := measured_height;
-                        width <-@ measured_width;
-                        height <-@ measured_height))))
+        fun _widget width height _user ->
+          Event_registry.with_active slot (fun () ->
+              match Event_registry.get slot with
+              | None ->
+                  width <-@ 0.0;
+                  height <-@ 0.0
+              | Some handler ->
+                  (* A handler that raises keeps the last size instead of
+                     collapsing the widget to 0 x 0. *)
+                  width <-@ !last_width;
+                  height <-@ !last_height;
+                  Raven_common.Helpers.protect "custom measure" (fun () ->
+                      let measured_width, measured_height = handler () in
+                      last_width := measured_width;
+                      last_height := measured_height;
+                      width <-@ measured_width;
+                      height <-@ measured_height)))
       ~install:(fun callback ->
         Raw_draw.rcustom_set_measure_callback
           (Internal.widget_to_rid widget)
-          (Some (Obj.obj callback)) Ctypes.null)
-      (Obj.repr handler)
+          (Some callback) Ctypes.null)
+      handler
 end

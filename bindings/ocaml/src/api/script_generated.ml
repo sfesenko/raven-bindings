@@ -27,3 +27,7 @@ let set_enabled enabled =
 
 let is_enabled () =
   Raw_script.rscript_is_enabled ()
+
+let set_limits ~max_instructions ~max_depth ~max_memory =
+  let max_memory = Internal.size_t_of_int ~what:"Rscript_set_limits" max_memory in
+  Raw_script.rscript_set_limits (Unsigned.UInt32.of_int max_instructions) (max_depth) (max_memory)

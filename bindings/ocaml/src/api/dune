@@ -35,6 +35,7 @@
   event_registry
   host_generated
   internal
+  internal_handles
   layout_generated
   locale_generated
   resources_generated

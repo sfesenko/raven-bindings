@@ -69,6 +69,12 @@ Semantics:
   value and `Unknown of int` for forward compatibility
   (`Types.Widget_type.Tab_view`, `Types.Visibility.Collapsed`).
 - **Flags are typed bitmasks.** `Types.Window_flags.(hidden + no_resize)`.
+- **Unsigned sizes are checked `int`s.** C `size_t` and `uint64_t` parameters
+  and results of typed wrappers (such as `Controls.map_view_set_cache_size`,
+  `Controls.map_view_get_cache_usage` and `Script.set_limits`) use OCaml `int`.
+  A negative argument, or a result above `max_int`, raises `Invalid_argument`;
+  argument checks run before handle guards and the native call, and never touch
+  Raven's last error. The raw layer keeps `Unsigned.size_t`/`Unsigned.uint64`.
 - **Booleans are `bool`**; **texts are `string`**, and a text Raven documents
   as possibly NULL is `string option` (for example
   `Controls.tree_view_set_drag_type` and `Tools.node_graph_add_output`).
@@ -231,8 +237,18 @@ before init raises `Invalid_argument`, instead of returning an inert
 subscription that looks live. `Subscription.dispose` remains callable from any
 thread. A callback may still be in
 flight when its subscription is disposed; it is safe, but it can run once
-after `Subscription.dispose` returns. Touch, pen, gesture, drop, input and
-viewport-draw callbacks remain raw.
+after `Subscription.dispose` returns.
+
+`Events` covers the common widget and lifecycle callbacks listed above.
+Every other callback-taking C function is accounted for explicitly in
+`tools/bindgen/gen_ocaml.py`: 115 functions are raw-only waivers in
+`OCAML_RAW_ONLY` with per-function rationales (including 91 of the 104
+`*_set_*callback*` setters, plus touch, pen, gesture, drop, input and
+viewport-draw callbacks); the remaining callback functions have typed
+handwritten wrappers elsewhere (`OCAML_TYPED_ELSEWHERE`: `Action`, `Error`,
+`Custom`/`Painter`, `Core` timers and device reset, `Core.on_frame` and the
+`Events` wrappers). Those raw-only functions remain available through
+`Raven.Raw`, including their raw function-pointer callbacks.
 
 The generated `destroy`/`dispose` wrappers for widgets and windows prune the
 registry entries of the destroyed object (and its descendants) immediately;
@@ -356,6 +372,10 @@ let same = Raw.Handle.window_of_rid rid in
 
 The dynamic implementation calls the shared library through Ctypes; the static
 one links `libraven.a` through Cstubs. Both use the same generated raw modules.
+Typed handle declarations and the private `Internal_handles` module (handle
+packing, session epoch, destroyed sets and validity helpers) are generated from
+one shared handle metadata table; `Internal` includes that module and keeps the
+lifecycle and event machinery.
 Hot paths use generated C stubs that release the OCaml runtime lock, so Raven’s
 error callback can call back into OCaml.
 
@@ -364,8 +384,7 @@ conversion; they do not copy texts or allocate handles.
 
 Text returns use the built-in Ctypes `string_opt` view and map `None` to `""`
 in the generated raw wrapper. NULL-safe results and the `string` API are
-unchanged; callback text arguments still use the defensive `text_typ` view
-until the callback path is migrated.
+unchanged; callback text arguments still use the defensive `text_typ` view.
 
 The static implementation keeps direct C stubs for the hot calls:
 `Rlabel_get_text`, `Rlabel_set_text`, `Rwindow_get_title`,

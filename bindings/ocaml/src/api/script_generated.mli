@@ -43,3 +43,10 @@ val has_function : string -> bool
 val set_enabled : bool -> unit
 
 val is_enabled : unit -> bool
+
+(** The limits of the scripts. 0 keeps a value.
+    max_instructions Instructions one invocation (an event) may run (10 000 000).
+    max_depth Calls nested (200).
+    max_memory Bytes of strings and arrays alive (64 MB).
+*)
+val set_limits : max_instructions:int -> max_depth:int -> max_memory:int -> unit

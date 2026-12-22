@@ -1,0 +1,5 @@
+stale_handles	Destroyed widget/window handles are invalid and inert, and a freshly created handle has a distinct identity and no inherited state.
+destroy_prunes_registry	Destroying a widget or window prunes its bound event callback from the binding registry and releases the subscription entry.
+exception_fallbacks	Callback exceptions are contained instead of unwinding into native code (reported through the binding's error hook where one exists), fallback behavior holds (a throwing window-close handler keeps the window open), and later events still work.
+bool_agreement	Boolean property setters and getters agree for representative generated boolean values, including Lua 0/1/nil conversions.
+error_conversion	Unknown error codes and severities convert to stable RVN_*_UNKNOWN / E/S formatting across bindings.

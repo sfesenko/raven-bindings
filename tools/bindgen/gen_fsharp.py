@@ -4,21 +4,11 @@ import os
 import re
 
 from cparse import classify, doc_lines
-import gen_ocaml as ocaml
 import bindgen_core as core
+import bindgen_shared as shared
+import callback_inventory as callbacks
 
-SCALAR = {
-    "int": "int",
-    "float": "float32",
-    "double": "float",
-    "char": "byte",
-    "size_t": "unativeint",
-    "uint64": "uint64",
-    "uintptr": "unativeint",
-    "uint32": "uint32",
-    "uint8": "byte",
-    "id": "uint32",
-}
+SCALAR = core.FS_SCALAR_TYPES
 
 KEYWORDS = set("""abstract and as assert base begin class default delegate do done downcast
 downto elif else end exception extern false finally fixed for fun function global if in
@@ -66,26 +56,172 @@ def enum_member(enum, item):
     return name
 
 
+def emit_enum(out, enum):
+    """Emit one enum declaration; shared by Raw.fs and Api.fs."""
+    doc(out, enum.doc)
+    if enum.flags:
+        out.append("[<Flags>]")
+    out.append("type %s =" % enum_name(enum.name))
+    for item, value, item_doc in enum.items:
+        doc(out, item_doc, "    ")
+        out.append("    | %s = %d" % (enum_member(enum, item), value))
+    out.append("")
+
+
+# Types in the hand-written ValueTypes.fs (namespace Raven.Types). Generated
+# enums are emitted into Raven.Types by Api.fs, so a matching name is an F#
+# duplicate type rather than an overload.
+VALUE_TYPES_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "bindings", "fsharp", "src", "ValueTypes.fs")
+
+
+def handwritten_value_type_names():
+    names = set()
+    with open(VALUE_TYPES_PATH, encoding="utf-8") as handle:
+        text = handle.read()
+    for match in re.finditer(r"^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)", text, flags=re.M):
+        names.add(match.group(1))
+    return names
+
+
+# Other types emitted directly into Raven.Types by Api.fs (handles, Target and
+# the typed records), plus the ErrorCode/ErrorSeverity aliases.
+API_HANDLE_TYPES = {
+    "Window", "Widget", "Font", "Texture", "Document", "XmlNode", "Shader",
+    "Resource", "Timer",
+}
+API_FIXED_TYPES = API_HANDLE_TYPES | {
+    "Target", "FileFilter", "FileDialogDesc", "PickedFile",
+    "ScriptDiagnostic", "TouchEvent", "PenEvent", "GestureEvent",
+    "DropEvent", "InputEvent", "ErrorCode", "ErrorSeverity",
+}
+
+
+def _duplicate_names(names, context):
+    seen = set()
+    duplicates = set()
+    for name in names:
+        if name in seen:
+            duplicates.add(name)
+        seen.add(name)
+    if duplicates:
+        raise ValueError("%s: duplicate generated type names: %s"
+                         % (context, ", ".join(sorted(duplicates))))
+
+
+def validate_raw_type_names(api):
+    enum_names = [enum_name(e.name) for e in api.enums]
+    struct_names = [enum_name(s.name) for s in api.structs]
+    callback_names = [callback_type(api, c.name) for c in api.callbacks]
+    _duplicate_names(enum_names, "Raw.fs enums")
+    _duplicate_names(struct_names, "Raw.fs structures")
+    _duplicate_names(callback_names, "Raw.fs callbacks")
+    enum_set, struct_set, callback_set = (
+        set(enum_names), set(struct_names), set(callback_names))
+    for left_name, left, right_name, right in (
+            ("enum", enum_set, "structure", struct_set),
+            ("enum", enum_set, "callback", callback_set),
+            ("structure", struct_set, "callback", callback_set)):
+        both = sorted(left & right)
+        if both:
+            raise ValueError("Raw.fs: %s and %s share type name: %s"
+                             % (left_name, right_name, ", ".join(both)))
+
+
+def validate_api_type_names(api):
+    enum_names = [enum_name(e.name) for e in api.enums]
+    _duplicate_names(enum_names, "Api.fs enums")
+    fixed = set(API_FIXED_TYPES)
+    if not any(e.name == "RError" for e in api.enums):
+        fixed.discard("ErrorCode")
+    if not any(e.name == "RSeverity" for e in api.enums):
+        fixed.discard("ErrorSeverity")
+    collisions = sorted(set(enum_names) & (handwritten_value_type_names() | fixed))
+    if collisions:
+        raise ValueError("Api.fs: generated enum collides with hand-written "
+                         "Raven.Types type: %s" % ", ".join(collisions))
+
+
+# Raw type mappings are explicit per context. Pointer-like fields and
+# parameters use the raw nativeint ABI (see the header of Raw.fs); a kind that
+# has no raw representation fails generation instead of silently becoming
+# nativeint.
+FIELD_POINTER_KINDS = frozenset({
+    "fnptr", "cstr", "ptr", "cptr", "cstr_array", "cstruct_ptr",
+    "struct_ptr", "opaque_ptr",
+})
+PARAM_POINTER_KINDS = frozenset({
+    "owned_str", "cstr_array", "cstr_out", "ptr", "cptr", "bytes", "cbytes",
+    "out", "carray", "struct_ptr", "cstruct_ptr", "opaque_ptr", "fnptr",
+})
+RETURN_POINTER_KINDS = frozenset({
+    "cstr", "owned_str", "ptr", "cptr", "bytes", "cbytes", "carray", "out",
+    "cstr_out", "cstr_array", "struct_ptr", "cstruct_ptr", "opaque_ptr",
+    "fnptr",
+})
+CALLBACK_POINTER_KINDS = frozenset({
+    "cstr", "owned_str", "ptr", "cptr", "bytes", "cbytes", "carray", "out",
+    "cstr_out", "cstr_array", "struct_ptr", "cstruct_ptr", "opaque_ptr",
+    "fnptr",
+})
+
+
+def scalar_type(detail, context):
+    if detail not in SCALAR:
+        raise ValueError("unsupported scalar kind %s in %s" % (detail, context))
+    return SCALAR[detail]
+
+
 def field_type(api, field):
     kind, detail = classify(field.ctype, api)
     if kind == "scalar":
-        return SCALAR[detail]
+        return scalar_type(detail, "structure field")
     if kind == "enum":
         return enum_name(detail)
     if kind == "struct":
         return enum_name(detail)
-    return "nativeint"
+    if kind in FIELD_POINTER_KINDS:
+        return "nativeint"
+    raise ValueError("unsupported C type for structure field: kind %s (%s)"
+                     % (kind, field.ctype))
 
 
 def callback_type(api, name):
     return enum_name(name)
 
 
+def callback_param_type(api, parameter):
+    kind, detail = classify(parameter.ctype, api)
+    if kind == "scalar":
+        return scalar_type(detail, "callback parameter")
+    if kind == "enum":
+        return enum_name(detail)
+    if kind in CALLBACK_POINTER_KINDS:
+        return "nativeint"
+    raise ValueError("unsupported C type for callback parameter: kind %s (%s)"
+                     % (kind, parameter.ctype))
+
+
+def callback_return_type(api, ctype):
+    kind, detail = classify(ctype, api)
+    if kind == "void":
+        return "unit"
+    if kind == "scalar":
+        return scalar_type(detail, "callback return")
+    if kind == "enum":
+        return enum_name(detail)
+    if kind in CALLBACK_POINTER_KINDS:
+        return "nativeint"
+    raise ValueError("unsupported C type for callback return: kind %s (%s)"
+                     % (kind, ctype))
+
+
 def parameter_type(api, function, index):
     p = function.params[index]
     kind, detail = classify(p.ctype, api)
     if kind == "scalar":
-        return SCALAR[detail]
+        return scalar_type(detail, "function parameter")
     if kind == "enum":
         return enum_name(detail)
     if kind == "callback":
@@ -97,7 +233,10 @@ def parameter_type(api, function, index):
         if following is not None and following.ctype == "size_t":
             return "nativeint"
         return "string"
-    return "nativeint"
+    if kind in PARAM_POINTER_KINDS:
+        return "nativeint"
+    raise ValueError("unsupported C type for function parameter: kind %s (%s)"
+                     % (kind, p.ctype))
 
 
 def return_type(api, ctype):
@@ -105,15 +244,19 @@ def return_type(api, ctype):
     if kind == "void":
         return "unit"
     if kind == "scalar":
-        return SCALAR[detail]
+        return scalar_type(detail, "function return")
     if kind == "enum":
         return enum_name(detail)
     if kind == "struct":
         return enum_name(detail)
-    return "nativeint"
+    if kind in RETURN_POINTER_KINDS:
+        return "nativeint"
+    raise ValueError("unsupported C type for function return: kind %s (%s)"
+                     % (kind, ctype))
 
 
 def emit_raw(api):
+    validate_raw_type_names(api)
     out = []
     w = out.append
     w("// The raw C API of Raven, in F#.")
@@ -144,14 +287,7 @@ def emit_raw(api):
     w("        end")
     w("")
     for e in api.enums:
-        doc(out, e.doc)
-        if e.flags:
-            w("[<Flags>]")
-        w("type %s =" % enum_name(e.name))
-        for item, value, item_doc in e.items:
-            doc(out, item_doc, "    ")
-            w("    | %s = %d" % (enum_member(e, item), value))
-        w("")
+        emit_enum(out, e)
     for s in api.structs:
         doc(out, s.doc)
         w("[<Struct; StructLayout(LayoutKind.Sequential)>]")
@@ -159,7 +295,7 @@ def emit_raw(api):
         for f in s.fields:
             doc(out, f.doc, "    ")
             t = field_type(api, f)
-            if f.array:
+            if f.array is not None:
                 w("    [<MarshalAs(UnmanagedType.ByValArray, SizeConst = %d)>]" % f.array)
                 w("    val mutable %s : %s[]" % (safe(f.name), t))
             else:
@@ -170,18 +306,12 @@ def emit_raw(api):
         w("[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]")
         params = []
         for p in c.params:
-            kind, detail = classify(p.ctype, api)
-            if kind == "scalar":
-                t = SCALAR[detail]
-            elif kind == "enum":
-                t = enum_name(detail)
-            else:
-                t = "nativeint"
+            t = callback_param_type(api, p)
             params.append("%s: %s" % (safe(p.name), t))
         w("type %s = delegate of %s -> %s" % (
             callback_type(api, c.name),
             " * ".join(params) if params else "unit",
-            return_type(api, c.ret)))
+            callback_return_type(api, c.ret)))
         w("")
     for name, kind, value in api.defines:
         if kind == "str":
@@ -223,6 +353,7 @@ def emit_raw(api):
 
 
 def emit_types(api):
+    validate_api_type_names(api)
     out = []
     w = out.append
     w("// The typed types of the idiomatic F# API.")
@@ -291,14 +422,7 @@ def emit_types(api):
     w("    | WidgetTarget of Widget")
     w("")
     for e in api.enums:
-        doc(out, e.doc)
-        if e.flags:
-            w("[<Flags>]")
-        w("type %s =" % enum_name(e.name))
-        for item, value, item_doc in e.items:
-            doc(out, item_doc, "    ")
-            w("    | %s = %d" % (enum_member(e, item), value))
-        w("")
+        emit_enum(out, e)
     for source, target in (("RError", "ErrorCode"), ("RSeverity", "ErrorSeverity")):
         enum = next((e for e in api.enums if e.name == source), None)
         if enum is None:
@@ -468,10 +592,10 @@ def emit_types(api):
 # Functions whose C contract uses R_INVALID_ID as "nothing", "the default" or
 # "remove it". The generated F# wrappers turn those into voption/Result/option
 # instead of leaking an invalid handle into the typed API. The tables live in
-# gen_ocaml.py, next to the OCaml generator, so both languages agree.
-VOPTION_RETURNS = ocaml.OPTION_RETURNS
-RESULT_RETURNS = ocaml.RESULT_RETURNS
-OPTION_PARAMS = ocaml.OPTION_PARAMS
+# bindgen_shared.py, so both languages agree.
+VOPTION_RETURNS = shared.OPTION_RETURNS
+RESULT_RETURNS = shared.RESULT_RETURNS
+OPTION_PARAMS = shared.OPTION_PARAMS
 
 # The typed wrappers that copy a native buffer must not repeat the C
 # ownership instruction ("release with Rpixels_free"); the binding already
@@ -2143,18 +2267,94 @@ FS_EVENTS = [
     },
 ]
 
-# Raw setters that intentionally have no typed wrapper, and raw setters whose
-# typed wrapper is handwritten outside the generated event table. Together with
-# FS_EVENTS these must account for every callback setter in the C API.
+# Every callback-taking function in the C API is accounted for below: typed by
+# the generated event table (FS_EVENTS), typed by a handwritten/internal wrapper
+# (FS_TYPED_ELSEWHERE), or raw-only with an explicit rationale (FS_RAW_ONLY).
+# FS_CALLBACK_FIELDS accounts for every callback/raw function-pointer field of
+# a C structure.
 FS_RAW_ONLY = {
-    "Rviewport_set_draw_callback": "raw RViewportDrawInfo*; typed viewport drawing is out of scope",
+    "Rviewport_set_draw_callback":
+        "raw RViewportDrawInfo*; render-thread typed viewport drawing is out of scope",
+    "Rpermission_request":
+        "permission request one-shot callback; no typed permission request helper with result handling, so use Raven.Raw directly",
+    "Rcamera_take_photo":
+        "device camera one-shot callback; result and picked-file data are not wrapped by the typed F# API, so use Raven.Raw directly",
+    "Rphoto_pick":
+        "device photo picker one-shot callback; result and picked-file data are not wrapped by the typed F# API, so use Raven.Raw directly",
+    "Rshare_show":
+        "device share sheet one-shot callback; the completion result is not wrapped by the typed F# API, so use Raven.Raw directly",
+    "Rlist_view_set_virtual_items":
+        "virtual list data model callback; the delegate is called on demand for rows, so use Raven.Raw directly",
+    "Rtable_set_virtual_rows":
+        "virtual table data model callback; the delegate is called on demand for rows, so use Raven.Raw directly",
+    "Rtile_view_set_items":
+        "virtual tile item data model callback; the delegate is called on demand, so use Raven.Raw directly",
+    "Rtile_view_set_sections":
+        "virtual tile section data model callback; the delegate is called on demand, so use Raven.Raw directly",
+    "Rnotification_set_fallback":
+        "notification fallback callback; NotificationEvents covers installed callbacks only, so use Raven.Raw directly",
+    "Rsystem_web_view_run_javascript":
+        "async JavaScript result callback; result and error strings are not wrapped by a typed evaluation helper, so use Raven.Raw directly",
+    "Rdock_area_set_float_window":
+        "float-window callback; the typed DockArea API has no callback form, so use Raven.Raw directly",
+    "Rwidget_set_accessible_action":
+        "accessibility press callback; configure accessible actions through Raven.Raw directly",
+    "Rdialog_open":
+        "dialog closed callback; Dialogs typed API is synchronous, so use Raven.Raw directly",
+    "Rpopup_open":
+        "popup closed callback; only exercised through Raven.Raw in tests",
+    "Rtask_run_async":
+        "async task callback; runs on a worker thread and Subscription posts through Rtask_post only, so run tasks through Raven.Raw directly",
+    "Rparallel_for":
+        "parallel range callback; runs on worker threads and the calling thread, so use Raven.Raw directly",
+    "Rxml_register_tag":
+        "custom XML tag create/attribute callbacks; register tags through Raven.Raw directly",
+    "Rdrag_begin_external":
+        "external drag lifecycle callback; not wrapped by typed events, so use Raven.Raw directly",
 }
 
 FS_TYPED_ELSEWHERE = {
+    "Raction_bind": "Action.bind in src/Api.fs",
+    "Raction_bind_with_parameters": "Action.bindWithParameters in src/Api.fs",
     "Raction_set_default_handler": "Action.setDefaultHandler in src/Api.fs",
     "Rerror_set_callback": "Error.setCallback in src/Api.fs",
+    "Rtimer_create": "CoreImpl.timerStart in src/Api.fs",
+    "Rtask_post": "UiDispatcher.post in src/Subscription.fs (internal helper)",
+    "Rfile_open_async": "DeviceFiles.openFileAsync in src/Api.fs",
+    "Rfile_save_async": "DeviceFiles.saveFileAsync in src/Api.fs",
+    "Rfile_export_async": "DeviceFiles.exportFileAsync in src/Api.fs",
+    "Rfile_select_folder_async": "DeviceFiles.selectFolderAsync in src/Api.fs",
     "Rcustom_set_paint_callback": "Custom.onPaint in src/Painter.fs",
     "Rcustom_set_measure_callback": "Custom.onMeasure in src/Painter.fs",
+}
+
+FS_CALLBACK_FIELDS = {
+    ("RAllocator", "alloc"):
+        "raw unmanaged allocator function pointer; supplied by host C code",
+    ("RAllocator", "realloc"):
+        "raw unmanaged reallocator function pointer; supplied by host C code",
+    ("RAllocator", "free"):
+        "raw unmanaged deallocator function pointer; supplied by host C code",
+    ("RHostPlatformDesc", "set_cursor"):
+        "raw unmanaged host set_cursor pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "clipboard_set"):
+        "raw unmanaged host clipboard_set pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "clipboard_get"):
+        "raw unmanaged host clipboard_get pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "wake"):
+        "raw unmanaged host wake pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "permission_status"):
+        "raw unmanaged host permission_status pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "permission_request"):
+        "raw unmanaged host permission_request pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "service_request"):
+        "raw unmanaged host service_request pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "open_url"):
+        "raw unmanaged host open_url pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "haptic"):
+        "raw unmanaged host haptic pointer; supplied by platform host C code",
+    ("RHostPlatformDesc", "download"):
+        "raw unmanaged host download pointer; supplied by platform host C code",
 }
 
 IMPL_MODULE = {
@@ -2237,7 +2437,7 @@ def float_type(ctype):
 
 def result_is_creator(f, handle):
     return (f.name in RESULT_RETURNS
-            or (ocaml.is_creator(f)
+            or (shared.is_creator(f)
                 and handle in core.CREATABLE_HANDLES))
 
 
@@ -2246,12 +2446,12 @@ def find_param(f, name):
     for p in f.params:
         if p.name == name:
             return p
-    return ocaml.c_param(f, name)
+    return shared.c_param(f, name)
 
 
 def fs_param_type(api, f, local, raw_type):
     p = find_param(f, local)
-    if f.name in ocaml.SIZE_PAIRS and p is not None and p.name == ocaml.SIZE_PAIRS[f.name]:
+    if f.name in shared.SIZE_PAIRS and p is not None and p.name == shared.SIZE_PAIRS[f.name]:
         return "string" if f.name in FS_TEXT_SIZE_PAIRS else "byte[]"
     if raw_type == "rid":
         handle = handle_type(fs_param_handle(f, p) if p is not None else "widget")
@@ -2261,7 +2461,7 @@ def fs_param_type(api, f, local, raw_type):
     if raw_type == "int":
         if p is None:
             return "int"
-        domain = ocaml.bits_domain(f.name, p.name)
+        domain = shared.bits_domain(f.name, p.name)
         if domain is not None:
             return fs_enum(domain)
         kind, detail = classify(p.ctype, api)
@@ -2293,7 +2493,7 @@ def fs_result_type(api, f, name, raw_type):
         return result
     if raw_type == "int":
         if name == "result":
-            domain = ocaml.bits_return_domain(f.name)
+            domain = shared.bits_return_domain(f.name)
             if domain is not None:
                 return fs_enum(domain)
             kind, detail = classify(f.ret, api)
@@ -2339,7 +2539,7 @@ def fs_param_expr(api, f, local, raw_type):
         return local + ".Value"
     if raw_type == "int":
         if p is not None:
-            domain = ocaml.bits_domain(f.name, p.name)
+            domain = shared.bits_domain(f.name, p.name)
             if domain is not None:
                 return "uint32 (int %s)" % local
             kind, detail = classify(p.ctype, api)
@@ -2364,7 +2564,7 @@ def fs_result_expr(api, f, name, raw_type, expr):
         return "%s.FromRaw %s" % (handle_type(handle), expr)
     if raw_type == "int":
         if name == "result":
-            domain = ocaml.bits_return_domain(f.name)
+            domain = shared.bits_return_domain(f.name)
             if domain is not None:
                 return "enum<%s> (int %s)" % (fs_enum(domain), expr)
             kind, detail = classify(f.ret, api)
@@ -2417,7 +2617,7 @@ def fs_default_expr(type_name, what, api):
     if text.endswith(" option"):
         return "None"
     if text.startswith("Result<"):
-        return "Error (Raven.Error.invalidHandle %s)" % ocaml.quote(what)
+        return "Error (Raven.Error.invalidHandle %s)" % shared.quote(what)
     if text == "byte[]":
         return "[||]"
     if text in ("Raven.Types.ErrorCode", "Raven.Types.ErrorSeverity"):
@@ -2463,15 +2663,15 @@ def fs_handle_guard(f, p, local):
 
 
 def fs_wrapper(api, file, f):
-    if f.name in ocaml.IDIOMATIC_SKIP:
+    if f.name in shared.IDIOMATIC_SKIP:
         return None
     if f.name in FS_BUFFER_FUNCTIONS:
         return None
-    name = function_name(ocaml.idiomatic_name(file, f))
+    name = function_name(shared.idiomatic_name(file, f))
     if not name or name in FS_OVERRIDES.get(file, set()):
         return None
     try:
-        call = ocaml.public_call(api, f)
+        call = shared.public_call(api, f)
     except ValueError:
         return None
     params = []
@@ -2498,7 +2698,7 @@ def fs_wrapper(api, file, f):
             return None
         result_types.append(itype)
         result_raw[rname] = raw_type
-    outputs = [p for p in f.params if ocaml.is_output(api, f, p)]
+    outputs = [p for p in f.params if shared.is_output(api, f, p)]
     out_zero = {}
     for p in outputs:
         kind, detail = classify(p.ctype, api)
@@ -2514,7 +2714,7 @@ def fs_wrapper(api, file, f):
         return None
     if len(call["results"]) > 1 and (f.name in VOPTION_RETURNS or f.name in RESULT_RETURNS):
         return None
-    handle = fs_return_handle(f)
+    handle = fs_return_handle(f) if f.ret == "Rid" else None
     create = (len(call["results"]) == 1 and call["results"][0][2] == "rid"
               and result_is_creator(f, handle))
     voption = (len(call["results"]) == 1 and f.name in VOPTION_RETURNS)
@@ -2530,9 +2730,9 @@ def fs_wrapper(api, file, f):
         result = " * ".join(result_types)
     out_locals = {}
     for p in outputs:
-        out_locals[p.name] = safe("out_" + ocaml.local_name(p.name).rstrip("_"))
+        out_locals[p.name] = safe("out_" + shared.local_name(p.name).rstrip("_"))
     size_pair = None
-    data_name = ocaml.SIZE_PAIRS.get(f.name)
+    data_name = shared.SIZE_PAIRS.get(f.name)
     if data_name is not None:
         names = [p.name for p in f.params]
         position = names.index(data_name)
@@ -2605,7 +2805,7 @@ def emit_wrapper(out, api, f, wrapper):
     if wrapper["create"]:
         line("let raw_value = %s" % call)
         line("if raw_value = R.R_INVALID_ID then")
-        line("    Error (Raven.Error.lastOr %s)" % ocaml.quote(wrapper["raw_name"]))
+        line("    Error (Raven.Error.lastOr %s)" % shared.quote(wrapper["raw_name"]))
         if (wrapper["handle"] == "resource"
                 and wrapper["raw_name"] in FS_RESOURCE_DESTROYERS):
             destroy, validity = FS_RESOURCE_DESTROYERS[wrapper["raw_name"]]
@@ -2702,7 +2902,7 @@ def emit_idiomatic(api):
     w("module R = Raven.Raw")
     w("")
     raw_by_name = {candidate.name: candidate for candidate in api.functions}
-    for file, module, functions in ocaml.grouped_functions(api):
+    for file, module, functions in shared.grouped_functions(api):
         wrappers = []
         for f in functions:
             wrapper = fs_wrapper(api, file, f)
@@ -2842,8 +3042,30 @@ def validate_event_inventory(api):
     if duplicates:
         raise ValueError("duplicate F# event subscriptions: "
                          + ", ".join("%s.%s" % pair for pair in duplicates))
+    duplicate_setters = sorted(name for name in set(events) if events.count(name) > 1)
+    if duplicate_setters:
+        raise ValueError("duplicate FS_EVENTS setters: " + ", ".join(duplicate_setters))
+    overlap = sorted(set(events) & (set(FS_RAW_ONLY) | set(FS_TYPED_ELSEWHERE)))
+    if overlap:
+        raise ValueError("F# callback setter overlaps FS_EVENTS and manual tables: "
+                         + ", ".join(overlap))
     for entry in FS_EVENTS:
-        fs_event_param(api, entry)
+        callback = fs_event_param(api, entry)
+        has_sender = "sender" in entry
+        callbacks.validate_event_shape(
+            api, entry["setter"],
+            callback_type_name=callback.name,
+            require_sender=has_sender)
+        if has_sender:
+            callbacks.validate_sender_param(
+                api, callback, entry["sender"])
+    typed = {
+        entry["setter"]: "Events.fs %s.%s" % (entry["module"], entry["name"])
+        for entry in FS_EVENTS
+    }
+    typed.update(FS_TYPED_ELSEWHERE)
+    callbacks.validate_callback_inventory(
+        api, "F#", typed, FS_RAW_ONLY, FS_CALLBACK_FIELDS)
 
 
 def emit_events(api):
@@ -2980,7 +3202,7 @@ def emit_events(api):
         w("")
         w("    do Raven.Runtime.addHandleDestroyListener (fun packed -> prune packed)")
         w("    do Raven.Runtime.addCleanupOnce %s (fun () -> lock gate (fun () -> tokens.Clear(); subscriptions.Clear(); handleKeys.Clear()))"
-          % ocaml.quote(cleanup_key))
+          % shared.quote(cleanup_key))
         w("")
 
     emit_token_module("EventTokens", "widget", "Widget", "widget",
@@ -3229,7 +3451,7 @@ def emit_events(api):
                 "Text = Runtime.text %s" % names[5],
             ]
             body = ("Runtime.protect %s (fun () -> handler ({ %s }))"
-                    % (ocaml.quote(what), "; ".join(values)))
+                    % (shared.quote(what), "; ".join(values)))
             add_wrapper(entry, names, [body])
             continue
         if special == "color":
@@ -3267,7 +3489,7 @@ def emit_events(api):
             call = handler_call(handler_arguments(entry, names))
             body = [
                 "Runtime.protectRet %s %s (fun () ->" % (
-                    entry.get("fallback", 0), ocaml.quote(what)),
+                    entry.get("fallback", 0), shared.quote(what)),
                 "    match %s with" % call,
                 "    | ValueSome color ->",
             ]
@@ -3298,7 +3520,7 @@ def emit_events(api):
                                  % (entry["setter"], entry["sender"]))
             call = handler_call(handler_arguments(entry, names))
             body = [
-                "Runtime.protectRet 0n %s (fun () ->" % ocaml.quote(what),
+                "Runtime.protectRet 0n %s (fun () ->" % shared.quote(what),
                 "    let previous = buffer",
                 "    buffer <- 0n",
                 "    try",
@@ -3333,7 +3555,7 @@ def emit_events(api):
         call = handler_call(handler_arguments(entry, names))
         if entry["setter"] == "Rwindow_set_close_callback":
             add_wrapper(entry, names, [
-                "Runtime.protectRet 0 %s (fun () ->" % ocaml.quote(what),
+                "Runtime.protectRet 0 %s (fun () ->" % shared.quote(what),
                 "    if handler () then",
                 "        Raven.DestroyImpl.pruneWindowTree window",
                 "        1",
@@ -3341,14 +3563,14 @@ def emit_events(api):
             ])
             continue
         if entry["return"] == "void":
-            body = "Runtime.protect %s (fun () -> %s)" % (ocaml.quote(what), call)
+            body = "Runtime.protect %s (fun () -> %s)" % (shared.quote(what), call)
         elif entry["return"] == "int":
             if entry.get("boolReturn"):
                 body = "Runtime.protectRet %s %s (fun () -> if %s then 1 else 0)" % (
-                    entry["fallback"], ocaml.quote(what), call)
+                    entry["fallback"], shared.quote(what), call)
             else:
                 body = "Runtime.protectRet %s %s (fun () -> %s)" % (
-                    entry["fallback"], ocaml.quote(what), call)
+                    entry["fallback"], shared.quote(what), call)
         else:
             raise ValueError("%s: unknown return %s" % (entry["setter"], entry["return"]))
         add_wrapper(entry, names, [body])
@@ -3402,7 +3624,7 @@ def emit_events(api):
                 w("    let %s (%s: Raven.Types.Widget) (handler: %s) : IDisposable ="
                   % (entry["name"], entry["param"], entry["handler"]))
             w("        Raven.Runtime.assertUiThread %s"
-              % ocaml.quote(entry["module"] + "." + entry["name"]))
+              % shared.quote(entry["module"] + "." + entry["name"]))
             lines = []
             for line in wrapper["setup"]:
                 lines.append("        %s" % line)
@@ -3416,43 +3638,43 @@ def emit_events(api):
             if scope == "core":
                 lines.append("        Raven.Raw.%s(callback, 0n)" % entry["setter"])
                 lines.append("        CoreEventTokens.rebind %s token"
-                             % ocaml.quote(entry["key"]))
+                             % shared.quote(entry["key"]))
             elif scope == "window":
                 lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
                              % (entry["setter"], entry["param"]))
                 lines.append("        WindowEventTokens.rebind %s %s token"
-                             % (entry["param"], ocaml.quote(entry["key"])))
+                             % (entry["param"], shared.quote(entry["key"])))
             elif scope == "resource":
                 lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
                              % (entry["setter"], entry["param"]))
                 lines.append("        ResourceEventTokens.rebind %s %s token"
-                             % (entry["param"], ocaml.quote(entry["key"])))
+                             % (entry["param"], shared.quote(entry["key"])))
             else:
                 lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
                              % (entry["setter"], entry["param"]))
                 lines.append("        EventTokens.rebind %s %s token"
-                             % (entry["param"], ocaml.quote(entry["key"])))
+                             % (entry["param"], shared.quote(entry["key"])))
             if scope == "core":
                 lines.append("        let subscription = Subscription.Create(token, fun () ->")
                 tokens = "CoreEventTokens"
-                unbind_key = ocaml.quote(entry["key"])
+                unbind_key = shared.quote(entry["key"])
                 setter = "Raven.Raw.%s(null, 0n)" % entry["setter"]
             elif scope == "window":
                 lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "WindowEventTokens"
-                unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
+                unbind_key = "%s %s" % (entry["param"], shared.quote(entry["key"]))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             elif scope == "resource":
                 lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "ResourceEventTokens"
-                unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
+                unbind_key = "%s %s" % (entry["param"], shared.quote(entry["key"]))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             else:
                 lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "EventTokens"
-                unbind_key = "%s %s" % (entry["param"], ocaml.quote(entry["key"]))
+                unbind_key = "%s %s" % (entry["param"], shared.quote(entry["key"]))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             lines.append("            if %s.isCurrent %s token then" % (tokens, unbind_key))
@@ -3475,10 +3697,10 @@ def emit_events(api):
             else:
                 lines[-1] += ")"
             if scope == "core":
-                lines.append("        CoreEventTokens.attach %s token subscription" % ocaml.quote(entry["key"]))
+                lines.append("        CoreEventTokens.attach %s token subscription" % shared.quote(entry["key"]))
             else:
                 lines.append("        %s.attach %s %s token subscription"
-                             % (tokens, entry["param"], ocaml.quote(entry["key"])))
+                             % (tokens, entry["param"], shared.quote(entry["key"])))
             lines.append("        subscription :> IDisposable")
             if scope != "core":
                 w("        if not %s.IsCurrent then" % entry["param"])
@@ -3493,6 +3715,8 @@ def emit_events(api):
 
 
 def generate(api):
+    core.validate_handle_tables(api)
+    shared.validate_boolean_metadata(api)
     return {
         "fsharp/src/Generated/Raw.fs": emit_raw(api),
         "fsharp/src/Generated/Api.fs": emit_types(api),

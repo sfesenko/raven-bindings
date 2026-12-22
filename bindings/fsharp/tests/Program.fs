@@ -2,6 +2,7 @@ module Raven.FSharp.Tests
 
 open System
 open System.IO
+open System.Reflection
 open System.Runtime.InteropServices
 open Raven
 open Raven.Types
@@ -41,9 +42,414 @@ let withMountedWidget (kind: WidgetType) (name: string) (body: Widget -> unit) =
             Core.waitFrame 0.0 |> ignore
             body widget)
 
+let fsharpFuncDef =
+    typeof<Microsoft.FSharp.Core.FSharpFunc<obj, obj>>.GetGenericTypeDefinition()
+
+let uncurryType (signature: Type) =
+    let rec loop (current: Type) (arguments: Type list) =
+        if current.IsGenericType
+           && current.GetGenericTypeDefinition() = fsharpFuncDef then
+            let generic = current.GetGenericArguments()
+            loop generic.[1] (generic.[0] :: arguments)
+        else
+            List.rev arguments, current
+    loop signature []
+
+let moduleType (asm: Assembly) (name: string) =
+    let found = asm.GetType("Raven." + name, false)
+    if isNull found then failwithf "missing module Raven.%s" name
+    found
+
+let functionSignatures (asm: Assembly) (moduleName: string) (name: string) =
+    let found = moduleType asm moduleName
+    let flags = BindingFlags.Public ||| BindingFlags.Static
+    let methods =
+        found.GetMethods(flags)
+        |> Array.filter (fun methodInfo -> methodInfo.Name = name)
+        |> Array.map (fun methodInfo ->
+            (methodInfo.GetParameters()
+             |> Array.map (fun parameter -> parameter.ParameterType)
+             |> Array.toList,
+             methodInfo.ReturnType))
+        |> Array.toList
+    let properties =
+        found.GetProperties(flags)
+        |> Array.filter (fun propertyInfo -> propertyInfo.Name = name)
+        |> Array.map (fun propertyInfo -> uncurryType propertyInfo.PropertyType)
+        |> Array.toList
+    if methods.IsEmpty && properties.IsEmpty then
+        failwithf "missing function Raven.%s.%s" moduleName name
+    methods @ properties
+
+let requireSignature (asm: Assembly) (moduleName: string) (name: string)
+        (expectedArguments: Type list) (expectedReturn: Type) =
+    let signatures = functionSignatures asm moduleName name
+    let returnMatches (result: Type) =
+        result = expectedReturn
+        || (expectedReturn = typeof<unit>
+            && (result = typeof<System.Void> || result = typeof<unit>))
+    let matching =
+        signatures
+        |> List.tryFind (fun (arguments, result) ->
+            arguments = expectedArguments && returnMatches result)
+    match matching with
+    | Some _ -> ()
+    | None ->
+        let describe ((arguments: Type list), (result: Type)) =
+            sprintf "(%s) -> %s"
+                (String.concat ", " (arguments |> List.map (fun t -> t.FullName)))
+                result.FullName
+        failwithf "Raven.%s.%s: expected (%s) -> %s; candidates: %s"
+            moduleName name
+            (String.concat ", "
+                (expectedArguments |> List.map (fun t -> t.FullName)))
+            expectedReturn.FullName
+            (String.concat "; " (signatures |> List.map describe))
+
+let requireProperty (handle: Type) (name: string) (visibility: BindingFlags)
+        (expected: Type) =
+    let propertyInfo =
+        handle.GetProperty(name, visibility ||| BindingFlags.Instance)
+    if isNull propertyInfo then
+        failwithf "%s missing property %s" handle.FullName name
+    if propertyInfo.PropertyType <> expected then
+        failwithf "%s.%s has type %s, expected %s"
+            handle.FullName name propertyInfo.PropertyType.FullName expected.FullName
+
+let runReflectionGroup name (body: unit -> unit) =
+    try
+        body ()
+        check name true
+    with error ->
+        failures <- failures + 1
+        eprintfn "FAIL %s: %s" name error.Message
+
+let runReflectionChecks () =
+    let asm = typeof<Window>.Assembly
+
+    runReflectionGroup "reflection generated PublicApi modules" (fun () ->
+        let expected =
+            [ "Core"; "Window"; "Touch"; "Style"; "Resources"; "Widget";
+              "Layout"; "Controls"; "TextEditor"; "Shell"; "Tools"; "Dialogs";
+              "Device"; "Viewport"; "Shader"; "Xml"; "Script"; "Locale";
+              "Accessibility"; "Host"; "Testing"; "FileDialogs"; "DeviceFiles" ]
+        let publicModules =
+            asm.GetTypes()
+            |> Array.filter (fun t ->
+                t.IsPublic && t.Namespace = "Raven"
+                && t.IsAbstract && t.IsSealed)
+            |> Array.map (fun t -> t.Name)
+            |> Set.ofArray
+        for name in expected do
+            if not (publicModules.Contains name) then
+                failwithf "missing generated PublicApi module Raven.%s" name)
+
+    runReflectionGroup "reflection generated signatures" (fun () ->
+        requireSignature asm "Accessibility" "getHighContrast" [] typeof<bool>
+        requireSignature asm "Accessibility" "getFocusAlwaysVisible" [] typeof<bool>
+        requireSignature asm "Accessibility" "getReduceMotion" [] typeof<bool>
+        requireSignature asm "Accessibility" "setHighContrast" [typeof<bool>] typeof<unit>
+        requireSignature asm "Accessibility" "widgetSetAccessibleName"
+            [typeof<Widget>; typeof<string option>] typeof<unit>
+        requireSignature asm "Window" "create"
+            [typeof<string>; typeof<int>; typeof<int>; typeof<WindowFlags>]
+            typeof<Result<Window, RavenError>>
+        requireSignature asm "Widget" "create"
+            [typeof<WidgetType>] typeof<Result<Widget, RavenError>>
+        requireSignature asm "Window" "setSize"
+            [typeof<Window>; typeof<int>; typeof<int>] typeof<unit>
+        requireSignature asm "Window" "isValid" [typeof<Window>] typeof<bool>
+        requireSignature asm "Widget" "setName"
+            [typeof<Widget>; typeof<string>] typeof<unit>
+        requireSignature asm "Controls" "labelGetText"
+            [typeof<Widget>] typeof<string>
+        requireSignature asm "Controls" "buttonSetStyle"
+            [typeof<Widget>; typeof<ButtonStyle>] typeof<unit>
+        requireSignature asm "Layout" "tabViewGetActive"
+            [typeof<Widget>] typeof<int>
+        requireSignature asm "Layout" "tabViewGetTabCount"
+            [typeof<Widget>] typeof<int>
+        requireSignature asm "Style" "themeGetWallpaper"
+            [] typeof<Texture voption>
+        requireSignature asm "Script" "format"
+            [typeof<string>; typeof<string option>] typeof<string option>
+        requireSignature asm "Testing" "testFind"
+            [typeof<Target>; typeof<string>] typeof<Widget voption>)
+
+    runReflectionGroup "reflection handle types" (fun () ->
+        let handles =
+            [ "Window"; "Widget"; "Font"; "Texture"; "Document";
+              "XmlNode"; "Shader"; "Resource"; "Timer" ]
+        for name in handles do
+            let handle = asm.GetType("Raven.Types." + name, false)
+            if isNull handle then failwithf "missing handle type Raven.Types.%s" name
+            if not handle.IsValueType then
+                failwithf "Raven.Types.%s is not a struct" name
+            requireProperty handle "Value" BindingFlags.Public typeof<uint32>
+            requireProperty handle "IsCurrent" BindingFlags.NonPublic typeof<bool>
+            let valueFields =
+                handle.GetFields(BindingFlags.NonPublic ||| BindingFlags.Instance)
+                |> Array.filter (fun field -> field.FieldType = typeof<uint64>)
+            if valueFields.Length <> 1 then
+                failwithf "Raven.Types.%s must have exactly one private uint64 unboxed field, found %d"
+                    name valueFields.Length
+            let fromRaw =
+                handle.GetMethod("FromRaw",
+                    BindingFlags.Public ||| BindingFlags.Static,
+                    null, [| typeof<uint32> |], null)
+            if isNull fromRaw then
+                failwithf "Raven.Types.%s missing static FromRaw(uint32)" name
+            if fromRaw.ReturnType <> handle then
+                failwithf "Raven.Types.%s.FromRaw returns %s"
+                    name fromRaw.ReturnType.FullName
+        for name in [ "Window"; "Widget" ] do
+            let handle = asm.GetType("Raven.Types." + name, false)
+            let dispose =
+                handle.GetMethod("Dispose",
+                    BindingFlags.Public ||| BindingFlags.Instance,
+                    null, [||], null)
+            if isNull dispose
+               || (dispose.ReturnType <> typeof<unit>
+                   && dispose.ReturnType <> typeof<System.Void>) then
+                failwithf "Raven.Types.%s missing public Dispose()" name
+            if not (typeof<IDisposable>.IsAssignableFrom handle) then
+                failwithf "Raven.Types.%s does not implement IDisposable" name
+        let target = asm.GetType("Raven.Types.Target", false)
+        if isNull target then failwithf "missing Raven.Types.Target"
+        let windowCase =
+            target.GetMethod("NewWindowTarget",
+                BindingFlags.Public ||| BindingFlags.Static,
+                null, [| typeof<Window> |], null)
+        let widgetCase =
+            target.GetMethod("NewWidgetTarget",
+                BindingFlags.Public ||| BindingFlags.Static,
+                null, [| typeof<Widget> |], null)
+        if isNull windowCase || windowCase.ReturnType <> target then
+            failwithf "Target missing WindowTarget case"
+        if isNull widgetCase || widgetCase.ReturnType <> target then
+            failwithf "Target missing WidgetTarget case"
+        let tags = asm.GetType("Raven.Types.Target+Tags", false)
+        if isNull tags then failwithf "Target missing Tags"
+        for tag in [ "WindowTarget"; "WidgetTarget" ] do
+            let field =
+                tags.GetField(tag, BindingFlags.Public ||| BindingFlags.Static)
+            if isNull field || field.FieldType <> typeof<int> then
+                failwithf "Target.Tags.%s missing or not int" tag)
+
+    runReflectionGroup "reflection enums and value types" (fun () ->
+        let checkEnum name members =
+            let enumType = asm.GetType("Raven.Types." + name, false)
+            if isNull enumType || not enumType.IsEnum then
+                failwithf "Raven.Types.%s is not an enum" name
+            let names =
+                enumType.GetFields(BindingFlags.Public ||| BindingFlags.Static)
+                |> Array.map (fun field -> field.Name)
+                |> Set.ofArray
+            for memberName in members do
+                if not (names.Contains memberName) then
+                    failwithf "Raven.Types.%s missing case %s" name memberName
+        checkEnum "WidgetType"
+            [ "Label"; "Button"; "Table"; "TextEditor"; "TileView"; "MermaidView" ]
+        checkEnum "WindowFlags" [ "Default"; "NoResize"; "Borderless" ]
+        checkEnum "ButtonStyle" [ "Default"; "Primary"; "Flat" ]
+        checkEnum "MouseButton" [ "Left"; "Right"; "Middle" ]
+        let checkRecord name isValueType (expectedProps: (string * Type) list) =
+            let recordType = asm.GetType("Raven.Types." + name, false)
+            if isNull recordType then
+                failwithf "missing record Raven.Types.%s" name
+            if recordType.IsValueType <> isValueType then
+                failwithf "Raven.Types.%s IsValueType is %b, expected %b"
+                    name recordType.IsValueType isValueType
+            for propertyName, expectedType in expectedProps do
+                requireProperty recordType propertyName BindingFlags.Public expectedType
+        checkRecord "Size" true
+            [ "Width", typeof<int>; "Height", typeof<int> ]
+        checkRecord "Color" true
+            [ "R", typeof<float32>; "G", typeof<float32>;
+              "B", typeof<float32>; "A", typeof<float32> ]
+        checkRecord "Insets" true
+            [ "Top", typeof<float32>; "Right", typeof<float32>;
+              "Bottom", typeof<float32>; "Left", typeof<float32> ]
+        checkRecord "Rect" true
+            [ "X", typeof<float32>; "Y", typeof<float32>;
+              "Width", typeof<float32>; "Height", typeof<float32> ]
+        checkRecord "Pixels" false
+            [ "Data", typeof<byte[]>; "Width", typeof<int>; "Height", typeof<int> ]
+        checkRecord "FileFilter" false
+            [ "Name", typeof<string>; "Patterns", typeof<string> ]
+        checkRecord "FileDialogDesc" false
+            [ "Parent", typeof<Window option>; "Title", typeof<string option>;
+              "Filters", typeof<FileFilter list>; "Flags", typeof<FileDialogFlags> ]
+        checkRecord "PickedFile" false
+            [ "Path", typeof<string option>; "Name", typeof<string>;
+              "Size", typeof<uint64>; "Width", typeof<int> ]
+        checkRecord "ScriptDiagnostic" false
+            [ "Severity", typeof<Severity>; "Code", typeof<string>;
+              "File", typeof<string option>; "Line", typeof<int> ])
+
+    runReflectionGroup "reflection generated Events surface" (fun () ->
+        let expected =
+            [ "Button"; "Checkbox"; "Slider"; "TextInput"; "TabView";
+              "SpinBox"; "ComboBox"; "DatePicker"; "TimePicker"; "Rating";
+              "Pagination"; "Breadcrumb"; "ColorPicker"; "Label"; "Expander";
+              "Image"; "Toast"; "ListView"; "TreeView"; "Table"; "MenuItem";
+              "TileView"; "PlotView"; "Chart"; "PdfView"; "Carousel";
+              "MapView"; "SystemWebView"; "Timeline"; "BlockEditor";
+              "DiffView"; "NodeGraph"; "TextEditorEvents"; "DockArea";
+              "FileBrowser"; "Island"; "ViewportEvents"; "CoreEvents";
+              "LocaleEvents"; "NotificationEvents"; "ScriptEvents";
+              "XmlEvents"; "TrayEvents"; "WindowEvents"; "WidgetEvents" ]
+        for name in expected do
+            let events = moduleType asm name
+            let methods =
+                events.GetMethods(
+                    BindingFlags.Public ||| BindingFlags.Static
+                    ||| BindingFlags.DeclaredOnly)
+            if methods.Length = 0 then
+                failwithf "event module Raven.%s has no subscriptions" name
+            for methodInfo in methods do
+                if not (methodInfo.Name.StartsWith "on") then
+                    failwithf "Raven.%s.%s is not an on* subscription"
+                        name methodInfo.Name
+                if methodInfo.ReturnType <> typeof<IDisposable> then
+                    failwithf "Raven.%s.%s returns %s, expected IDisposable"
+                        name methodInfo.Name methodInfo.ReturnType.FullName
+                let parameters = methodInfo.GetParameters()
+                if parameters.Length < 1 then
+                    failwithf "Raven.%s.%s has no parameters"
+                        name methodInfo.Name
+                let handler = parameters.[parameters.Length - 1].ParameterType
+                if not (handler.IsGenericType
+                        && handler.GetGenericTypeDefinition() = fsharpFuncDef) then
+                    failwithf "Raven.%s.%s handler is %s, expected an F# function"
+                        name methodInfo.Name handler.FullName
+        requireSignature asm "Button" "onClicked"
+            [typeof<Widget>; typeof<unit -> unit>] typeof<IDisposable>
+        requireSignature asm "Checkbox" "onChanged"
+            [typeof<Widget>; typeof<bool -> unit>] typeof<IDisposable>
+        requireSignature asm "WindowEvents" "onClose"
+            [typeof<Window>; typeof<unit -> bool>] typeof<IDisposable>
+        requireSignature asm "TextEditorEvents" "onHover"
+            [typeof<Widget>; typeof<int -> int -> string option>] typeof<IDisposable>
+        requireSignature asm "TileView" "onDragData"
+            [typeof<Widget>; typeof<unit -> string option>] typeof<IDisposable>)
+
+let runCrossBindingFixtures () =
+    match Widget.create WidgetType.Label with
+    | Error _ -> check "cross-binding fixture stale_handles: widget setup" false
+    | Ok oldWidget ->
+        Widget.setName oldWidget "cross.fixture.old"
+        Controls.labelSetText oldWidget "old"
+        let oldRaw = oldWidget.Value
+        Widget.destroy oldWidget
+        match Widget.create WidgetType.Label with
+        | Error _ -> check "cross-binding fixture stale_handles: fresh setup" false
+        | Ok fresh ->
+            Widget.setName fresh "cross.fixture.old"
+            Controls.labelSetText fresh "fresh"
+            check "cross-binding fixture stale_handles: widget handle"
+                ((not (Widget.isValid oldWidget))
+                 && Controls.labelGetText oldWidget = ""
+                 && Widget.getName oldWidget = ""
+                 && fresh.Value <> oldRaw
+                 && Widget.isValid fresh
+                 && Controls.labelGetText fresh = "fresh")
+            Widget.destroy fresh
+
+    match Window.create "cross.fixture.old" 120 80 WindowFlags.Hidden with
+    | Error _ -> check "cross-binding fixture stale_handles: window setup" false
+    | Ok oldWindow ->
+        let oldRaw = oldWindow.Value
+        Window.destroy oldWindow
+        match Window.create "cross.fixture.fresh" 120 80 WindowFlags.Hidden with
+        | Error _ -> check "cross-binding fixture stale_handles: fresh window setup" false
+        | Ok freshWindow ->
+            check "cross-binding fixture stale_handles: window handle"
+                ((not (Window.isValid oldWindow))
+                 && Window.getTitle oldWindow = ""
+                 && freshWindow.Value <> oldRaw
+                 && Window.isValid freshWindow
+                 && Window.getTitle freshWindow = "cross.fixture.fresh")
+            Window.destroy freshWindow
+
+    withMountedWidget WidgetType.Button "cross.fixture.destroy_prunes_registry" (fun button ->
+        let widgetTokensBefore = EventTestHooks.widgetCount ()
+        let activeBefore = Subscription.ActiveCount ()
+        let subscription = Button.onClicked button (fun () -> ())
+        let bound =
+            (EventTestHooks.widget button "clicked").IsSome
+            && EventTestHooks.widgetCount () = widgetTokensBefore + 1
+            && Subscription.ActiveCount () = activeBefore + 1
+        Widget.destroy button
+        let pruned =
+            (EventTestHooks.widget button "clicked").IsNone
+            && EventTestHooks.widgetCount () = widgetTokensBefore
+            && Subscription.ActiveCount () = activeBefore
+        subscription.Dispose()
+        check "cross-binding fixture destroy_prunes_registry" (bound && pruned))
+
+    let mutable clickOk = false
+    withMountedWidget WidgetType.Button "cross.fixture.exception_fallbacks" (fun button ->
+        let mutable afterThrow = 0
+        let throwing = Button.onClicked button (fun () -> failwith "cross fixture boom")
+        let contained =
+            try
+                Testing.testClick button |> ignore
+                true
+            with _ -> false
+        throwing.Dispose()
+        let current = Button.onClicked button (fun () -> afterThrow <- afterThrow + 1)
+        Testing.testClick button |> ignore
+        current.Dispose()
+        clickOk <- contained && afterThrow = 1 && Widget.isValid button)
+
+    let closeOk =
+        match Window.create "cross.fixture.close" 120 80 WindowFlags.Hidden with
+        | Error _ -> false
+        | Ok window ->
+            let subscription =
+                WindowEvents.onClose window (fun () -> failwith "cross fixture close")
+            let contained =
+                try
+                    Raven.Raw.Rwindow_close window.Value
+                    true
+                with _ -> false
+            let keptOpen = contained && Window.isValid window
+            subscription.Dispose()
+            if Window.isValid window then Window.destroy window
+            keptOpen
+
+    check "cross-binding fixture exception_fallbacks" (clickOk && closeOk)
+
+    withMountedWidget WidgetType.Label "cross.fixture.bool_agreement" (fun label ->
+        Widget.setEnabled label false
+        let disabled = not (Widget.isEnabled label)
+        Widget.setEnabled label true
+        let enabled = Widget.isEnabled label
+        Widget.setEnabled label false
+        let disabledAgain = not (Widget.isEnabled label)
+        check "cross-binding fixture bool_agreement"
+            (disabled && enabled && disabledAgain))
+
+    let unknown =
+        { Code = ErrorCode.Unknown 999
+          Severity = ErrorSeverity.Unknown 998
+          Detail = "" }
+    let formatted = Error.toString unknown = "S998: E999"
+    let rawErrorCode =
+        Raven.Raw.Rerror_to_string(enum<Raven.Raw.Error> 999) |> Runtime.text
+    let rawSeverity =
+        Raven.Raw.Rseverity_to_string(enum<Raven.Raw.Severity> 998) |> Runtime.text
+    check "cross-binding fixture error_conversion"
+        (formatted
+         && rawErrorCode = "RVN_ERROR_UNKNOWN"
+         && rawSeverity = "RVN_SEVERITY_UNKNOWN")
+
 [<EntryPoint>]
 let main _ =
     check "version" (not (String.IsNullOrEmpty(Core.getVersion())))
+
+    runReflectionChecks ()
 
     match Core.init { Core.defaultInitDesc with
                         Backend = Backend.Null
@@ -4407,6 +4813,7 @@ let main _ =
             if initPhase1 () then begin
                 check "DestroyImpl state stays cleared after re-init"
                     (DestroyImpl.stateCounts () = (0, 0))
+                runCrossBindingFixtures ()
                 Core.shutdown ()
             end
         end

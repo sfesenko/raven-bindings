@@ -1,20 +1,98 @@
 """LuaJIT: the declarations for its FFI, which reads C."""
 
-from cparse import classify
+import callback_inventory
+import gen_luajit_classes
+from luajit_pumps import CALLBACK_PUMPS, INDIRECT_PUMPS, PUMPS
 
 
-# They can call back into Lua, and so must be called from interpreted code.
-PUMPS = ("Rdraw_frame", "Rwait_frame", "Rpoll_events", "Rdialog_run", "Rmessage_box",
-         "Rfile_dialog_open", "Rfile_dialog_save", "Rfile_dialog_select_folder",
-         "Rwindow_close", "Rwindow_set_size",
-         "Rwindow_inject_mouse_move", "Rwindow_inject_mouse_button",
-         "Rwindow_inject_mouse_wheel", "Rwindow_inject_key", "Rwindow_inject_text",
-         "Rwindow_inject_drag", "Rwindow_inject_drop",
-         "Raction_fire", "Rwidget_destroy", "Rwidget_set_attribute", "Rshutdown")
+def validate_pumps(api):
+    """Validate the pump manifest against the parsed public API."""
+    functions = {f.name for f in api.functions}
+    manifest_symbols = (set(PUMPS) | set(CALLBACK_PUMPS)
+                        | set(INDIRECT_PUMPS))
+    missing = sorted(name for name in manifest_symbols if name not in functions)
+    if missing:
+        raise ValueError(
+            "Lua: pump manifest names missing from the API: "
+            + ", ".join(missing))
+
+    callback_functions = set(callback_inventory.callback_taking_functions(api))
+    missing_callbacks = sorted(callback_functions - set(CALLBACK_PUMPS))
+    if missing_callbacks:
+        raise ValueError(
+            "Lua: CALLBACK_PUMPS omits callback-taking API functions: "
+            + ", ".join(missing_callbacks))
+    extra_callbacks = sorted(set(CALLBACK_PUMPS) - callback_functions)
+    if extra_callbacks:
+        raise ValueError(
+            "Lua: CALLBACK_PUMPS lists non-callback API functions: "
+            + ", ".join(extra_callbacks))
+    overlap = sorted(set(CALLBACK_PUMPS) & set(INDIRECT_PUMPS))
+    if overlap:
+        raise ValueError(
+            "Lua: CALLBACK_PUMPS and INDIRECT_PUMPS overlap: "
+            + ", ".join(overlap))
+
+    missing_pumped_callbacks = sorted(set(CALLBACK_PUMPS) - set(PUMPS))
+    if missing_pumped_callbacks:
+        raise ValueError(
+            "Lua: PUMPS omits callback-taking API functions: "
+            + ", ".join(missing_pumped_callbacks))
+    missing_indirect = sorted(set(INDIRECT_PUMPS) - set(PUMPS))
+    if missing_indirect:
+        raise ValueError(
+            "Lua: PUMPS omits explicit indirect invokers: "
+            + ", ".join(missing_indirect))
+    expected = set(CALLBACK_PUMPS) | set(INDIRECT_PUMPS)
+    unclassified = sorted(name for name in PUMPS if name not in expected)
+    if unclassified:
+        raise ValueError(
+            "Lua: PUMPS entries must be listed in CALLBACK_PUMPS or "
+            "INDIRECT_PUMPS: " + ", ".join(unclassified))
+    for name, manifest in (("callback", CALLBACK_PUMPS),
+                           ("indirect", INDIRECT_PUMPS)):
+        for symbol, rationale in manifest.items():
+            if not isinstance(rationale, str) or not rationale.strip():
+                raise ValueError(
+                    "Lua: pump manifest %s entry %s needs a rationale"
+                    % (name, symbol))
+            if PUMPS.get(symbol) != rationale:
+                raise ValueError(
+                    "Lua: pump manifest %s entry %s is not in PUMPS"
+                    % (name, symbol))
+
+
+def lua_string(text):
+    """Quote a Python string as a safe Lua string literal."""
+    out = []
+    for ch in str(text):
+        code = ord(ch)
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif code < 32 or code == 127:
+            out.append("\\%03d" % code)
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
 
 
 def enum_aliases(enum):
     """The short names of an enumeration: R_BUTTON_PRIMARY -> primary."""
+    seen_values = {}
+    for name, value, doc in enum.items:
+        if value in seen_values:
+            raise ValueError(
+                "Lua: enum %s has duplicate value %d (%s and %s)"
+                % (enum.name, value, seen_values[value], name))
+        seen_values[value] = name
     parts = []
     for name, value, doc in enum.items:
         text = name[2:] if name.startswith("R_") else name
@@ -43,6 +121,8 @@ def c_decl(ctype, name):
 
 
 def generate(api):
+    validate_pumps(api)
+    gen_luajit_classes.validate_callback_inventory(api)
     out = []
     w = out.append
     w("-- Raven for LuaJIT.")
@@ -58,10 +138,11 @@ def generate(api):
     w("-- This is the raw layer: require(\"raven\") is the object API built on it.")
     w("--")
     w("-- LuaJIT may not run a Lua callback from a C function that compiled code")
-    w("-- called (\"PANIC: bad callback\"). The functions that run the events, and so")
-    w("-- the callbacks (Rdraw_frame, Rwait_frame, Rpoll_events, the dialogs), are")
-    w("-- called here through Lua functions the compiler leaves alone: the loop that")
-    w("-- calls them runs in the interpreter, the callbacks are compiled as usual.")
+    w("-- called (\"PANIC: bad callback\"). The functions that can invoke Lua")
+    w("-- callbacks (the frame loop, dialogs, input injection, script/test helpers")
+    w("-- and callback setters) are called here through Lua functions the compiler")
+    w("-- leaves alone: the loop that calls them runs in the interpreter, the")
+    w("-- callbacks are compiled as usual.")
     w("--")
     w("--   local r = require(\"raven.raw\")")
     w("--   r.Rinit(r.R_BACKEND_VULKAN)")
@@ -78,8 +159,8 @@ def generate(api):
     w("local ffi = require(\"ffi\")")
     w("")
     w("ffi.cdef[[")
-    w("typedef uint32_t Rid;")
-    w("typedef uint32_t Ruint;")
+    for typedef_name, typedef_base in api.typedefs.items():
+        w("typedef %s %s;" % (typedef_base, typedef_name))
     for name in api.opaque:
         w("typedef struct %s %s;" % (name, name))
     for e in api.enums:
@@ -97,7 +178,7 @@ def generate(api):
         for f in s.fields:
             if f.ctype == "fnptr":
                 w("\tvoid* %s;" % f.name)
-            elif f.array:
+            elif f.array is not None:
                 w("\t%s %s[%d];" % (f.ctype, f.name, f.array))
             else:
                 w("\t%s;" % c_decl(f.ctype, f.name))
@@ -112,7 +193,7 @@ def generate(api):
     w("local constants = {")
     for name, kind, value in api.defines:
         if kind == "str":
-            w('\t%s = "%s",' % (name, value))
+            w("\t%s = %s," % (name, lua_string(value)))
         elif kind == "id":
             w("\t%s = 0x%08X," % (name, value))
         else:
@@ -122,12 +203,12 @@ def generate(api):
     w("-- the enumerations, with their short names (the object API uses those)")
     w("local enums = {")
     for e in api.enums:
+        aliases = enum_aliases(e)
         w("\t%s = {" % e.name)
         w("\t\tvalues = {")
         for name, value, doc in e.items:
             w("\t\t\t%s = %d," % (name, value))
         w("\t\t},")
-        aliases = enum_aliases(e)
         w("\t\taliases = {")
         for alias, value in aliases.items():
             w('\t\t\t["%s"] = %d,' % (alias, value))
@@ -141,8 +222,15 @@ def generate(api):
     w("")
     w("-- the functions that may call back into Lua: never compiled (see above)")
     w("local pumps = {}")
-    w("for _, name in ipairs({ %s }) do" % ", ".join('"%s"' % n for n in PUMPS))
-    w("\tlocal fn = library[name]")
+    expected_symbols = sorted(set(PUMPS)
+                              | set(CALLBACK_PUMPS) | set(INDIRECT_PUMPS))
+    w("for _, name in ipairs({ %s }) do" % ", ".join(
+        lua_string(n) for n in expected_symbols))
+    w("\tlocal ok, fn = pcall(function() return library[name] end)")
+    w("\tif not ok or fn == nil then")
+    w("\t\terror(\"Raven: the loaded libraven is missing or older: \" .. name")
+    w("\t\t\t.. \"; use a newer libraven or set RAVEN_LIBRARY to a matching build\", 2)")
+    w("\tend")
     w("\tlocal pump = function(...) return fn(...) end")
     w("\tif jit then jit.off(pump) end")
     w("\tpumps[name] = pump")

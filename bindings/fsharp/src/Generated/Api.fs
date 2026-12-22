@@ -621,7 +621,6 @@ type DropPhase =
     | Dropped = 227
 
 /// What the application that takes a drag does with it (Rdrag_begin_external): a bitmask of what is allowed, or the one done.
-[<Flags>]
 type DragOperation =
     /// Nothing was taken: dropped where nothing accepted it, or cancelled.
     | None = 0
@@ -1185,6 +1184,7 @@ type PdfTextStyle =
     | Italic = 2
     | Underline = 4
 
+[<Flags>]
 type PdfPrintFlags =
     /// No dialog: printed at once on the printer named, else the default one.
     | Dialog = 1

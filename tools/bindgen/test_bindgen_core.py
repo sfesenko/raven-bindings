@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -58,6 +59,8 @@ class HandleMappingTest(unittest.TestCase):
     def test_only_trays_and_pdf_documents_are_resources(self):
         for function in self.api.functions:
             if function.ret == "Rid":
+                if function.name in core.HANDLE_RETURN_TARGETS:
+                    continue
                 handle = core.return_handle(function)
                 if handle == "resource":
                     self.assertTrue(
@@ -84,6 +87,28 @@ class HandleMappingTest(unittest.TestCase):
         f = self.by_name["Rwidget_find"]
         self.assertEqual(core.param_handle(f, f.params[0]), "target")
 
+    def test_xml_node_get_widget_has_an_explicit_target_waiver(self):
+        self.assertIn("Rxml_node_get_widget", core.HANDLE_RETURN_TARGETS)
+        self.assertNotIn("Rxml_node_get_widget", core.HANDLE_RETURN_OVERRIDES)
+        self.assertNotIn("Rxml_node_get_widget", core.WIDGET_RETURNS)
+        self.assertNotIn("Rxml_node_get_widget", core.WINDOW_RETURNS)
+        function = self.by_name["Rxml_node_get_widget"]
+        with self.assertRaisesRegex(ValueError, "Rxml_node_get_widget.*Target"):
+            core.return_handle(function)
+        core.validate_handle_tables(self.api)
+
+    def test_handle_validation_rejects_bad_return_target_waivers(self):
+        waiver = dict(core.HANDLE_RETURN_TARGETS)
+        waiver["Rfuture_widget_or_window"] = "returns a Target"
+        with mock.patch.object(core, "HANDLE_RETURN_TARGETS", waiver):
+            with self.assertRaisesRegex(ValueError, "Rfuture_widget_or_window"):
+                core.validate_handle_tables(self.api)
+        waiver = dict(core.HANDLE_RETURN_TARGETS)
+        waiver["Rinit"] = "not a Rid return"
+        with mock.patch.object(core, "HANDLE_RETURN_TARGETS", waiver):
+            with self.assertRaisesRegex(ValueError, "Rinit"):
+                core.validate_handle_tables(self.api)
+
     def test_windows_and_widgets_keep_their_kinds(self):
         self.assertEqual(self.return_handle("Rwindow_create"), "window")
         self.assertEqual(self.return_handle("Rxml_document_create_window"), "window")
@@ -107,11 +132,14 @@ class HandleMappingTest(unittest.TestCase):
         self.assertIn("<<< %d" % core.HANDLE_EPOCH_SHIFT, fsharp)
         self.assertIn("0x%08Xu" % core.HANDLE_RID_MASK, fsharp)
         with open(os.path.join(ROOT, "bindings", "ocaml", "src", "api",
-                               "internal.ml"), encoding="utf-8") as handle:
+                               "internal_handles.ml"), encoding="utf-8") as handle:
             ocaml = handle.read()
         self.assertIn("let epoch_shift = %d" % core.HANDLE_EPOCH_SHIFT, ocaml)
         self.assertIn("let rid_mask = 0x%x" % core.HANDLE_RID_MASK, ocaml)
         self.assertIn("let epoch_mask = 0x%x" % core.HANDLE_EPOCH_MASK, ocaml)
+        with open(os.path.join(ROOT, "bindings", "ocaml", "src", "api",
+                               "internal.ml"), encoding="utf-8") as handle:
+            self.assertIn("include Internal_handles", handle.read())
 
     def test_a_widget_parameter_wins_over_an_xml_prefix(self):
         # No header has such a function today; the rule guards a mixed one.

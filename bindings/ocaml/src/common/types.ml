@@ -1936,3 +1936,7 @@ let r_false = 0
 let r_true = 1
 
 let r_invalid_id : rid = Unsigned.UInt32.max_int
+
+let r_color_count = 43
+
+let r_metric_count = 20

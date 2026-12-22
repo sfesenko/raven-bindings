@@ -198,7 +198,7 @@ return {
 				ctype = "RWindowCloseCallback",
 				args = {},
 				method = "on_close",
-				returns = "allow_close",
+				returns = "close",
 			},
 			resize = {
 				fn = "Rwindow_set_resize_callback",
@@ -416,6 +416,30 @@ return {
 				args = { "index" },
 				method = "on_activate",
 			},
+			item_color = {
+				fn = "Rlist_view_set_item_color_callback",
+				ctype = "RListItemColorCallback",
+				args = { "index" },
+				method = "on_item_color",
+				returns = "color",
+				color_outputs = { "r", "g", "b", "a" },
+			},
+		},
+	},
+	TreeItem = {
+		kind = "tree_item",
+		type_name = "tree_item",
+		properties = {
+			id = { get = { special = "id" } },
+			text = {
+				get = { fn = "Rtree_item_get_text" },
+				set = { fn = "Rtree_item_set_text" },
+				kind = "string",
+			},
+		},
+		methods = {
+			is_valid = { special = "is_valid", check = false },
+			destroy = { fn = "Rtree_item_destroy" },
 		},
 	},
 }
