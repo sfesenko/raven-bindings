@@ -7,18 +7,32 @@ open Raven
 open Raven.Types
 open Raven.Elmish
 
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type Model =
     { Count : int
       Volume : float32
       WorkerRanOn : int
       WorkerAppliedOn : int
       SliderMessages : int }
+    override this.ToString() =
+        "Model { Count = " + this.Count.ToString()
+        + "; Volume = " + this.Volume.ToString()
+        + "; WorkerRanOn = " + this.WorkerRanOn.ToString()
+        + "; WorkerAppliedOn = " + this.WorkerAppliedOn.ToString()
+        + "; SliderMessages = " + this.SliderMessages.ToString() + " }"
 
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type Msg =
     | Increment
     | SetVolume of float32
     | SliderChanged of float32
     | WorkerDone of int
+    override this.ToString() =
+        match this with
+        | Increment -> "Increment"
+        | SetVolume value -> "SetVolume(" + value.ToString() + ")"
+        | SliderChanged value -> "SliderChanged(" + value.ToString() + ")"
+        | WorkerDone thread -> "WorkerDone(" + thread.ToString() + ")"
 
 let private initialModel =
     { Count = 0
@@ -64,7 +78,7 @@ let private subscribe (mounted: Ui) (dispatch: Dispatch<Msg>) (scope: Subscripti
     scope.Add(Sub.sliderChanged dispatch mounted.Volume SliderChanged)
     scope.Add(Sub.action dispatch "counter.setVolume" (SetVolume 0.75f))
 
-let createProgram (mounted: Ui) : Program<Model, Msg> =
+let createProgram (mounted: Ui) : RavenProgram<Model, Msg> =
     { Init = init
       Update = update
       View = view mounted
@@ -75,9 +89,9 @@ let private runTests (mounted: Ui) =
 
     let check name condition =
         if condition then
-            printfn "ok   %s" name
+            Console.WriteLine($"ok   {name}")
         else
-            eprintfn "FAIL %s" name
+            Console.Error.WriteLine($"FAIL {name}")
             failures.Value <- failures.Value + 1
 
     let increment = mounted.Increment.Get()
@@ -89,15 +103,15 @@ let private runTests (mounted: Ui) =
     let pumpUntil predicate =
         let deadline = DateTime.UtcNow.AddSeconds(5.0)
         while not (predicate ()) && DateTime.UtcNow < deadline do
-            Host.step host |> ignore
+            Host.step host
             Core.waitFrame 0.01 |> ignore
         predicate ()
 
-    Host.step host |> ignore
+    Host.step host
     Testing.testClick increment |> ignore
-    Host.step host |> ignore
+    Host.step host
     Testing.testClick increment |> ignore
-    Host.step host |> ignore
+    Host.step host
     check "two clicks count two" ((currentModel ()).Count = 2)
     check "the label shows the model" (Controls.labelGetText (mounted.Count.Get()) = "2")
 
@@ -107,11 +121,11 @@ let private runTests (mounted: Ui) =
 
     let messagesBefore = (currentModel ()).SliderMessages
     Action.fire "counter.setVolume"
-    Host.step host |> ignore
+    Host.step host
     check "a model slider value does not echo a message"
         ((currentModel ()).SliderMessages = messagesBefore)
     Testing.testDrag slider 40.0f 0.0f |> ignore
-    Host.step host |> ignore
+    Host.step host
     check "a user slider change delivers a message"
         ((currentModel ()).SliderMessages > messagesBefore)
 
@@ -126,7 +140,7 @@ let private runTests (mounted: Ui) =
     Testing.testClick increment |> ignore
     let stoppedStepRaised =
         try
-            Host.step host |> ignore
+            Host.step host
             false
         with :? InvalidOperationException -> true
     check "host.step after stop raises" stoppedStepRaised
@@ -145,12 +159,13 @@ let main argv =
         let path = Path.Combine(AppContext.BaseDirectory, "ui.xml")
         match Window.createFromXmlFile path with
         | Error error ->
-            eprintfn "counter_elmish: cannot create the window: %s" (Error.toString error)
+            Console.Error.WriteLine($"counter_elmish: cannot create the window: {Error.toString error}")
             1
         | Ok window ->
             match Ui.mount window with
             | Error missing ->
-                eprintfn "counter_elmish: ui.xml is missing: %s" (String.concat ", " missing)
+                let missingText = String.concat ", " missing
+                Console.Error.WriteLine($"counter_elmish: ui.xml is missing: {missingText}")
                 1
             | Ok mounted ->
                 if test then runTests mounted

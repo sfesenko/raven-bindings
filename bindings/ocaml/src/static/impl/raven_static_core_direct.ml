@@ -5,32 +5,8 @@ open Raven_common.Types
 external rget_version : unit -> string
   = "caml_raven_direct_core__rget_version"
 
-external raction_unbind_copy : string -> nativeint
-  = "caml_raven_direct_core__copy"
-
-external raction_unbind_set : nativeint -> unit
+external raction_unbind : string -> unit
   = "caml_raven_direct_core__raction_unbind"
 
-external raction_unbind_free : nativeint -> unit
-  = "caml_raven_direct_core__free"
-
-let raction_unbind name =
-  let copy = raction_unbind_copy name in
-  Fun.protect
-    ~finally:(fun () -> raction_unbind_free copy)
-    (fun () -> raction_unbind_set copy)
-
-external raction_fire_copy : string -> nativeint
-  = "caml_raven_direct_core__copy"
-
-external raction_fire_set : nativeint -> rid -> unit
+external raction_fire : string -> rid -> unit
   = "caml_raven_direct_core__raction_fire"
-
-external raction_fire_free : nativeint -> unit
-  = "caml_raven_direct_core__free"
-
-let raction_fire name sender =
-  let copy = raction_fire_copy name in
-  Fun.protect
-    ~finally:(fun () -> raction_fire_free copy)
-    (fun () -> raction_fire_set copy sender)

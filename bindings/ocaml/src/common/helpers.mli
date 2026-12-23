@@ -14,6 +14,14 @@ val text_typ : string typ
 (** [text_of_opt None] is [""]; [text_of_opt (Some text)] is [text]. *)
 val text_of_opt : string option -> string
 
+(** [version_at address] calls the function at [address] returning a
+    NUL-terminated text (no arguments) and copies its result ("" for NULL). *)
+val version_at : nativeint -> string
+
+(** [validate_version ~expected ~api actual] compares a library version to
+    the header version and raises [Failure] with ABI guidance on a mismatch. *)
+val validate_version : expected:string -> api:string -> string -> unit
+
 (** The Ctypes type of a Raven boolean: an [int] that is 0 or not 0. *)
 val bool_typ : bool typ
 

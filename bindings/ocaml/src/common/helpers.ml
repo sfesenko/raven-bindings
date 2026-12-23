@@ -2,14 +2,24 @@
 
 open Ctypes
 
+external c_string_length : nativeint -> int = "caml_raven_c_string_length"
+external version_at : nativeint -> string = "caml_raven_version_at"
+
 (* Ctypes.string_from_ptr needs a length. C strings returned by Raven are
-   NUL-terminated; find the terminator without guessing a maximum. *)
+   NUL-terminated; C strlen finds the terminator instead of an OCaml loop per
+   byte (large texts return often). *)
 let text pointer =
   if is_null pointer then ""
-  else begin
-    let rec length n = if !@ (pointer +@ n) = '\000' then n else length (n + 1) in
-    string_from_ptr pointer ~length:(length 0)
-  end
+  else
+    let length = c_string_length (raw_address_of_ptr (to_voidp pointer)) in
+    string_from_ptr pointer ~length
+
+let validate_version ~expected ~api actual =
+  if actual <> expected then
+    failwith
+      (Printf.sprintf
+         "Raven library ABI mismatch: loaded Rget_version() = %S, headers expect %s (RAVEN_API_VERSION %S); set RAVEN_LIBRARY to a matching libraven build"
+         actual expected api)
 
 (* A text that Raven does not document as nullable. Its NULL (a contract that
    slipped through) reads as "" rather than as a crash in string_from_ptr, as
@@ -78,7 +88,11 @@ let c_string text =
   buffer
 
 let with_c_string text function_ =
-  function_ (CArray.start (c_string text))
+  let buffer = c_string text in
+  let result = function_ (CArray.start buffer) in
+  (* Keep the copy reachable while the C call runs. *)
+  ignore (Sys.opaque_identity buffer);
+  result
 
 let with_c_strings texts function_ =
   let count = Array.length texts in
@@ -98,7 +112,9 @@ let with_floats values function_ =
   let count = Array.length values in
   let buffer = CArray.make float count in
   Array.iteri (fun index value -> CArray.set buffer index value) values;
-  function_ (CArray.start buffer)
+  let result = function_ (CArray.start buffer) in
+  ignore (Sys.opaque_identity buffer);
+  result
 
 (* Scoped retention for raw values whose C representation keeps only a raw
    pointer (dynamic function pointers, structure callback fields). Retaining a

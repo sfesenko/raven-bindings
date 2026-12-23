@@ -8,56 +8,69 @@ module R = Raven.Raw
 
 [<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
 module FileDialogDesc =
-    let rec private withFilters (filters: FileFilter list)
-            (body: R.FileFilter[] -> int -> 'a) : 'a =
-        match filters with
-        | [] -> body [||] 0
-        | filter :: rest ->
-            Raven.Runtime.withUtf8 filter.Name (fun name ->
-                Raven.Runtime.withUtf8 filter.Patterns (fun patterns ->
-                    withFilters rest (fun tail count ->
-                        let all = Array.zeroCreate<R.FileFilter> (count + 1)
-                        all[0].name <- name
-                        all[0].patterns <- patterns
-                        Array.blit tail 0 all 1 count
-                        body all (count + 1))))
-
-    /// Gives [body] the native structure of [desc] while the UTF-8 copies and
-    /// the filter array it points at are pinned. Tests inspect the fields.
-    let internal withRaw (desc: FileDialogDesc) (body: R.FileDialogDesc -> 'a) : 'a =
-        let withText (value: string option) (next: nativeint -> 'a) : 'a =
-            match value with
-            | None -> next 0n
-            | Some text -> Raven.Runtime.withUtf8 text next
+    /// Fill one native description from [desc]. [withText] and [withFilters]
+    /// scope each text and the filter array while [body] uses them: the sync
+    /// path uses stack-backed UTF-8 and pins only the array, while the async
+    /// path allocates copies that outlive this call and are freed by its
+    /// request object. Both paths write the same fields in the same order.
+    let internal buildRaw
+            (desc: FileDialogDesc)
+            (withText: string option -> (nativeint -> 'a) -> 'a)
+            (withFilters: R.FileFilter[] -> (nativeint -> 'a) -> 'a)
+            (body: R.FileDialogDesc -> 'a) : 'a =
+        let filters = desc.Filters
+        let filterCount = List.length filters
+        let array =
+            if filterCount = 0 then [||]
+            else Array.zeroCreate<R.FileFilter> filterCount
+        let rec pinFilters (remaining: FileFilter list) index next =
+            match remaining with
+            | [] -> next ()
+            | filter :: rest ->
+                withText (Some filter.Name) (fun name ->
+                    withText (Some filter.Patterns) (fun patterns ->
+                        array[index].name <- name
+                        array[index].patterns <- patterns
+                        pinFilters rest (index + 1) next))
+        let finish title directory fileName defaultExtension filtersPointer =
+            let mutable raw = R.FileDialogDesc()
+            raw.parent <-
+                (match desc.Parent with
+                 | Some window when window.IsCurrent -> window.Value
+                 | Some _ | None -> R.R_INVALID_ID)
+            raw.title <- title
+            raw.directory <- directory
+            raw.file_name <- fileName
+            raw.default_extension <- defaultExtension
+            raw.filters <- filtersPointer
+            raw.filter_count <- filterCount
+            raw.flags <- uint32 (int desc.Flags)
+            body raw
         withText desc.Title (fun title ->
             withText desc.Directory (fun directory ->
                 withText desc.FileName (fun fileName ->
                     withText desc.DefaultExtension (fun defaultExtension ->
-                        withFilters desc.Filters (fun filters filterCount ->
-                            let handle =
-                                if filterCount = 0 then None
-                                else Some (GCHandle.Alloc(filters, GCHandleType.Pinned))
-                            try
-                                let mutable raw = R.FileDialogDesc()
-                                raw.parent <-
-                                    (match desc.Parent with
-                                     | Some window when window.IsCurrent -> window.Value
-                                     | Some _ | None -> R.R_INVALID_ID)
-                                raw.title <- title
-                                raw.directory <- directory
-                                raw.file_name <- fileName
-                                raw.filters <-
-                                    (match handle with
-                                     | Some value -> value.AddrOfPinnedObject()
-                                     | None -> 0n)
-                                raw.filter_count <- filterCount
-                                raw.default_extension <- defaultExtension
-                                raw.flags <- uint32 (int desc.Flags)
-                                body raw
-                            finally
-                                match handle with
-                                | Some value -> value.Free()
-                                | None -> ())))))
+                        if filterCount = 0 then
+                            finish title directory fileName defaultExtension 0n
+                        else
+                            pinFilters filters 0 (fun () ->
+                                withFilters array (fun filterPointer ->
+                                    finish title directory fileName defaultExtension
+                                        filterPointer))))))
+
+    /// Gives [body] the native structure of [desc] while the UTF-8 copies and
+    /// the filter array it points at are pinned. Tests inspect the fields.
+    let internal withRaw (desc: FileDialogDesc) (body: R.FileDialogDesc -> 'a) : 'a =
+        let withText option next =
+            match option with
+            | None -> next 0n
+            | Some text when isNull text -> next 0n
+            | Some text -> Raven.Runtime.withUtf8 text next
+        let withFilters (filters: R.FileFilter[]) next =
+            let handle = GCHandle.Alloc(filters, GCHandleType.Pinned)
+            try next (handle.AddrOfPinnedObject())
+            finally handle.Free()
+        buildRaw desc withText withFilters body
 
 namespace Raven
 
@@ -72,11 +85,16 @@ module R = Raven.Raw
 
 /// Everything that can fail in the idiomatic API returns
 /// Result<'T, RavenError>; invalid handles and misuse raise.
-type RavenError = {
-    Code : Raven.Types.ErrorCode
-    Severity : Raven.Types.ErrorSeverity
-    Detail : string
-}
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
+type RavenError =
+    { Code : Raven.Types.ErrorCode
+      Severity : Raven.Types.ErrorSeverity
+      Detail : string }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "RavenError"
+            [ "Code", this.Code.ToString();
+              "Severity", this.Severity.ToString();
+              "Detail", Raven.Runtime.formatText this.Detail ]
 
 module Error =
     let private callback : R.ErrorCallback ref = ref null
@@ -153,23 +171,23 @@ module Error =
     let toString (error: RavenError) =
         let severity =
             match error.Severity with
-            | Raven.Types.ErrorSeverity.Unknown value -> sprintf "S%d" value
+            | Raven.Types.ErrorSeverity.Unknown value -> $"S{value}"
             | Raven.Types.ErrorSeverity.Known value ->
                 let text =
                     R.Rseverity_to_string(enum<R.Severity> (int value))
                     |> Runtime.text
                 if text = "" || text = "RVN_SEVERITY_UNKNOWN" then
-                    sprintf "S%d" (int value)
+                    $"S{int value}"
                 else text
         let code =
             match error.Code with
-            | Raven.Types.ErrorCode.Unknown value -> sprintf "E%d" value
+            | Raven.Types.ErrorCode.Unknown value -> $"E{value}"
             | Raven.Types.ErrorCode.Known value ->
                 let text =
                     R.Rerror_to_string(enum<R.Error> (int value))
                     |> Runtime.text
                 if text = "" || text = "RVN_ERROR_UNKNOWN" then
-                    sprintf "E%d" (int value)
+                    $"E{int value}"
                 else text
         if error.Detail = "" then severity + ": " + code
         else severity + ": " + code + " (" + error.Detail + ")"
@@ -610,19 +628,8 @@ module internal DestroyImpl =
                 R.Rshader_destroy raw
                 R.Rshader_is_valid raw = 0)
 
-module CoreImpl =
-    type InitDesc = {
-        AppName : string
-        Backend : Raven.Types.Backend
-        WorkerThreads : int
-        DisableRenderThread : bool
-        DisableVsync : bool
-        EnableValidation : bool
-        Headless : bool
-        UiScale : float32
-    }
-
-    let defaultInitDesc = {
+module internal CoreImpl =
+    let defaultInitDesc : Raven.Types.InitDesc = {
         AppName = "Raven application"
         Backend = Raven.Types.Backend.Default
         WorkerThreads = 0
@@ -636,7 +643,7 @@ module CoreImpl =
     let private timers = Dictionary<uint32, R.TimerCallback>()
 
     /// Starts Raven. The calling thread becomes the UI thread.
-    let init (desc: InitDesc) : Result<unit, RavenError> =
+    let init (desc: Raven.Types.InitDesc) : Result<unit, RavenError> =
         let mutable raw = R.InitDesc()
         raw.backend <- enum<R.Backend> (int desc.Backend)
         raw.worker_threads <- desc.WorkerThreads
@@ -671,15 +678,7 @@ module CoreImpl =
     let getDeltaTime () = R.Rget_delta_time()
     let getTime () = R.Rget_time()
 
-    type MemoryStats = {
-        UsedBytes : uint64
-        PeakBytes : uint64
-        ReservedBytes : uint64
-        AllocationCount : uint64
-        TotalAllocations : uint64
-    }
-
-    let memoryStats () : MemoryStats =
+    let memoryStats () : Raven.Types.MemoryStats =
         let mutable stats = R.MemoryStats()
         R.Rmemory_get_stats(NativePtr.toNativeInt &&stats)
         { UsedBytes = uint64 stats.used_bytes
@@ -755,19 +754,7 @@ module CoreImpl =
             Runtime.assertUiThread "Core.timerStop"
             Runtime.destroyHandle Runtime.HandleKind.Timer timer.Packed timer.Value |> ignore
 
-module WindowImpl =
-    type FrameStats = {
-        LayoutMs : float
-        PaintMs : float
-        RenderMs : float
-        WidgetCount : int
-        InstanceCount : int
-        DrawCallCount : int
-        BackdropCount : int
-        PaintJobCount : int
-        FrameIndex : int64
-    }
-
+module internal WindowImpl =
     /// Opens a window. Pass WindowFlags.Default for no flags.
     let create (title: string) (width: int) (height: int)
             (flags: Raven.Types.WindowFlags) : Result<Raven.Types.Window, RavenError> =
@@ -884,7 +871,7 @@ module WindowImpl =
                 DestroyImpl.pruneGoneCollected collected
                 DestroyImpl.flushPendingPrunes()
 
-    let frameStats (window: Raven.Types.Window) : FrameStats =
+    let frameStats (window: Raven.Types.Window) : Raven.Types.FrameStats =
         if window.IsCurrent then
             let mutable stats = R.FrameStats()
             R.Rwindow_get_frame_stats(window.Value, NativePtr.toNativeInt &&stats)
@@ -911,7 +898,7 @@ module WindowImpl =
     let stateGetString (key: string) (fallback: string option) =
         R.Rstate_get_string(key, Option.toObj fallback) |> Runtime.textOption
 
-module WidgetImpl =
+module internal WidgetImpl =
     /// Finds a widget by name. scope is a window or a widget; the search
     /// covers the whole subtree of the scope.
     let find (scope: Raven.Types.Target) (name: string) : Raven.Types.Widget voption =
@@ -1043,7 +1030,7 @@ module WidgetImpl =
         if widget.IsCurrent then
             R.Rwidget_set_tooltip(widget.Value, Option.toObj text)
 
-module LayoutImpl =
+module internal LayoutImpl =
     let tabViewGetActive (tabView: Raven.Types.Widget) =
         if tabView.IsCurrent then R.Rtab_view_get_active tabView.Value else 0
 
@@ -1060,7 +1047,7 @@ module LayoutImpl =
     let tabViewGetTabCount (tabView: Raven.Types.Widget) =
         if tabView.IsCurrent then R.Rtab_view_get_tab_count tabView.Value else 0
 
-module ControlsImpl =
+module internal ControlsImpl =
     let labelCreate (text: string) : Result<Raven.Types.Widget, RavenError> =
         let id = R.Rlabel_create text
         if id = R.R_INVALID_ID then Error (Error.lastOr "Controls.labelCreate")
@@ -1180,7 +1167,7 @@ module ControlsImpl =
     let toastClear (toast: Raven.Types.Widget) =
         if toast.IsCurrent then R.Rtoast_clear toast.Value
 
-module TextEditorImpl =
+module internal TextEditorImpl =
     let getText (editor: Raven.Types.Widget) =
         if editor.IsCurrent then Runtime.text (R.Rtext_editor_get_text editor.Value) else ""
 
@@ -1196,14 +1183,14 @@ module TextEditorImpl =
     let getLineCount (editor: Raven.Types.Widget) =
         if editor.IsCurrent then R.Rtext_editor_get_line_count editor.Value else 0
 
-module StyleImpl =
+module internal StyleImpl =
     let setDark (dark: bool) =
         R.Rtheme_set_dark(if dark then 1 else 0)
 
     let setMetric (metric: Raven.Types.Metric) (value: float32) =
         R.Rtheme_set_metric(enum<R.Metric> (int metric), value)
 
-module ResourcesImpl =
+module internal ResourcesImpl =
     /// Loads a font file. Releases the font with fontDestroy.
     let fontCreateFromFile (path: string) : Result<Raven.Types.Font, RavenError> =
         let id = R.Rfont_create_from_file path
@@ -1222,7 +1209,7 @@ module ResourcesImpl =
     let iconGetName (index: int) : string option =
         R.Ricon_get_name index |> Runtime.textOption
 
-module DialogsImpl =
+module internal DialogsImpl =
     let private closeWithPopups (what: string) (widget: Raven.Types.Widget)
             (close: unit -> unit) =
         if widget.IsCurrent then
@@ -1278,7 +1265,7 @@ module DialogsImpl =
             |> enum<Raven.Types.MessageResult>
         else Unchecked.defaultof<Raven.Types.MessageResult>
 
-module FileDialogsImpl =
+module internal FileDialogsImpl =
     let private assertDialogGuard (what: string) =
         if not (Runtime.isSessionActive ()) then
             raise (InvalidOperationException(
@@ -1334,7 +1321,7 @@ module FileDialogsImpl =
     let selectFolder (desc: Raven.Types.FileDialogDesc) : string option =
         call "FileDialogs.selectFolder" R.Rfile_dialog_select_folder desc
 
-module DeviceFilesImpl =
+module internal DeviceFilesImpl =
     open System.Threading.Tasks
 
     /// The native structure and the UTF-8 copies its fields point at. The
@@ -1366,40 +1353,26 @@ module DeviceFilesImpl =
                 strings.Add pointer
                 pointer
 
-        let pinOption (text: string option) =
-            match text with
-            | Some text -> pin text
-            | None -> 0n
+        let withText option next =
+            next
+                (match option with
+                 | None -> 0n
+                 | Some text -> pin text)
+        let withFilters (array: R.FileFilter[]) next =
+            let handle = GCHandle.Alloc(array, GCHandleType.Pinned)
+            filters <- Some handle
+            next (handle.AddrOfPinnedObject())
 
         do
             // Filled once here, then copied to unmanaged memory and never
             // mutated again: the pointer handed to Raven stays stable.
-            let mutable raw = R.FileDialogDesc()
             try
-                raw.parent <-
-                    (match desc.Parent with
-                     | Some window when window.IsCurrent -> window.Value
-                     | Some _ | None -> R.R_INVALID_ID)
-                raw.title <- pinOption desc.Title
-                raw.directory <- pinOption desc.Directory
-                raw.file_name <- pinOption desc.FileName
-                raw.default_extension <- pinOption desc.DefaultExtension
-                raw.flags <- uint32 (int desc.Flags)
-                match desc.Filters with
-                | [] -> raw.filters <- 0n
-                | list ->
-                    let array = Array.zeroCreate<R.FileFilter> list.Length
-                    list |> List.iteri (fun index filter ->
-                        array[index].name <- pin filter.Name
-                        array[index].patterns <- pin filter.Patterns)
-                    let handle = GCHandle.Alloc(array, GCHandleType.Pinned)
-                    filters <- Some handle
-                    raw.filters <- handle.AddrOfPinnedObject()
-                    raw.filter_count <- array.Length
+                let raw =
+                    Raven.Types.FileDialogDesc.buildRaw desc withText withFilters id
                 let size = Marshal.SizeOf<R.FileDialogDesc>()
                 let pointer = Marshal.AllocHGlobal size
                 try
-                    Marshal.StructureToPtr(raw, pointer, false)
+                    Marshal.StructureToPtr<R.FileDialogDesc>(raw, pointer, false)
                     structure <- pointer
                 with error ->
                     Marshal.FreeHGlobal pointer
@@ -1435,7 +1408,7 @@ module DeviceFilesImpl =
                 with error ->
                     // One bad pin must not keep the others alive.
                     Console.Error.WriteLine(
-                        sprintf "raven: file dialog shutdown: %s" error.Message)
+                        $"raven: file dialog shutdown: {error.Message}")
 
         member _.Pointer =
             lock activeLock (fun () -> structure)
@@ -1571,7 +1544,7 @@ module DeviceFilesImpl =
                 try request.Shutdown()
                 with error ->
                     Console.Error.WriteLine(
-                        sprintf "raven: device file shutdown: %s" error.Message)
+                        $"raven: device file shutdown: {error.Message}")
             lock rootedLock (fun () -> rootedCallbacks.Clear())
 
     // Shutdown runs this after Rshutdown; freeing the pins never calls Raven.
@@ -1779,7 +1752,7 @@ module Action =
         for subscription in subscriptions do
             try subscription.Dispose()
             with error ->
-                Console.Error.WriteLine(sprintf "raven: action subscription release: %s" error.Message)
+                Console.Error.WriteLine($"raven: action subscription release: {error.Message}")
 
     let private currentSimpleSubscription (name: string) =
         lock mapsLock (fun () ->
@@ -2081,7 +2054,7 @@ module Action =
         Runtime.assertUiThread "Action.setBuiltins"
         R.Raction_set_builtins(if enabled then 1 else 0)
 
-module ShellImpl =
+module internal ShellImpl =
     let windowSetIsland (window: Raven.Types.Window) (widget: Raven.Types.Widget option) =
         if window.IsCurrent
            && (match widget with None -> true | Some value -> value.IsCurrent) then
@@ -2124,7 +2097,7 @@ module ShellImpl =
                 Ok window
         end
 
-module XmlImpl =
+module internal XmlImpl =
     let windowFromXml (xml: string) : Result<Raven.Types.Window, RavenError> =
         WindowImpl.createFromXml xml
 

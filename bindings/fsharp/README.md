@@ -51,6 +51,23 @@ tries, in order:
 3. the application directory;
 4. the platform library name in the normal loader path.
 
+When no candidate loads, the resolver raises a `DllNotFoundException` naming
+every candidate and the underlying loader error, and showing the current
+`RAVEN_LIBRARY` and `RAVEN_LIB_DIR` values. Empty environment variables are
+treated as unset.
+
+The raw layer uses `DllImport`: F# has no C#-style `LibraryImport` source
+generator, so a `LibraryImport` attribute on an F# `extern` is not expanded.
+Short UTF-8 strings and byte buffers use stack-backed copies (up to 512 bytes)
+instead of per-call native/`GCHandle` allocations. Image/font entry points also
+have additive `*Span` functions taking `ReadOnlySpan<byte>` (`fontCreateSpan`,
+`textureCreateSpan`, `textureCreateAsyncSpan`, `imageDecodeInfoSpan`,
+`imageDecodeSpan`, `imageDecodeFrameSpan`); F# module values cannot be
+overloaded, so the original `byte[]` API stays source-compatible. Generated
+and typed records/unions implement `ToString` manually (including their field
+and case values) and use `DebuggerDisplay("{ToString()}")`, so Native AOT does
+not root FSharp.Core's reflection-based structured formatting.
+
 ## Static linking
 
 Static linking is Native AOT only: JIT (`dotnet build` / `dotnet run`) cannot
@@ -147,7 +164,7 @@ Ownership matrix (generated vs hand-written):
 | Typed values/enums | `src/Generated/Api.fs` | Struct handles carrying a session epoch; enums and `ErrorCode`/`ErrorSeverity`. |
 | Generated public API | `src/Generated/PublicApi.fs` | Creator/setter/getter wrappers over `src/Generated/Api.fs`; creators return `Result`. Tree-item wrappers take the shared `Widget` type and guard the raw Rid tree-item tag. |
 | Generated events | `src/Generated/Events.fs` | `on*` registrations return `IDisposable`; delegates retained until dispose/shutdown. |
-| Hand-written implementation | `src/Api.fs` (`*Impl`, `CoreImpl`, `WindowImpl`, ...), `src/App.fs`, `src/Ui.fs` | `FileDialogsImpl`, `DeviceFilesImpl`, actions, errors, timers, XML/dock/popup close hooks, `DestroyImpl` ownership/tree-item dispatch and the manual modules; handles are owned/disposed by the typed layer. |
+| Hand-written implementation | `src/Api.fs` (internal `*Impl`, `CoreImpl`, `WindowImpl`, ...), `src/App.fs`, `src/Ui.fs` | `FileDialogsImpl`, `DeviceFilesImpl`, actions, errors, timers, XML/dock/popup close hooks, `DestroyImpl` ownership/tree-item dispatch and the manual modules; handles are owned/disposed by the typed layer. |
 
 Ownership follows the factory:
 
@@ -226,7 +243,7 @@ with a `DeviceResult`.
 `Core.init` records the calling thread as the UI thread. Registration,
 mutation and live-destroy boundaries (`Action.bind*`, `Action.setDefaultHandler`,
 `Action.fire`/`fireFrom`/`setBuiltins`, `Core.timerStart`/`timerStop`,
-`Error.setCallback`, `Subscription.Create`, live handle `destroy`/`Dispose`,
+`Error.setCallback`, internal `Subscription.Create`, live handle `destroy`/`Dispose`,
 window/widget/XML/dock/popup close and every typed `on...`/`onPaint`/`onMeasure`
 registration) validate initialized/UI-thread state before touching native
 state; calling them from a worker thread or before init raises
@@ -283,7 +300,7 @@ callback-taking functions have typed wrappers elsewhere: `Action.bind`,
 `Action.bindWithParameters` and `Action.setDefaultHandler`,
 `DeviceFiles.openFileAsync`/`saveFileAsync`/`exportFileAsync`/
 `selectFolderAsync`, `Error.setCallback`, `Custom.onPaint`/`Custom.onMeasure`,
-`CoreImpl.timerStart`, and `UiDispatcher.post` (an internal helper). The
+`Core.timerStart`, and internal `UiDispatcher.post`. The
 remaining callback-taking functions are explicitly recorded as raw-only
 (including `Rviewport_set_draw_callback`, one-shot device/permission/share
 callbacks, virtual list/table/tile data callbacks, `Rtask_run_async`,
@@ -327,9 +344,12 @@ handler, and a stale dispose leaves a newer handler installed.
 
 For XML-defined layouts, `bindings/fsharp/tools/XmlGen` generates a record of
 `WidgetRef` fields, a `UiAction` discriminated union, and a `mount` function
-from an XML file. A `WidgetRef` holds the window and the widget name, caches
-the handle, and re-finds it when the widget became stale after a live reload
-or subtree rebuild.
+from an XML file. `mount` resolves every field once and passes the found
+handles to the `WidgetRef`s, so a missing widget is reported at mount instead
+of in a later view. A `WidgetRef` holds the window and widget name, caches the
+handle, and re-finds it when the widget became stale after a live reload or
+subtree rebuild. `WidgetRef.TryGet`/`Get` are UI-thread-only; calling them
+before `Core.init` or off the UI thread raises `InvalidOperationException`.
 
 ```sh
 dotnet run --project bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
@@ -383,13 +403,13 @@ App.run initDesc (fun () ->
   `InvalidOperationException` and disposes the supplied subscription.
 - `Host.start` applies the initial view, starts initial commands and runs
   `Subscribe`. If `Init`, `View` or `Subscribe` throws, it disposes the
-  subscriptions already added, clears the binding cache and propagates the
-  exception. `CommandRunner.run` catches command effects and logs/isolates
+  subscriptions already added, clears the host's binding cache and propagates
+  the exception. `ElmishCommandRunner.run` catches command effects and logs/isolates
   their exceptions, so a command effect fault does not fail `Host.start` (or
-  `Host.step`). `Host.step` drains the dispatch queue, runs `Update` and `View`,
-  runs returned commands, then pumps one frame; an `Update` or `View` exception
-  stops the host (disposing subscriptions and clearing the binding cache before
-  propagating), so later steps raise `InvalidOperationException`. `Host.stop`
+  `Host.step`). `Host.step` returns `unit`, drains the dispatch queue, runs
+  `Update` and `View`, runs returned commands, then pumps one frame; an `Update` or `View` exception
+  stops the host (disposing subscriptions and clearing the host's binding cache
+  before propagating), so later steps raise `InvalidOperationException`. `Host.stop`
   disposes subscriptions and returns the exit code; `Host.run` is the blocking
   loop over them. `Host.step` after `Host.stop` raises
   `InvalidOperationException`.
@@ -401,8 +421,13 @@ App.run initDesc (fun () ->
 - `Host.model host` returns the model the host currently holds. Read it after
   `start` or `step`; the host owns the value, so applications do not mirror it
   in a mutable global.
-- `Bindings.apply` writes only changed values. Its per-`WidgetRef` cache
-  re-applies values after a live reload without echoing into `Update`.
+- `Bindings.apply` writes only changed values. Each host owns its cache
+  (weakly keyed by `WidgetRef`), so hosts do not skip or clear each other's
+  writes; the unchanged-value path compares handles and typed values without
+  boxing or dictionary allocation. A live subscription refresh failure
+  propagates from `Host.step` instead of printing once per frame, preserving
+  the old binding until resubscription succeeds. `Host.stop` clears the host's
+  cache.
 - `Sub.action`, `Sub.buttonClicked`, `Sub.sliderChanged` and `Sub.timer` take
   the `Dispatch` first and return `IDisposable`. There is no ambient dispatch;
   pass it explicitly. `Sub.timer` raises `InvalidOperationException` for a
@@ -433,10 +458,11 @@ dependency, and the Elmish package and sample also publish with Native AOT
   already running. A late dispatch is still enqueued and wakes the frame loop,
   but it is never processed: stepping a stopped host raises
   `InvalidOperationException`.
-- `Bindings.apply` keeps its cache in one process-wide table. Concurrent
-  hosts/windows share it, and `Host.stop` clears it for all of them. A stopped
-  host can therefore make another host re-apply an unchanged value: correct,
-  but extra work. Multiple hosts are not isolated.
+- `Bindings.apply` uses a host-owned cache while a `View` runs; direct calls
+  outside a host use a standalone fallback cache. Multiple hosts are isolated
+  from one another. A direct `Bindings.apply` performed outside any host is
+  cleared by `Bindings.clear`, while stopping a host clears only that host's
+  cache.
 
 ## Errors and ownership
 
@@ -455,7 +481,7 @@ dependency, and the Elmish package and sample also publish with Native AOT
   removal, such as `Resources.fontSetVariant` and `Resources.fontMeasureText`.
 - Exceptions — programmer mistakes only: invalid handles (use `Widget.isValid`
   for handles that may be stale), wrong-thread/uninitialized `on*`/`onPaint`/
-  `onMeasure`/`Action` registration or `Subscription.Create`, and throwing
+  `onMeasure`/`Action` registration or internal `Subscription.Create`, and throwing
   `App.tryWithWindow` bodies. `Action.bind*` returns `Result<IDisposable, RavenError>`
   for registration and local-validation errors; wrong-thread/uninitialized
   misuse raises `InvalidOperationException`. `WidgetRef.Get` and
@@ -477,7 +503,7 @@ dependency, and the Elmish package and sample also publish with Native AOT
   | Absence (`Widget.find`, `Window.getContent`, optional C parameters) | `voption` / `option` |
   | Environment or Raven-state failure (creators, loaders, timers, actions, `Core.init`) | `Result<'T, RavenError>` |
   | Local pure-argument validation (blank action name, negative/NaN timer interval) | `Error` with `Known Error.ErrorInvalidValue`; no FFI, stale slot preserved |
-  | Programmer misuse (wrong thread/uninitialized registration, live destroy/dispose, `Action.fire*`/`setBuiltins`, `Core.timerStart`/`timerStop` or `Subscription.Create`) | `InvalidOperationException` |
+  | Programmer misuse (wrong thread/uninitialized registration, live destroy/dispose, `Action.fire*`/`setBuiltins`, `Core.timerStart`/`timerStop` or internal `Subscription.Create`) | `InvalidOperationException` |
   | Explicit guard-checking entry point (`App.tryWithWindow`, `FileDialogs.tryOpenFile`, `Sub.tryTimer`) | `Result` with `ErrorInvalidOperation`/`ErrorWrongThread`/`ErrorInvalidValue` |
   | Callback exception | Logged once with stack; event returns “do not consume/refuse”, window close keeps window open (`0`), measure keeps last size; action handler calls `Raction_fail` |
   | Unknown enum values | `ErrorCode`/`ErrorSeverity`: `Known of ...` or `Unknown of int`; `Error.toString` formats `E%d`/`S%d` |

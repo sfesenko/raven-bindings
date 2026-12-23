@@ -58,7 +58,7 @@ type SubscriptionScope internal () =
         for subscription in pending do
             try subscription.Dispose()
             with error ->
-                eprintfn "raven: Elmish subscription: %s" error.Message
+                Console.Error.WriteLine($"raven: Elmish subscription: {error.Message}")
 
 module Sub =
 
@@ -95,9 +95,10 @@ module Sub =
         interface ILiveSubscription with
             member _.Refresh() =
                 if not disposed then
-                    try bind ()
-                    with error ->
-                        eprintfn "raven: Elmish subscription refresh: %s" error.Message
+                    // Let a missing/replaced widget surface to the host step
+                    // instead of printing once per frame forever; bind keeps
+                    // the old subscription until the replacement succeeds.
+                    bind ()
 
     /// Binds a Raven action to [message]. Dispose the result to unbind it.
     let action (dispatch: Dispatch<'Msg>) (name: string) (message: 'Msg) : IDisposable =

@@ -12,10 +12,11 @@ module internal Runtime =
     open System.Reflection
     open System.Runtime.InteropServices
     open System.Threading
+    open FSharp.NativeInterop
 
     /// Reports a callback exception once, with its full managed stack.
     let report (what: string) (error: exn) =
-        Console.Error.WriteLine(sprintf "raven: %s: %s" what (error.ToString()))
+        Console.Error.WriteLine($"raven: {what}: {error.ToString()}")
 
     /// Runs a callback body; an exception is reported instead of unwinding
     /// into Raven's C frames.
@@ -41,22 +42,75 @@ module internal Runtime =
     let textOption (pointer: nativeint) : string option =
         if pointer = 0n then None else Some (Marshal.PtrToStringUTF8 pointer)
 
-    /// [withUtf8 text body] gives [body] a UTF-8 copy of [text] that lives
-    /// while [body] runs.
+    /// Small formatting helpers for the manually written ToString overrides.
+    /// They use String.Join/concatenation only, so Native AOT does not pull in
+    /// FSharp.Core's reflection-based structured formatting.
+    let formatText (value: string) =
+        if isNull value then "<null>"
+        else
+            "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"")
+                .Replace("\n", "\\n").Replace("\r", "\\r") + "\""
+
+    let formatBool (value: bool) = if value then "true" else "false"
+
+    let formatOption (show: 'T -> string) (value: 'T option) =
+        match value with
+        | None -> "None"
+        | Some item -> "Some " + show item
+
+    let formatList (show: 'T -> string) (values: 'T list) =
+        "[" + String.Join("; ", values |> List.map show |> List.toArray) + "]"
+
+    let formatRecord (name: string) (fields: (string * string) list) =
+        name + " { "
+        + String.Join("; ", fields |> List.map (fun (key, value) -> key + " = " + value) |> List.toArray)
+        + " }"
+
+    // Short conversions live on the stack: no COM/native allocation and no
+    // GCHandle churn in hot text/image paths. Longer inputs use the heap path.
+    let private StackBufferBytes = 512
+
+    /// [withUtf8 text body] gives [body] a NUL-terminated UTF-8 copy of
+    /// [text] that lives while [body] runs.
     let withUtf8 (text: string) (body: nativeint -> 'a) : 'a =
         if isNull text then body 0n
         else
-            let pointer = Marshal.StringToCoTaskMemUTF8 text
-            try body pointer finally Marshal.FreeCoTaskMem pointer
+            let byteCount = System.Text.Encoding.UTF8.GetByteCount text
+            if byteCount <= StackBufferBytes - 1 then
+                let buffer = NativePtr.stackalloc<byte> (byteCount + 1)
+                let span = Span<byte>(NativePtr.toVoidPtr buffer, byteCount + 1)
+                let written = System.Text.Encoding.UTF8.GetBytes(text.AsSpan(), span)
+                span[written] <- 0uy
+                body (NativePtr.toNativeInt buffer)
+            else
+                let pointer = Marshal.StringToCoTaskMemUTF8 text
+                try body pointer finally Marshal.FreeCoTaskMem pointer
 
-    /// [withPinned bytes body] pins [bytes] and gives [body] its address and
-    /// length while it runs. An empty array is a null pointer and a zero length.
+    /// [withPinned bytes body] gives [body] the address and length of a copy
+    /// of [bytes] that lives while [body] runs. An empty array is a null
+    /// pointer and a zero length.
     let withPinned (bytes: byte[]) (body: nativeint -> unativeint -> 'a) : 'a =
         if isNull bytes || bytes.Length = 0 then body 0n 0un
+        elif bytes.Length <= StackBufferBytes then
+            let buffer = NativePtr.stackalloc<byte> bytes.Length
+            Marshal.Copy(bytes, 0, NativePtr.toNativeInt buffer, bytes.Length)
+            body (NativePtr.toNativeInt buffer) (unativeint bytes.Length)
         else
             let handle = GCHandle.Alloc(bytes, GCHandleType.Pinned)
             try body (handle.AddrOfPinnedObject()) (unativeint bytes.Length)
             finally handle.Free ()
+
+    /// [withReadOnlySpan data body] gives [body] a stable copy of [data] and
+    /// its length while [body] runs. Short buffers stay on the stack.
+    let withReadOnlySpan (data: ReadOnlySpan<byte>) (body: nativeint -> unativeint -> 'a) : 'a =
+        if data.IsEmpty then body 0n 0un
+        elif data.Length <= StackBufferBytes then
+            let buffer = NativePtr.stackalloc<byte> data.Length
+            let target = Span<byte>(NativePtr.toVoidPtr buffer, data.Length)
+            data.CopyTo target
+            body (NativePtr.toNativeInt buffer) (unativeint data.Length)
+        else
+            withPinned (data.ToArray()) body
 
     type HandleKind =
         | Window = 0
@@ -76,10 +130,10 @@ module internal Runtime =
     let assertUiThread (what: string) =
         if sessionEpoch = 0u || uiThreadId < 0 then
             raise (InvalidOperationException(
-                sprintf "Raven.%s requires an initialized Raven session" what))
+                $"Raven.{what} requires an initialized Raven session"))
         elif uiThreadId <> Thread.CurrentThread.ManagedThreadId then
             raise (InvalidOperationException(
-                sprintf "Raven.%s must be called from the UI thread" what))
+                $"Raven.{what} must be called from the UI thread"))
 
     let private destroyActions : (uint64 -> uint32 -> bool) option[] =
         Array.create 16 None
@@ -155,7 +209,7 @@ module internal Runtime =
                 try listener packed
                 with error ->
                     Console.Error.WriteLine(
-                        sprintf "raven: handle destroy pruner: %s" error.Message)
+                        $"raven: handle destroy pruner: {error.Message}")
             let subscriptions =
                 lock handleLock (fun () ->
                     match handleCleanups.TryGetValue packed with
@@ -167,7 +221,7 @@ module internal Runtime =
                 try subscription.Dispose()
                 with error ->
                     Console.Error.WriteLine(
-                        sprintf "raven: handle subscription cleanup: %s" error.Message)
+                        $"raven: handle subscription cleanup: {error.Message}")
 
     /// True when a raw Rid is a TreeView item handle (type tag 6), which
     /// shares the public Widget struct with widgets (type tag 2). Dispatch on
@@ -183,7 +237,7 @@ module internal Runtime =
     /// no-per-call-FFI-validation rule: it keeps a refused native destroy from
     /// invalidating a still-live handle.
     let destroyHandle (kind: HandleKind) (packed: uint64) (raw: uint32) : bool =
-        assertUiThread (sprintf "%s.destroy" (kind.ToString()))
+        assertUiThread ($"{kind.ToString()}.destroy")
         let destroyed =
             if kind = HandleKind.Resource then
                 let action =
@@ -203,7 +257,7 @@ module internal Runtime =
         if kind = HandleKind.Window then
             try windowDestroyFlush ()
             with error -> Console.Error.WriteLine(
-                sprintf "raven: window destroy flush: %s" error.Message)
+                $"raven: window destroy flush: {error.Message}")
         if destroyed then notifyHandleDestroyed packed
         destroyed
 
@@ -224,7 +278,7 @@ module internal Runtime =
             cleanups |> Seq.exists (fun (_, current) -> obj.ReferenceEquals(current, cleanup))
         if not exists then
             anonymousCleanup <- anonymousCleanup + 1
-            cleanups.Add(sprintf "anonymous-%d" anonymousCleanup, cleanup)
+            cleanups.Add($"anonymous-{anonymousCleanup}", cleanup)
 
     /// Number of registered cleanups (tests only).
     let cleanupCount () = cleanups.Count
@@ -334,15 +388,36 @@ module internal Runtime =
         @ (directory |> List.collect (fun path -> libraryNames () |> List.map (fun name -> Path.Combine(path, name))))
         @ beside
 
+    let internal resolverFailure (libraryName: string)
+            (attempts: (string * string) list) : string =
+        let showEnvironment name =
+            match Environment.GetEnvironmentVariable name with
+            | null -> "(unset)"
+            | "" -> "(empty)"
+            | value -> value
+        let tried =
+            attempts
+            |> List.map (fun (path, error) -> $"  {path}: {error}")
+            |> String.concat Environment.NewLine
+        let libraryEnvironment = showEnvironment "RAVEN_LIBRARY"
+        let directoryEnvironment = showEnvironment "RAVEN_LIB_DIR"
+        $"Raven: could not load native library '{libraryName}'.{Environment.NewLine}Tried:{Environment.NewLine}{tried}{Environment.NewLine}Set RAVEN_LIBRARY to the libraven path or RAVEN_LIB_DIR to its directory (RAVEN_LIBRARY={libraryEnvironment}, RAVEN_LIB_DIR={directoryEnvironment})."
+
     let private resolve (libraryName: string) (_assembly: Assembly)
             (_searchPath: Nullable<DllImportSearchPath>) : nativeint =
         if libraryName = "raven" then
+            let attempts = ResizeArray<string * string>()
             let rec first = function
                 | [] -> 0n
                 | path :: rest ->
                     try NativeLibrary.Load path
-                    with _ -> first rest
-            first (candidates ())
+                    with error ->
+                        attempts.Add(path, $"{error.GetType().Name}: {error.Message}")
+                        first rest
+            let loaded = first (candidates ())
+            if loaded = 0n then
+                raise (DllNotFoundException(resolverFailure libraryName (List.ofSeq attempts)))
+            loaded
         else
             0n
 

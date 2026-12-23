@@ -5,9 +5,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <TrimmerSingleWarn>false</TrimmerSingleWarn>
-    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
-    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
     <PublishTrimmed>true</PublishTrimmed>
     <IsPackable>false</IsPackable>
   </PropertyGroup>

@@ -8,6 +8,7 @@ open System.Text
 open Raven
 open Raven.Types
 
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type State =
     { mutable Window: Window voption
       mutable Ui: Ui voption
@@ -18,6 +19,17 @@ type State =
       mutable Previewing: bool
       mutable ToggleA: bool
       mutable ToggleB: bool }
+    override this.ToString() =
+        let flag value = if value then "true" else "false"
+        "State { ProgressValue = " + this.ProgressValue.ToString()
+        + "; ZoomValue = " + this.ZoomValue.ToString()
+        + "; Recording = " + flag this.Recording
+        + "; Locked = " + flag this.Locked
+        + "; Previewing = " + flag this.Previewing
+        + "; ToggleA = " + flag this.ToggleA
+        + "; ToggleB = " + flag this.ToggleB
+        + "; HasWindow = " + flag this.Window.IsSome
+        + "; HasUi = " + flag this.Ui.IsSome + " }"
 
 let private state =
     { Window = ValueNone

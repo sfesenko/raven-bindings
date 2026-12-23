@@ -14,8 +14,8 @@ open FSharp.NativeInterop
 module R = Raven.Raw
 
 module Core =
-    type InitDesc = CoreImpl.InitDesc
-    type MemoryStats = CoreImpl.MemoryStats
+    type InitDesc = Raven.Types.InitDesc
+    type MemoryStats = Raven.Types.MemoryStats
 
     let defaultInitDesc = CoreImpl.defaultInitDesc
     let drawFrame = CoreImpl.drawFrame
@@ -206,7 +206,7 @@ module Core =
 
 
 module Window =
-    type FrameStats = WindowImpl.FrameStats
+    type FrameStats = Raven.Types.FrameStats
 
     let close = WindowImpl.close
     let create = WindowImpl.create
@@ -1621,6 +1621,77 @@ module Resources =
         let mutable out_size = 0un
         let raw_value = R.Rfile_read(path, NativePtr.toNativeInt &&out_size)
         Buffers.fileBytes raw_value out_size
+
+    /// Creates a font from the content of a .ttf / .otf file.
+    /// The buffer is copied. Glyphs are rasterized on demand, at the exact
+    /// pixel size needed by each window scale, into a shared atlas.
+    /// Returns: R_INVALID_ID on failure.
+    let fontCreateSpan (data: ReadOnlySpan<byte>) : Result<Raven.Types.Font, RavenError> =
+        Runtime.withReadOnlySpan data (fun data_ptr data_len ->
+            let raw_value = R.Rfont_create(data_ptr, data_len)
+            if raw_value = R.R_INVALID_ID then
+                Error (Raven.Error.lastOr "Rfont_create")
+            else Ok (Raven.Types.Font.FromRaw raw_value)
+        )
+
+    /// Creates a texture from the content of an image file (PNG, JPEG,
+    /// BMP, TGA, GIF, PSD, SVG). Decoding happens on the calling thread. An
+    /// animated GIF or APNG keeps its frames: an Image showing it plays them.
+    /// Returns: R_INVALID_ID on failure.
+    let textureCreateSpan (data: ReadOnlySpan<byte>) : Result<Raven.Types.Texture, RavenError> =
+        Runtime.withReadOnlySpan data (fun data_ptr data_len ->
+            let raw_value = R.Rtexture_create(data_ptr, data_len)
+            if raw_value = R.R_INVALID_ID then
+                Error (Raven.Error.lastOr "Rtexture_create")
+            else Ok (Raven.Types.Texture.FromRaw raw_value)
+        )
+
+    /// Same as Rtexture_create, decoded on a worker thread. The handle
+    /// is usable at once; widgets showing it draw nothing until it is ready.
+    /// The buffer is copied.
+    let textureCreateAsyncSpan (data: ReadOnlySpan<byte>) : Result<Raven.Types.Texture, RavenError> =
+        Runtime.withReadOnlySpan data (fun data_ptr data_len ->
+            let raw_value = R.Rtexture_create_async(data_ptr, data_len)
+            if raw_value = R.R_INVALID_ID then
+                Error (Raven.Error.lastOr "Rtexture_create_async")
+            else Ok (Raven.Types.Texture.FromRaw raw_value)
+        )
+
+    /// Reads what an image file in memory holds without keeping its
+    /// pixels: its size, its frames (1 for a still image, more for an animated
+    /// GIF or APNG) and how many times it plays (0: forever). Thread-safe.
+    /// Each pointer may be NULL.
+    /// Returns: R_FALSE when the data is not an image Raven can read.
+    let imageDecodeInfoSpan (data: ReadOnlySpan<byte>) : bool * int * int * int * int =
+        Runtime.withReadOnlySpan data (fun data_ptr data_len ->
+            let mutable out_width = 0
+            let mutable out_height = 0
+            let mutable out_frame_count = 0
+            let mutable out_loop_count = 0
+            let raw_value = R.Rimage_decode_info(data_ptr, data_len, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height, NativePtr.toNativeInt &&out_frame_count, NativePtr.toNativeInt &&out_loop_count)
+            (raw_value <> 0), out_width, out_height, out_frame_count, out_loop_count
+        )
+
+    /// Decodes an image into tightly packed RGBA8 pixels. The binding copies the native buffer and frees it; the returned Pixels owns only managed memory.
+    let imageDecodeSpan (data: ReadOnlySpan<byte>) : Raven.Types.Pixels voption =
+        Runtime.withReadOnlySpan data (fun data_ptr data_len ->
+            let mutable out_width = 0
+            let mutable out_height = 0
+            let raw_value = R.Rimage_decode(data_ptr, data_len, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)
+            Buffers.pixels raw_value out_width out_height
+        )
+
+    /// Decodes one frame of an animated image into tightly packed RGBA8 pixels. The binding copies the native buffer and frees it; the returned Pixels owns only managed memory.
+    let imageDecodeFrameSpan (data: ReadOnlySpan<byte>) (frame: int) : (Raven.Types.Pixels * float) voption =
+        Runtime.withReadOnlySpan data (fun data_ptr data_len ->
+            let mutable out_width = 0
+            let mutable out_height = 0
+            let mutable out_delay = 0.0
+            let raw_value = R.Rimage_decode_frame(data_ptr, data_len, frame, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height, NativePtr.toNativeInt &&out_delay)
+            match Buffers.pixels raw_value out_width out_height with
+            | ValueSome pixels -> ValueSome (pixels, out_delay)
+            | ValueNone -> ValueNone
+        )
 
 
 module Widget =

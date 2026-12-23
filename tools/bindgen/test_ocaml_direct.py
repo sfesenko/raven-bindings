@@ -36,12 +36,13 @@ class OcamlDirectStubTest(unittest.TestCase):
         self.assertIn("open Raven_common.Types", ml)
         self.assertIn("external rwidget_create : int -> rid", ml)
         self.assertIn("external rwidget_destroy : rid -> unit", ml)
-        self.assertIn(
-            "external rwidget_find_set : rid -> nativeint -> rid", ml)
-        self.assertIn("external rwidget_find_copy : string -> nativeint", ml)
-        self.assertIn("let rwidget_find scope name =", ml)
-        self.assertIn("CAMLprim value caml_raven_direct_widget__copy", c)
-        self.assertIn("CAMLprim value caml_raven_direct_widget__free", c)
+        self.assertIn("external rwidget_find : rid -> string -> rid", ml)
+        self.assertNotIn("rwidget_find_copy", ml)
+        self.assertIn("caml_string_length(", c)
+        self.assertIn("String_val(", c)
+        self.assertIn("caml_stat_alloc", c)
+        self.assertIn("caml_stat_free", c)
+        self.assertNotIn("caml_raven_direct_widget__copy", c)
         self.assertIn("(RWidgetType)", c)
         self.assertIn("Long_val", c)
         self.assertIn("integers_copy_uint32", c)
@@ -74,9 +75,8 @@ class OcamlDirectStubTest(unittest.TestCase):
 
         core = gen_ocaml.direct_functions(self.api, "core")
         core_ml = gen_ocaml.emit_direct_ml(self.api, "core", core)
-        self.assertIn(
-            "external raction_fire_set : nativeint -> rid -> unit", core_ml)
-        self.assertIn("let raction_fire name sender =", core_ml)
+        self.assertIn("external raction_fire : string -> rid -> unit", core_ml)
+        self.assertNotIn("raction_fire_copy", core_ml)
 
     def test_direct_validation_rejects_wrapped_signature(self):
         original = list(gen_ocaml.DIRECT_GROUPS["widget"])

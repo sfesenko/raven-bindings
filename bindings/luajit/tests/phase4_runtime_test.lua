@@ -503,7 +503,6 @@ return function(h)
 
 	h.test("event conversion errors stay inside callback error handling", function()
 		local raw = require("raven.raw")
-		local values = require("raven.values")
 		local runtime = require("raven.runtime")
 		h.with_app({ backend = "null", headless = true }, function(app)
 			local reported = {}
@@ -512,18 +511,15 @@ return function(h)
 			local ran = false
 			checkbox:on_change(function() ran = true end)
 			local cb = callback(app, checkbox, "change")
-			local original_bool = values.bool
-			values.bool = function() error("bool marshal boom") end
 			local ok, err = pcall(function()
-				local result = cb(checkbox.id, 1, nil)
+				local result = cb(checkbox.id, 2, nil)
 				h.eq(result, nil, "void callback returns nil after bool conversion error")
 			end)
-			values.bool = original_bool
 			if not ok then error(err, 0) end
 			h.eq(ran, false, "handler did not run after conversion error")
 			h.eq(#reported, 1, "bool conversion error reported once")
 			h.eq(reported[1].code, "LUA", "bool conversion error code")
-			assert(tostring(reported[1].detail):find("bool marshal boom", 1, true))
+			assert(tostring(reported[1].detail):find("boolean", 1, true))
 			h.eq(runtime.in_callback(), false, "callback depth balanced after bool error")
 		end)
 	end)
@@ -1013,5 +1009,57 @@ return function(h)
 		local object = runtime.new_object(nil, 1, classes.PdfView)
 		h.eq(object.page, 1, "nonempty pdf page 0 -> 1")
 		h.eq(object.empty_page, nil, "empty pdf page guard returns nil")
+	end)
+
+	h.test("per-access checks use local epoch and cached class closures", function()
+		local runtime = require("raven.runtime")
+		local validityCalls = 0
+		local lastSet
+		local fake_raw = {
+			R_INVALID_ID = 0xFFFFFFFF,
+			Rfake_get = function() return "ok" end,
+			Rfake_set = function(_, value) lastSet = value end,
+			Rfake_ping = function(id) return id + 10 end,
+			Rwidget_is_valid = function()
+				validityCalls = validityCalls + 1
+				return 1
+			end,
+		}
+		local classes = runtime.build({
+			Test = {
+				properties = {
+					label = {
+						get = { fn = "Rfake_get" },
+						set = { fn = "Rfake_set" },
+						kind = "string",
+					},
+					text_size = {
+						get = { fn = "Rfake_get" },
+						set = { fn = "Rfake_set" },
+						kind = "string",
+					},
+					only_set = {
+						set = { fn = "Rfake_set" },
+						kind = "string",
+					},
+				},
+				methods = {
+					ping = { fn = "Rfake_ping" },
+				},
+			},
+		}, fake_raw)
+		local app = { _raw = fake_raw, _closed = false, _epoch = 1 }
+		local object = runtime.new_object(app, 7, classes.Test)
+		h.eq(object.label, "ok", "property getter runs compiled closure")
+		h.eq(object["text-size"], "ok", "hyphenated property alias resolves")
+		object["text-size"] = "changed"
+		h.eq(lastSet, "changed", "hyphenated property setter resolves")
+		object["only-set"] = "write-only"
+		h.eq(lastSet, "write-only", "hyphenated write-only property setter resolves")
+		h.eq(object:ping(), 17, "method uses compiled closure")
+		h.eq(classes.Test.getters.label ~= nil and classes.Test.setters.label ~= nil,
+			true, "class index caches getters and setters")
+		h.eq(validityCalls, 0, "property and method access make no native validity call")
+		h.raises(function() return object["unknown-name"] end, "no property or method")
 	end)
 end

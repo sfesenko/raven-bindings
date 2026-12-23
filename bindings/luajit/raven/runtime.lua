@@ -289,8 +289,7 @@ local function convert_from(raw, kind, value, what)
 	if kind == "string" then
 		return native_text(value, what, "call")
 	elseif kind == "bool" then
-		native_bool(value, what, "call")
-		return values.bool(value)
+		return native_bool(value, what, "call")
 	elseif kind == "number" then
 		return native_number(value, what, "call")
 	elseif kind == "int" then
@@ -316,8 +315,7 @@ local function convert_event(raw, app, kind, value, what)
 	if kind == "string" then
 		return native_text(value, what, "callback")
 	elseif kind == "bool" then
-		native_bool(value, what, "callback")
-		return values.bool(value)
+		return native_bool(value, what, "callback")
 	elseif kind == "index" then
 		local number = native_integer(value, what, "callback")
 		if number < 0 then return nil end
@@ -492,9 +490,11 @@ function M.check(object)
 	local class = get_internal(object, "_class")
 	local id = get_internal(object, "_id")
 	local epoch = get_internal(object, "_epoch")
+	-- Per-access checks stay local: the Phase 0 session epoch and the
+	-- wrapper's disposed flag. Native-only destruction is reconciled by the
+	-- typed prune helpers or the App:step fallback sweep.
 	if get_internal(object, "_disposed") or app._closed or app._epoch == 0
-			or epoch ~= app._epoch
-			or not is_valid(app._raw, class, id) then
+			or epoch ~= app._epoch then
 		error(("%s %s is gone"):format(class.name, tostring(id)), 3)
 	end
 end
@@ -1039,6 +1039,18 @@ local RAW_ONLY_EVENTS = {
 	},
 }
 
+local function build_class_index(class)
+	local getters = {}
+	local setters = {}
+	for key, property in pairs(class.properties) do
+		getters[key] = property.get
+		setters[key] = property.set
+	end
+	class.getters = getters
+	class.setters = setters
+	class.aliases = {}
+end
+
 local function build_one(specs, raw, classes, name, building)
 	if classes[name] then return classes[name] end
 	local spec = assert(specs[name], "no class spec " .. name)
@@ -1097,6 +1109,9 @@ local function build_one(specs, raw, classes, name, building)
 	if type(class.widget_type) == "string" then
 		class.widget_type = raw[class.widget_type]
 	end
+	-- Cache the compiled getter/setter/method closures so property and method
+	-- access does not normalize the key with gsub on every read or write.
+	build_class_index(class)
 
 	classes[name] = class
 	return class
@@ -1143,6 +1158,19 @@ function M.class_for(classes, widget_type)
 	return class
 end
 
+local function alias_name(class, key)
+	if type(key) ~= "string" or not key:find("-", 1, true) then return nil end
+	local cached = class.aliases[key]
+	if cached then return cached end
+	local normalized = key:gsub("%-", "_")
+	if class.getters[normalized] or class.setters[normalized]
+			or class.methods[normalized] then
+		class.aliases[key] = normalized
+		return normalized
+	end
+	return nil
+end
+
 local object_mt = {
 	__index = function(self, key)
 		local class = get_internal(self, "_class")
@@ -1151,11 +1179,17 @@ local object_mt = {
 			error(("%s has no property or method '%s'")
 				:format(class and class.name or "object", key), 2)
 		end
-		local name = type(key) == "string" and key:gsub("%-", "_") or key
-		local property = class.properties[name]
-		if property then return property.get(self) end
-		local method = class.methods[name]
+		local getter = class.getters[key]
+		if getter then return getter(self) end
+		local method = class.methods[key]
 		if method then return method end
+		local alias = alias_name(class, key)
+		if alias then
+			getter = class.getters[alias]
+			if getter then return getter(self) end
+			method = class.methods[alias]
+			if method then return method end
+		end
 		error(("%s has no property or method '%s'"):format(class.name, tostring(key)), 2)
 	end,
 	__newindex = function(self, key, value)
@@ -1164,12 +1198,15 @@ local object_mt = {
 			error(("%s: field '%s' is internal and cannot be assigned")
 				:format(class and class.name or "object", key), 2)
 		end
-		local name = type(key) == "string" and key:gsub("%-", "_") or key
-		local property = class.properties[name]
-		if not property then
+		local setter = class.setters[key]
+		if not setter then
+			local alias = alias_name(class, key)
+			if alias then setter = class.setters[alias] end
+		end
+		if not setter then
 			error(("%s has no property '%s'"):format(class.name, tostring(key)), 2)
 		end
-		property.set(self, value)
+		setter(self, value)
 	end,
 	__tostring = function(self)
 		return ("%s(%s)"):format(get_internal(self, "_class").name, tostring(get_internal(self, "_id")))
@@ -1271,7 +1308,15 @@ M.specials.is_valid = function(self)
 			or get_internal(self, "_epoch") ~= app._epoch then
 		return false
 	end
-	return is_valid(app._raw, get_internal(self, "_class"), get_internal(self, "_id"))
+	if not is_valid(app._raw, get_internal(self, "_class"), get_internal(self, "_id")) then
+		-- The explicit validity query noticed native destruction; keep later
+		-- per-access checks local by retiring this wrapper now.
+		set_internal(self, "_disposed", true)
+		local id = get_internal(self, "_id")
+		if app._wrappers and app._wrappers[id] == self then app._wrappers[id] = nil end
+		return false
+	end
+	return true
 end
 
 M.specials.rect = function(self)

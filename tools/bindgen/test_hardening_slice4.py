@@ -276,27 +276,31 @@ class OcamlDirectAndBooleanTest(unittest.TestCase):
             cls.fsharp_handwritten = handle.read()
         cls.ocaml_files = gen_ocaml.generate(cls.api)
 
-    def test_direct_ml_avoids_copy_parameter_shadowing(self):
+    def test_direct_c_copies_text_without_parameter_shadowing(self):
         f = cparse.Function(
             "Rdemo_text", "void",
             [cparse.Param("const char*", "text"),
              cparse.Param("int", "copy")],
             "", "raven_core.h")
         ml = gen_ocaml.emit_direct_ml(self.api, "core", [f])
-        self.assertIn("let rdemo_text text copy =", ml)
-        self.assertIn("let copy_ = rdemo_text_copy text in", ml)
-        self.assertIn("~finally:(fun () -> rdemo_text_free copy_)", ml)
-        self.assertIn("(fun () -> rdemo_text_set copy_ copy)", ml)
-        # The text parameter itself named copy is not shadowed either.
+        self.assertIn("external rdemo_text : string -> int -> unit", ml)
+        self.assertNotIn("rdemo_text_copy", ml)
+        c = gen_ocaml.emit_direct_c(self.api, "core", [f])
+        self.assertIn("caml_string_length(text)", c)
+        self.assertIn("String_val(text)", c)
+        self.assertIn("caml_stat_alloc", c)
+        self.assertIn("caml_stat_free", c)
+        self.assertNotIn("caml_raven_direct_core__copy", c)
+        # A text parameter named copy gets a distinct C local name too.
         f2 = cparse.Function(
             "Rdemo_text2", "void",
             [cparse.Param("const char*", "copy"),
              cparse.Param("int", "index")],
             "", "raven_core.h")
-        ml2 = gen_ocaml.emit_direct_ml(self.api, "core", [f2])
-        self.assertIn("let rdemo_text2 copy index =", ml2)
-        self.assertIn("let copy_ = rdemo_text2_copy copy in", ml2)
-        self.assertIn("(fun () -> rdemo_text2_set copy_ index)", ml2)
+        c2 = gen_ocaml.emit_direct_c(self.api, "core", [f2])
+        self.assertIn("caml_raven_direct_core__rdemo_text2", c2)
+        self.assertIn("caml_string_length(copy)", c2)
+        self.assertIn("caml_stat_free", c2)
 
     def test_no_boolean_cache_or_heuristics_remain(self):
         self.assertFalse(hasattr(gen_ocaml, "_BOOLEAN_RETURNS"))

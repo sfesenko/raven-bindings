@@ -7,6 +7,7 @@ namespace Raven.Types
 open System
 
 /// An owned window. Window.create* returns an owned window; call Dispose (or Window.destroy) once. Handles returned by Window.getOwner are borrowed.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type Window =
     val mutable private value : uint64
@@ -37,8 +38,11 @@ type Window =
                 this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "Window(0x" + this.Value.ToString("X8") + ")"
 
 /// A widget or TreeView item handle. Dispose destroys the widget/item and its descendants; use it only for a root widget returned by a creator, not for a borrowed child.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type Widget =
     val mutable private value : uint64
@@ -69,8 +73,11 @@ type Widget =
                 this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "Widget(0x" + this.Value.ToString("X8") + ")"
 
 /// A font resource. Dispose destroys a font created by Resources.fontCreate*; the default and borrowed fonts must not be disposed.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type Font =
     val mutable private value : uint64
@@ -101,8 +108,11 @@ type Font =
                 this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "Font(0x" + this.Value.ToString("X8") + ")"
 
 /// A texture resource. Dispose destroys a texture created by Resources.textureCreate*; borrowed textures must not be disposed.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type Texture =
     val mutable private value : uint64
@@ -133,8 +143,11 @@ type Texture =
                 this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "Texture(0x" + this.Value.ToString("X8") + ")"
 
 /// An XML document. Dispose destroys a document returned by Xml.documentCreate; nodes and widgets obtained from it are borrowed.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type Document =
     val mutable private value : uint64
@@ -165,8 +178,11 @@ type Document =
                 this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "Document(0x" + this.Value.ToString("X8") + ")"
 
 /// A borrowed XML node owned by its document; it is not disposed directly.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type XmlNode =
     val private value : uint64
@@ -186,8 +202,11 @@ type XmlNode =
     static member FromRaw(value: uint32) =
         let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
         new XmlNode ((epoch <<< 32) ||| uint64 value)
+    override this.ToString() =
+        "XmlNode(0x" + this.Value.ToString("X8") + ")"
 
 /// A shader resource. Dispose destroys a shader created by Shader.create*.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type Shader =
     val mutable private value : uint64
@@ -218,8 +237,11 @@ type Shader =
                 this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "Shader(0x" + this.Value.ToString("X8") + ")"
 
 /// An opaque resource handle (tray or PDF document). Dispose destroys resources created by Shell.trayCreate and Pdf.pdfDocumentCreate; handles from elsewhere are borrowed.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type Resource =
     val mutable private value : uint64
@@ -250,8 +272,11 @@ type Resource =
                 this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "Resource(0x" + this.Value.ToString("X8") + ")"
 
 /// An owned timer. Dispose stops and destroys it, like Core.timerStop.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 [<Struct>]
 type Timer =
     val mutable private value : uint64
@@ -282,11 +307,18 @@ type Timer =
                 this.value <- 0UL
     interface IDisposable with
         member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "Timer(0x" + this.Value.ToString("X8") + ")"
 
 /// A window or a widget, for the APIs that accept either.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type Target =
     | WindowTarget of Window
     | WidgetTarget of Widget
+    override this.ToString() =
+        match this with
+        | WindowTarget window -> "WindowTarget(" + window.ToString() + ")"
+        | WidgetTarget widget -> "WidgetTarget(" + widget.ToString() + ")"
 
 type Backend =
     /// The renderer of the platform: WebGL in browser builds, Metal on macOS and iOS when it is compiled, Vulkan otherwise.
@@ -1760,9 +1792,14 @@ type GoldenStatus =
     | Failed = 2981
 
 /// ErrorCode, including values newer headers may add.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type ErrorCode =
     | Known of Error
     | Unknown of int
+    override this.ToString() =
+        match this with
+        | Known value -> "Known(" + value.ToString() + ")"
+        | Unknown value -> "Unknown(" + value.ToString() + ")"
 
 [<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
 module ErrorCode =
@@ -1789,9 +1826,14 @@ module ErrorCode =
         | Unknown value -> value
 
 /// ErrorSeverity, including values newer headers may add.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type ErrorSeverity =
     | Known of Severity
     | Unknown of int
+    override this.ToString() =
+        match this with
+        | Known value -> "Known(" + value.ToString() + ")"
+        | Unknown value -> "Unknown(" + value.ToString() + ")"
 
 [<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
 module ErrorSeverity =
@@ -1810,12 +1852,18 @@ module ErrorSeverity =
 
 /// A kind of file in a file dialog (Raven.Raw.FileFilter keeps the
 /// native structure).
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type FileFilter =
     { Name: string
       Patterns: string }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "FileFilter"
+            [ "Name", Raven.Runtime.formatText this.Name;
+              "Patterns", Raven.Runtime.formatText this.Patterns ]
 
 /// What a file dialog asks for. Every option left to None keeps the
 /// default of Raven (Raven.Raw.FileDialogDesc keeps the native structure).
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type FileDialogDesc =
     { Parent: Window option
       Title: string option
@@ -1824,10 +1872,20 @@ type FileDialogDesc =
       Filters: FileFilter list
       DefaultExtension: string option
       Flags: FileDialogFlags }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "FileDialogDesc"
+            [ "Parent", Raven.Runtime.formatOption (fun value -> value.ToString()) this.Parent;
+              "Title", Raven.Runtime.formatOption Raven.Runtime.formatText this.Title;
+              "Directory", Raven.Runtime.formatOption Raven.Runtime.formatText this.Directory;
+              "FileName", Raven.Runtime.formatOption Raven.Runtime.formatText this.FileName;
+              "Filters", Raven.Runtime.formatList (fun value -> value.ToString()) this.Filters;
+              "DefaultExtension", Raven.Runtime.formatOption Raven.Runtime.formatText this.DefaultExtension;
+              "Flags", this.Flags.ToString() ]
 
 /// A file a service of the device returned (Raven.Raw.PickedFile keeps
 /// the native structure). Path is None when the platform did not give
 /// one (Rfile_save_async on iOS and Android).
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type PickedFile =
     { Path: string option
       Name: string
@@ -1835,10 +1893,19 @@ type PickedFile =
       Size: uint64
       Width: int
       Height: int }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "PickedFile"
+            [ "Path", Raven.Runtime.formatOption Raven.Runtime.formatText this.Path;
+              "Name", Raven.Runtime.formatText this.Name;
+              "MimeType", Raven.Runtime.formatOption Raven.Runtime.formatText this.MimeType;
+              "Size", this.Size.ToString();
+              "Width", this.Width.ToString();
+              "Height", this.Height.ToString() ]
 
 /// A diagnostic of Raven Script (Rscript_set_diagnostic_callback).
 /// File is None when the diagnostic has no place; Line and Column start
 /// at 1 and are 0 without a place.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type ScriptDiagnostic =
     { Severity: Severity
       Code: string
@@ -1846,9 +1913,18 @@ type ScriptDiagnostic =
       Line: int
       Column: int
       Text: string }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "ScriptDiagnostic"
+            [ "Severity", this.Severity.ToString();
+              "Code", Raven.Runtime.formatText this.Code;
+              "File", Raven.Runtime.formatOption Raven.Runtime.formatText this.File;
+              "Line", this.Line.ToString();
+              "Column", this.Column.ToString();
+              "Text", Raven.Runtime.formatText this.Text ]
 
 /// A touch on a widget (RTouchEvent). Raven.Raw.TouchEvent keeps the
 /// raw struct for code that needs the native pointer.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type TouchEvent =
     { Phase: TouchPhase
       Window: Window
@@ -1863,8 +1939,24 @@ type TouchEvent =
       Height: float32
       Count: int
       Modifiers: Modifier }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "TouchEvent"
+            [ "Phase", this.Phase.ToString();
+              "Window", this.Window.ToString();
+              "Target", this.Target.ToString();
+              "Id", this.Id.ToString();
+              "X", this.X.ToString();
+              "Y", this.Y.ToString();
+              "LocalX", this.LocalX.ToString();
+              "LocalY", this.LocalY.ToString();
+              "Pressure", this.Pressure.ToString();
+              "Width", this.Width.ToString();
+              "Height", this.Height.ToString();
+              "Count", this.Count.ToString();
+              "Modifiers", this.Modifiers.ToString() ]
 
 /// A pen on a widget (RPenEvent). Raven.Raw.PenEvent keeps the raw struct.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type PenEvent =
     { Phase: PenPhase
       Window: Window
@@ -1881,9 +1973,27 @@ type PenEvent =
       Eraser: bool
       Buttons: PenButton
       Modifiers: Modifier }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "PenEvent"
+            [ "Phase", this.Phase.ToString();
+              "Window", this.Window.ToString();
+              "Target", this.Target.ToString();
+              "X", this.X.ToString();
+              "Y", this.Y.ToString();
+              "LocalX", this.LocalX.ToString();
+              "LocalY", this.LocalY.ToString();
+              "Pressure", this.Pressure.ToString();
+              "RawPressure", this.RawPressure.ToString();
+              "TiltX", this.TiltX.ToString();
+              "TiltY", this.TiltY.ToString();
+              "Rotation", this.Rotation.ToString();
+              "Eraser", Raven.Runtime.formatBool this.Eraser;
+              "Buttons", this.Buttons.ToString();
+              "Modifiers", this.Modifiers.ToString() ]
 
 /// A pinch, a turn or a swipe (RGestureEvent). Raven.Raw.GestureEvent
 /// keeps the raw struct.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type GestureEvent =
     { Phase: GesturePhase
       Window: Window
@@ -1904,9 +2014,31 @@ type GestureEvent =
       TotalY: float32
       RotationDelta: float32
       Cancelled: bool }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "GestureEvent"
+            [ "Phase", this.Phase.ToString();
+              "Window", this.Window.ToString();
+              "Target", this.Target.ToString();
+              "X", this.X.ToString();
+              "Y", this.Y.ToString();
+              "LocalX", this.LocalX.ToString();
+              "LocalY", this.LocalY.ToString();
+              "Scale", this.Scale.ToString();
+              "ScaleDelta", this.ScaleDelta.ToString();
+              "PanX", this.PanX.ToString();
+              "PanY", this.PanY.ToString();
+              "Rotation", this.Rotation.ToString();
+              "Kind", this.Kind.ToString();
+              "Device", this.Device.ToString();
+              "Fingers", this.Fingers.ToString();
+              "TotalX", this.TotalX.ToString();
+              "TotalY", this.TotalY.ToString();
+              "RotationDelta", this.RotationDelta.ToString();
+              "Cancelled", Raven.Runtime.formatBool this.Cancelled ]
 
 /// A drag over a target (RDropEvent). The paths, text and drag type are
 /// copied during the callback: the raw pointers are valid only then.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type DropEvent =
     { Phase: DropPhase
       Window: Window
@@ -1918,9 +2050,22 @@ type DropEvent =
       Text: string option
       DragType: string option
       DragSource: Widget option }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "DropEvent"
+            [ "Phase", this.Phase.ToString();
+              "Window", this.Window.ToString();
+              "X", this.X.ToString();
+              "Y", this.Y.ToString();
+              "LocalX", this.LocalX.ToString();
+              "LocalY", this.LocalY.ToString();
+              "Paths", Raven.Runtime.formatList Raven.Runtime.formatText this.Paths;
+              "Text", Raven.Runtime.formatOption Raven.Runtime.formatText this.Text;
+              "DragType", Raven.Runtime.formatOption Raven.Runtime.formatText this.DragType;
+              "DragSource", Raven.Runtime.formatOption (fun value -> value.ToString()) this.DragSource ]
 
 /// An input event as a widget receives it (the flat REvent), not a
 /// union. Raven.Raw.Event keeps the raw struct.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type InputEvent =
     { Type: EventType
       Window: Window
@@ -1940,3 +2085,23 @@ type InputEvent =
       Repeat: bool
       Codepoint: uint32
       WheelPrecise: bool }
+    override this.ToString() =
+        Raven.Runtime.formatRecord "InputEvent"
+            [ "Type", this.Type.ToString();
+              "Window", this.Window.ToString();
+              "Target", this.Target.ToString();
+              "X", this.X.ToString();
+              "Y", this.Y.ToString();
+              "LocalX", this.LocalX.ToString();
+              "LocalY", this.LocalY.ToString();
+              "DeltaX", this.DeltaX.ToString();
+              "DeltaY", this.DeltaY.ToString();
+              "WheelX", this.WheelX.ToString();
+              "WheelY", this.WheelY.ToString();
+              "Button", this.Button.ToString();
+              "Clicks", this.Clicks.ToString();
+              "Key", this.Key.ToString();
+              "Modifiers", this.Modifiers.ToString();
+              "Repeat", Raven.Runtime.formatBool this.Repeat;
+              "Codepoint", this.Codepoint.ToString();
+              "WheelPrecise", Raven.Runtime.formatBool this.WheelPrecise ]

@@ -24,10 +24,14 @@ CAMLprim value caml_raven_direct_controls__rlabel_set_text(value label, value te
 {
   CAMLparam2(label, text);
   uint32_t label_value = Uint32_val(label);
-  const char* text_value = (const char*)(intnat)Nativeint_val(text);
+  size_t text_value_length = caml_string_length(text);
+  char *text_value = caml_stat_alloc(text_value_length + 1);
+  memcpy(text_value, String_val(text), text_value_length);
+  text_value[text_value_length] = '\0';
   caml_enter_blocking_section();
   Rlabel_set_text(label_value, text_value);
   caml_leave_blocking_section();
+  caml_stat_free(text_value);
   CAMLreturn(Val_unit);
 }
 
@@ -51,21 +55,4 @@ CAMLprim value caml_raven_direct_controls__rslider_get_value(value slider)
   result = Rslider_get_value(slider_value);
   caml_leave_blocking_section();
   CAMLreturn(caml_copy_double(result));
-}
-
-CAMLprim value caml_raven_direct_controls__copy(value text)
-{
-  CAMLparam1(text);
-  size_t length = caml_string_length(text);
-  char *copy = caml_stat_alloc(length + 1);
-  memcpy(copy, String_val(text), length);
-  copy[length] = '\0';
-  CAMLreturn(caml_copy_nativeint((intnat)copy));
-}
-
-CAMLprim value caml_raven_direct_controls__free(value copy)
-{
-  CAMLparam1(copy);
-  caml_stat_free((void*)(intnat)Nativeint_val(copy));
-  CAMLreturn(Val_unit);
 }

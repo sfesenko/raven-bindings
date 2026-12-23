@@ -155,7 +155,10 @@ class FSharpShapeGoldenTest(unittest.TestCase):
                 "let create = WindowImpl.create",
                 "let create = WidgetImpl.create",
                 "let tabViewGetActive = LayoutImpl.tabViewGetActive",
-                "let tabViewGetTabCount = LayoutImpl.tabViewGetTabCount"):
+                "let tabViewGetTabCount = LayoutImpl.tabViewGetTabCount",
+                "let fontCreateSpan (data: ReadOnlySpan<byte>) : Result<Raven.Types.Font, RavenError> =",
+                "let textureCreateSpan (data: ReadOnlySpan<byte>) : Result<Raven.Types.Texture, RavenError> =",
+                "let imageDecodeSpan (data: ReadOnlySpan<byte>) : Raven.Types.Pixels voption ="):
             self.assertIn(expected, shape)
         self.assertNotIn("raw_value", shape)
         self.assertNotIn("///", shape)

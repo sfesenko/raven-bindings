@@ -24,26 +24,13 @@ CAMLprim value caml_raven_direct_window__rwindow_set_title(value window, value t
 {
   CAMLparam2(window, title);
   uint32_t window_value = Uint32_val(window);
-  const char* title_value = (const char*)(intnat)Nativeint_val(title);
+  size_t title_value_length = caml_string_length(title);
+  char *title_value = caml_stat_alloc(title_value_length + 1);
+  memcpy(title_value, String_val(title), title_value_length);
+  title_value[title_value_length] = '\0';
   caml_enter_blocking_section();
   Rwindow_set_title(window_value, title_value);
   caml_leave_blocking_section();
-  CAMLreturn(Val_unit);
-}
-
-CAMLprim value caml_raven_direct_window__copy(value text)
-{
-  CAMLparam1(text);
-  size_t length = caml_string_length(text);
-  char *copy = caml_stat_alloc(length + 1);
-  memcpy(copy, String_val(text), length);
-  copy[length] = '\0';
-  CAMLreturn(caml_copy_nativeint((intnat)copy));
-}
-
-CAMLprim value caml_raven_direct_window__free(value copy)
-{
-  CAMLparam1(copy);
-  caml_stat_free((void*)(intnat)Nativeint_val(copy));
+  caml_stat_free(title_value);
   CAMLreturn(Val_unit);
 }

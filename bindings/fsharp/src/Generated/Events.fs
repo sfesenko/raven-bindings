@@ -22,7 +22,7 @@ module private EventTokens =
     let private release (subscription: IDisposable) =
         try subscription.Dispose()
         with error ->
-            Console.Error.WriteLine(sprintf "raven: event subscription release: %s" error.Message)
+            Console.Error.WriteLine($"raven: event subscription release: {error.Message}")
 
     let private remember (packed: uint64) (event: string) =
         match handleKeys.TryGetValue packed with
@@ -130,7 +130,7 @@ module private WindowEventTokens =
     let private release (subscription: IDisposable) =
         try subscription.Dispose()
         with error ->
-            Console.Error.WriteLine(sprintf "raven: event subscription release: %s" error.Message)
+            Console.Error.WriteLine($"raven: event subscription release: {error.Message}")
 
     let private remember (packed: uint64) (event: string) =
         match handleKeys.TryGetValue packed with
@@ -237,7 +237,7 @@ module private CoreEventTokens =
     let private release (subscription: IDisposable) =
         try subscription.Dispose()
         with error ->
-            Console.Error.WriteLine(sprintf "raven: event subscription release: %s" error.Message)
+            Console.Error.WriteLine($"raven: event subscription release: {error.Message}")
 
     let isCurrent (event: string) (token: obj) =
         lock gate (fun () ->
@@ -304,7 +304,7 @@ module private ResourceEventTokens =
     let private release (subscription: IDisposable) =
         try subscription.Dispose()
         with error ->
-            Console.Error.WriteLine(sprintf "raven: event subscription release: %s" error.Message)
+            Console.Error.WriteLine($"raven: event subscription release: {error.Message}")
 
     let private remember (packed: uint64) (event: string) =
         match handleKeys.TryGetValue packed with

@@ -380,6 +380,7 @@ def emit_types(api):
     for name in ("Window", "Widget", "Font", "Texture", "Document",
                  "XmlNode", "Shader", "Resource", "Timer"):
         w("/// %s" % ownership[name])
+        w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
         w("[<Struct>]")
         w("type %s =" % name)
         if name in owning:
@@ -415,11 +416,18 @@ def emit_types(api):
             w("                this.value <- 0UL")
             w("    interface IDisposable with")
             w("        member this.Dispose() = this.Dispose()")
+        w("    override this.ToString() =")
+        w('        "%s(0x" + this.Value.ToString("X8") + ")"' % name)
         w("")
     w("/// A window or a widget, for the APIs that accept either.")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type Target =")
     w("    | WindowTarget of Window")
     w("    | WidgetTarget of Widget")
+    w("    override this.ToString() =")
+    w("        match this with")
+    w('        | WindowTarget window -> "WindowTarget(" + window.ToString() + ")"')
+    w('        | WidgetTarget widget -> "WidgetTarget(" + widget.ToString() + ")"')
     w("")
     for e in api.enums:
         emit_enum(out, e)
@@ -429,9 +437,14 @@ def emit_types(api):
             continue
         known = enum_name(source)
         w("/// %s, including values newer headers may add." % target)
+        w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
         w("type %s =" % target)
         w("    | Known of %s" % known)
         w("    | Unknown of int")
+        w("    override this.ToString() =")
+        w("        match this with")
+        w('        | Known value -> "Known(" + value.ToString() + ")"')
+        w('        | Unknown value -> "Unknown(" + value.ToString() + ")"')
         w("")
         w("[<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]")
         w("module %s =" % target)
@@ -448,12 +461,18 @@ def emit_types(api):
         w("")
     w("/// A kind of file in a file dialog (Raven.Raw.FileFilter keeps the")
     w("/// native structure).")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type FileFilter =")
     w("    { Name: string")
     w("      Patterns: string }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "FileFilter"')
+    w('            [ "Name", Raven.Runtime.formatText this.Name;')
+    w('              "Patterns", Raven.Runtime.formatText this.Patterns ]')
     w("")
     w("/// What a file dialog asks for. Every option left to None keeps the")
     w("/// default of Raven (Raven.Raw.FileDialogDesc keeps the native structure).")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type FileDialogDesc =")
     w("    { Parent: Window option")
     w("      Title: string option")
@@ -462,10 +481,20 @@ def emit_types(api):
     w("      Filters: FileFilter list")
     w("      DefaultExtension: string option")
     w("      Flags: FileDialogFlags }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "FileDialogDesc"')
+    w('            [ "Parent", Raven.Runtime.formatOption (fun value -> value.ToString()) this.Parent;')
+    w('              "Title", Raven.Runtime.formatOption Raven.Runtime.formatText this.Title;')
+    w('              "Directory", Raven.Runtime.formatOption Raven.Runtime.formatText this.Directory;')
+    w('              "FileName", Raven.Runtime.formatOption Raven.Runtime.formatText this.FileName;')
+    w('              "Filters", Raven.Runtime.formatList (fun value -> value.ToString()) this.Filters;')
+    w('              "DefaultExtension", Raven.Runtime.formatOption Raven.Runtime.formatText this.DefaultExtension;')
+    w('              "Flags", this.Flags.ToString() ]')
     w("")
     w("/// A file a service of the device returned (Raven.Raw.PickedFile keeps")
     w("/// the native structure). Path is None when the platform did not give")
     w("/// one (Rfile_save_async on iOS and Android).")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type PickedFile =")
     w("    { Path: string option")
     w("      Name: string")
@@ -473,10 +502,19 @@ def emit_types(api):
     w("      Size: uint64")
     w("      Width: int")
     w("      Height: int }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "PickedFile"')
+    w('            [ "Path", Raven.Runtime.formatOption Raven.Runtime.formatText this.Path;')
+    w('              "Name", Raven.Runtime.formatText this.Name;')
+    w('              "MimeType", Raven.Runtime.formatOption Raven.Runtime.formatText this.MimeType;')
+    w('              "Size", this.Size.ToString();')
+    w('              "Width", this.Width.ToString();')
+    w('              "Height", this.Height.ToString() ]')
     w("")
     w("/// A diagnostic of Raven Script (Rscript_set_diagnostic_callback).")
     w("/// File is None when the diagnostic has no place; Line and Column start")
     w("/// at 1 and are 0 without a place.")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type ScriptDiagnostic =")
     w("    { Severity: Severity")
     w("      Code: string")
@@ -484,12 +522,18 @@ def emit_types(api):
     w("      Line: int")
     w("      Column: int")
     w("      Text: string }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "ScriptDiagnostic"')
+    w('            [ "Severity", this.Severity.ToString();')
+    w('              "Code", Raven.Runtime.formatText this.Code;')
+    w('              "File", Raven.Runtime.formatOption Raven.Runtime.formatText this.File;')
+    w('              "Line", this.Line.ToString();')
+    w('              "Column", this.Column.ToString();')
+    w('              "Text", Raven.Runtime.formatText this.Text ]')
     w("")
-    # The typed event records mirror the raw structs. They are pure F#
-    # (Api.fs compiles before Raw.fs), so the pointer-only fields are left
-    # out; Raven.Raw keeps the structs for the raw escaping hatch.
     w("/// A touch on a widget (RTouchEvent). Raven.Raw.TouchEvent keeps the")
     w("/// raw struct for code that needs the native pointer.")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type TouchEvent =")
     w("    { Phase: TouchPhase")
     w("      Window: Window")
@@ -504,8 +548,24 @@ def emit_types(api):
     w("      Height: float32")
     w("      Count: int")
     w("      Modifiers: Modifier }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "TouchEvent"')
+    w('            [ "Phase", this.Phase.ToString();')
+    w('              "Window", this.Window.ToString();')
+    w('              "Target", this.Target.ToString();')
+    w('              "Id", this.Id.ToString();')
+    w('              "X", this.X.ToString();')
+    w('              "Y", this.Y.ToString();')
+    w('              "LocalX", this.LocalX.ToString();')
+    w('              "LocalY", this.LocalY.ToString();')
+    w('              "Pressure", this.Pressure.ToString();')
+    w('              "Width", this.Width.ToString();')
+    w('              "Height", this.Height.ToString();')
+    w('              "Count", this.Count.ToString();')
+    w('              "Modifiers", this.Modifiers.ToString() ]')
     w("")
     w("/// A pen on a widget (RPenEvent). Raven.Raw.PenEvent keeps the raw struct.")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type PenEvent =")
     w("    { Phase: PenPhase")
     w("      Window: Window")
@@ -522,9 +582,27 @@ def emit_types(api):
     w("      Eraser: bool")
     w("      Buttons: PenButton")
     w("      Modifiers: Modifier }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "PenEvent"')
+    w('            [ "Phase", this.Phase.ToString();')
+    w('              "Window", this.Window.ToString();')
+    w('              "Target", this.Target.ToString();')
+    w('              "X", this.X.ToString();')
+    w('              "Y", this.Y.ToString();')
+    w('              "LocalX", this.LocalX.ToString();')
+    w('              "LocalY", this.LocalY.ToString();')
+    w('              "Pressure", this.Pressure.ToString();')
+    w('              "RawPressure", this.RawPressure.ToString();')
+    w('              "TiltX", this.TiltX.ToString();')
+    w('              "TiltY", this.TiltY.ToString();')
+    w('              "Rotation", this.Rotation.ToString();')
+    w('              "Eraser", Raven.Runtime.formatBool this.Eraser;')
+    w('              "Buttons", this.Buttons.ToString();')
+    w('              "Modifiers", this.Modifiers.ToString() ]')
     w("")
     w("/// A pinch, a turn or a swipe (RGestureEvent). Raven.Raw.GestureEvent")
     w("/// keeps the raw struct.")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type GestureEvent =")
     w("    { Phase: GesturePhase")
     w("      Window: Window")
@@ -545,9 +623,31 @@ def emit_types(api):
     w("      TotalY: float32")
     w("      RotationDelta: float32")
     w("      Cancelled: bool }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "GestureEvent"')
+    w('            [ "Phase", this.Phase.ToString();')
+    w('              "Window", this.Window.ToString();')
+    w('              "Target", this.Target.ToString();')
+    w('              "X", this.X.ToString();')
+    w('              "Y", this.Y.ToString();')
+    w('              "LocalX", this.LocalX.ToString();')
+    w('              "LocalY", this.LocalY.ToString();')
+    w('              "Scale", this.Scale.ToString();')
+    w('              "ScaleDelta", this.ScaleDelta.ToString();')
+    w('              "PanX", this.PanX.ToString();')
+    w('              "PanY", this.PanY.ToString();')
+    w('              "Rotation", this.Rotation.ToString();')
+    w('              "Kind", this.Kind.ToString();')
+    w('              "Device", this.Device.ToString();')
+    w('              "Fingers", this.Fingers.ToString();')
+    w('              "TotalX", this.TotalX.ToString();')
+    w('              "TotalY", this.TotalY.ToString();')
+    w('              "RotationDelta", this.RotationDelta.ToString();')
+    w('              "Cancelled", Raven.Runtime.formatBool this.Cancelled ]')
     w("")
     w("/// A drag over a target (RDropEvent). The paths, text and drag type are")
     w("/// copied during the callback: the raw pointers are valid only then.")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type DropEvent =")
     w("    { Phase: DropPhase")
     w("      Window: Window")
@@ -559,9 +659,22 @@ def emit_types(api):
     w("      Text: string option")
     w("      DragType: string option")
     w("      DragSource: Widget option }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "DropEvent"')
+    w('            [ "Phase", this.Phase.ToString();')
+    w('              "Window", this.Window.ToString();')
+    w('              "X", this.X.ToString();')
+    w('              "Y", this.Y.ToString();')
+    w('              "LocalX", this.LocalX.ToString();')
+    w('              "LocalY", this.LocalY.ToString();')
+    w('              "Paths", Raven.Runtime.formatList Raven.Runtime.formatText this.Paths;')
+    w('              "Text", Raven.Runtime.formatOption Raven.Runtime.formatText this.Text;')
+    w('              "DragType", Raven.Runtime.formatOption Raven.Runtime.formatText this.DragType;')
+    w('              "DragSource", Raven.Runtime.formatOption (fun value -> value.ToString()) this.DragSource ]')
     w("")
     w("/// An input event as a widget receives it (the flat REvent), not a")
     w("/// union. Raven.Raw.Event keeps the raw struct.")
+    w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
     w("type InputEvent =")
     w("    { Type: EventType")
     w("      Window: Window")
@@ -581,6 +694,26 @@ def emit_types(api):
     w("      Repeat: bool")
     w("      Codepoint: uint32")
     w("      WheelPrecise: bool }")
+    w('    override this.ToString() =')
+    w('        Raven.Runtime.formatRecord "InputEvent"')
+    w('            [ "Type", this.Type.ToString();')
+    w('              "Window", this.Window.ToString();')
+    w('              "Target", this.Target.ToString();')
+    w('              "X", this.X.ToString();')
+    w('              "Y", this.Y.ToString();')
+    w('              "LocalX", this.LocalX.ToString();')
+    w('              "LocalY", this.LocalY.ToString();')
+    w('              "DeltaX", this.DeltaX.ToString();')
+    w('              "DeltaY", this.DeltaY.ToString();')
+    w('              "WheelX", this.WheelX.ToString();')
+    w('              "WheelY", this.WheelY.ToString();')
+    w('              "Button", this.Button.ToString();')
+    w('              "Clicks", this.Clicks.ToString();')
+    w('              "Key", this.Key.ToString();')
+    w('              "Modifiers", this.Modifiers.ToString();')
+    w('              "Repeat", Raven.Runtime.formatBool this.Repeat;')
+    w('              "Codepoint", this.Codepoint.ToString();')
+    w('              "WheelPrecise", Raven.Runtime.formatBool this.WheelPrecise ]')
     w("")
     return "\n".join(out).rstrip() + "\n"
 
@@ -710,8 +843,8 @@ FS_OBSOLETE_OVERRIDES = {
 }
 
 TYPE_ALIASES = {
-    "core": [("InitDesc", "CoreImpl"), ("MemoryStats", "CoreImpl")],
-    "window": [("FrameStats", "WindowImpl")],
+    "core": [("InitDesc", "Raven.Types"), ("MemoryStats", "Raven.Types")],
+    "window": [("FrameStats", "Raven.Types")],
 }
 
 # Hand-written modules whose C functions take structures the generic wrapper
@@ -854,6 +987,97 @@ FS_BUFFER_FUNCTIONS = {
     entry["raw"]
     for entries in FS_BUFFER_WRAPPERS.values()
     for entry in entries
+}
+
+# Additive ReadOnlySpan<byte> entry points for the image/font paths. F# module
+# values cannot be overloaded (unlike C# methods), so these use distinct Span
+# names while keeping the byte[] API source and binary compatible.
+FS_SPAN_WRAPPERS = {
+    "resources": [
+        {
+            "raw": "Rfont_create",
+            "name": "fontCreateSpan",
+            "signature": "(data: ReadOnlySpan<byte>) : Result<Raven.Types.Font, RavenError>",
+            "body": [
+                "        Runtime.withReadOnlySpan data (fun data_ptr data_len ->",
+                "            let raw_value = R.Rfont_create(data_ptr, data_len)",
+                "            if raw_value = R.R_INVALID_ID then",
+                "                Error (Raven.Error.lastOr \"Rfont_create\")",
+                "            else Ok (Raven.Types.Font.FromRaw raw_value)",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rtexture_create",
+            "name": "textureCreateSpan",
+            "signature": "(data: ReadOnlySpan<byte>) : Result<Raven.Types.Texture, RavenError>",
+            "body": [
+                "        Runtime.withReadOnlySpan data (fun data_ptr data_len ->",
+                "            let raw_value = R.Rtexture_create(data_ptr, data_len)",
+                "            if raw_value = R.R_INVALID_ID then",
+                "                Error (Raven.Error.lastOr \"Rtexture_create\")",
+                "            else Ok (Raven.Types.Texture.FromRaw raw_value)",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rtexture_create_async",
+            "name": "textureCreateAsyncSpan",
+            "signature": "(data: ReadOnlySpan<byte>) : Result<Raven.Types.Texture, RavenError>",
+            "body": [
+                "        Runtime.withReadOnlySpan data (fun data_ptr data_len ->",
+                "            let raw_value = R.Rtexture_create_async(data_ptr, data_len)",
+                "            if raw_value = R.R_INVALID_ID then",
+                "                Error (Raven.Error.lastOr \"Rtexture_create_async\")",
+                "            else Ok (Raven.Types.Texture.FromRaw raw_value)",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rimage_decode_info",
+            "name": "imageDecodeInfoSpan",
+            "signature": "(data: ReadOnlySpan<byte>) : bool * int * int * int * int",
+            "body": [
+                "        Runtime.withReadOnlySpan data (fun data_ptr data_len ->",
+                "            let mutable out_width = 0",
+                "            let mutable out_height = 0",
+                "            let mutable out_frame_count = 0",
+                "            let mutable out_loop_count = 0",
+                "            let raw_value = R.Rimage_decode_info(data_ptr, data_len, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height, NativePtr.toNativeInt &&out_frame_count, NativePtr.toNativeInt &&out_loop_count)",
+                "            (raw_value <> 0), out_width, out_height, out_frame_count, out_loop_count",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rimage_decode",
+            "name": "imageDecodeSpan",
+            "signature": "(data: ReadOnlySpan<byte>) : Raven.Types.Pixels voption",
+            "body": [
+                "        Runtime.withReadOnlySpan data (fun data_ptr data_len ->",
+                "            let mutable out_width = 0",
+                "            let mutable out_height = 0",
+                "            let raw_value = R.Rimage_decode(data_ptr, data_len, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)",
+                "            Buffers.pixels raw_value out_width out_height",
+                "        )",
+            ],
+        },
+        {
+            "raw": "Rimage_decode_frame",
+            "name": "imageDecodeFrameSpan",
+            "signature": "(data: ReadOnlySpan<byte>) (frame: int) : (Raven.Types.Pixels * float) voption",
+            "body": [
+                "        Runtime.withReadOnlySpan data (fun data_ptr data_len ->",
+                "            let mutable out_width = 0",
+                "            let mutable out_height = 0",
+                "            let mutable out_delay = 0.0",
+                "            let raw_value = R.Rimage_decode_frame(data_ptr, data_len, frame, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height, NativePtr.toNativeInt &&out_delay)",
+                "            match Buffers.pixels raw_value out_width out_height with",
+                "            | ValueSome pixels -> ValueSome (pixels, out_delay)",
+                "            | ValueNone -> ValueNone",
+                "        )",
+            ],
+        },
+    ],
 }
 
 # The typed event subscriptions of the idiomatic layer. Every entry pins the
@@ -2912,7 +3136,7 @@ def emit_idiomatic(api):
             if wrapper["raw_name"] == "Rtree_item_destroy":
                 raise ValueError("Rtree_item_destroy must be a hand override (treeItemDestroy)")
         overrides = FS_OVERRIDES.get(file, set())
-        buffers = FS_BUFFER_WRAPPERS.get(file, [])
+        buffers = FS_BUFFER_WRAPPERS.get(file, []) + FS_SPAN_WRAPPERS.get(file, [])
         aliases = FS_MODULE_ALIASES.get(file, [])
         if not wrappers and not overrides and not buffers and not aliases:
             continue
@@ -3099,7 +3323,7 @@ def emit_events(api):
         w("    let private release (subscription: IDisposable) =")
         w("        try subscription.Dispose()")
         w("        with error ->")
-        w("            Console.Error.WriteLine(sprintf \"raven: event subscription release: %s\" error.Message)")
+        w("            Console.Error.WriteLine($\"raven: event subscription release: {error.Message}\")")
         w("")
         w("    let private remember (packed: uint64) (event: string) =")
         w("        match handleKeys.TryGetValue packed with")
@@ -3220,7 +3444,7 @@ def emit_events(api):
     w("    let private release (subscription: IDisposable) =")
     w("        try subscription.Dispose()")
     w("        with error ->")
-    w("            Console.Error.WriteLine(sprintf \"raven: event subscription release: %s\" error.Message)")
+    w("            Console.Error.WriteLine($\"raven: event subscription release: {error.Message}\")")
     w("")
     w("    let isCurrent (event: string) (token: obj) =")
     w("        lock gate (fun () ->")

@@ -15,3 +15,13 @@
  (alias runtest)
  (enabled_if (<> %{env:RAVEN_LIBRARY=} ""))
  (action (run ./test_raven.exe)))
+
+(executable
+ (name loader_probe)
+ (modules loader_probe)
+ (libraries raven-gui))
+
+(rule
+ (alias runtest)
+ (deps loader_probe.exe loader_failure_test.sh)
+ (action (run bash %{dep:loader_failure_test.sh} %{dep:loader_probe.exe})))

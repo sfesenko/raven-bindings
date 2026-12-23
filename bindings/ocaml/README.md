@@ -376,8 +376,19 @@ Typed handle declarations and the private `Internal_handles` module (handle
 packing, session epoch, destroyed sets and validity helpers) are generated from
 one shared handle metadata table; `Internal` includes that module and keeps the
 lifecycle and event machinery.
-Hot paths use generated C stubs that release the OCaml runtime lock, so Raven’s
-error callback can call back into OCaml.
+Hot paths use generated C stubs that release the OCaml runtime lock across
+every Raven call, so Raven’s error, frame and worker callbacks can call back into
+OCaml without deadlocking. Input texts are copied under the lock before the call
+and returned borrowed texts are copied after the lock is reacquired.
+
+The dynamic loader checks `Rget_version()` against the generated header version
+constants at load time and reports the expected version and `RAVEN_LIBRARY`
+guidance on a mismatch. `Raven_common.Helpers.text` copies returned texts using
+C `strlen`; string/float argument buffers are retained with
+`Sys.opaque_identity` while a C call runs. The static build generates call-site
+casts to the header pointer types (so `-Wno-incompatible-pointer-types` is no
+longer used) and `layout_check.ml` emits `_Static_assert` checks for
+`sizeof`/`offsetof` of every Ctypes structure view against `Raven.h`.
 
 The raw layer is the performance fallback. Typed wrappers are tail calls or one
 conversion; they do not copy texts or allocate handles.
@@ -390,9 +401,10 @@ The static implementation keeps direct C stubs for the hot calls:
 `Rlabel_get_text`, `Rlabel_set_text`, `Rwindow_get_title`,
 `Rwindow_set_title`, `Rget_version`, `Raction_unbind`, `Rwidget_create`,
 `Rwidget_destroy`, `Rwidget_find`, `Rslider_set_value`,
-`Rslider_get_value` and `Raction_fire`. Direct stubs handle `rid`, `int`,
-`float`, `bool`, enums, and non-null text values, copying text arguments
-into C memory before releasing the runtime lock. Other static calls go
+`Rslider_get_value` and `Raction_fire`. A direct stub with a text argument
+copies the OCaml string inside the same C stub before releasing the runtime
+lock (one external crossing instead of copy/set/free); direct stubs handle
+`rid`, `int`, `float`, `bool`, enums and non-null texts. Other static calls go
 through Cstubs with the same generated API; the dynamic implementation
 remains Ctypes/Cstubs-based.
 

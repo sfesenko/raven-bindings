@@ -68,7 +68,7 @@ module internal UiDispatcher =
                             && Runtime.currentSessionSerialUnsafe () = serial
                     with error ->
                         Console.Error.WriteLine(
-                            sprintf "raven: post to UI thread: %s" error.Message))
+                            $"raven: post to UI thread: {error.Message}"))
             // Only drop the root when Rtask_post did not queue the callback;
             // a submitted task stays rooted (and no-ops by serial) until the
             // successful shutdown cleanup clears posted.
@@ -101,7 +101,7 @@ module internal UiDispatcher =
 /// A registration the binding retains for Raven: the keep-alive object roots
 /// the delegate that Raven holds, and Dispose releases both exactly once.
 [<Sealed>]
-type Subscription private (handlePacked: uint64, keepAlive: obj, unbind: unit -> unit) =
+type internal Subscription private (handlePacked: uint64, keepAlive: obj, unbind: unit -> unit) =
     // Every live subscription is rooted here until it is released, so the
     // delegate handed to Raven cannot be collected behind its back.
     static let active = HashSet<Subscription>()
@@ -116,7 +116,7 @@ type Subscription private (handlePacked: uint64, keepAlive: obj, unbind: unit ->
                 try subscription.Dispose()
                 with error ->
                     Console.Error.WriteLine(
-                        sprintf "raven: subscription cleanup: %s" error.Message))
+                        $"raven: subscription cleanup: {error.Message}"))
 
     let mutable keepAlive = keepAlive
     // 0 = active, 1 = release queued for the UI thread, 2 = released.

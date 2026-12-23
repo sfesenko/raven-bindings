@@ -4,28 +4,37 @@ namespace CounterElmish
 open Raven
 open Raven.Types
 
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type Ui =
     { Count: WidgetRef
       Increment: WidgetRef
       Volume: WidgetRef
       Status: WidgetRef }
+    override this.ToString() =
+        "Ui { " + "Count = " + this.Count.Name + "; " + "Increment = " + this.Increment.Name + "; " + "Volume = " + this.Volume.Name + "; " + "Status = " + this.Status.Name + " }"
 
 module Ui =
     let mount (window: Window) : Result<Ui, string list> =
-        let missing =
-            [
+        let found =
+            [|
                 "count", Widget.find (Raven.Types.WindowTarget window) "count"
                 "increment", Widget.find (Raven.Types.WindowTarget window) "increment"
                 "volume", Widget.find (Raven.Types.WindowTarget window) "volume"
                 "status", Widget.find (Raven.Types.WindowTarget window) "status"
-            ]
-            |> List.choose (fun (name, found) -> if found.IsNone then Some name else None)
-
+            |]
+        let missing =
+            found
+            |> Array.choose (fun (name, found) -> if found.IsNone then Some name else None)
+            |> Array.toList
         if not missing.IsEmpty then
             Result.Error missing
         else
+            let resolve name found =
+                match found with
+                | ValueSome widget -> WidgetRef(window, name, widget)
+                | ValueNone -> invalidOp $"Raven widget '{name}' was not found"
             Ok
-                { Count = WidgetRef(window, "count")
-                  Increment = WidgetRef(window, "increment")
-                  Volume = WidgetRef(window, "volume")
-                  Status = WidgetRef(window, "status") }
+                { Count = resolve "count" (snd found.[0])
+                  Increment = resolve "increment" (snd found.[1])
+                  Volume = resolve "volume" (snd found.[2])
+                  Status = resolve "status" (snd found.[3]) }

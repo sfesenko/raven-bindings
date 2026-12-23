@@ -8,14 +8,63 @@ open System.Runtime.InteropServices
 open FSharp.NativeInterop
 open Raven.Types
 
+/// Keeps one UTF-8 copy of the text drawn by a custom painter. The cache is
+/// owned by the paint subscription; its native copy is freed when the
+/// subscription is disposed after the callback leaves the stack.
+[<Sealed>]
+type internal PaintTextCache() =
+    let mutable text : string = null
+    let mutable pointer : nativeint = 0n
+    let mutable active = 0
+    let mutable disposePending = false
+
+    let freePointer () =
+        if pointer <> 0n then
+            Marshal.FreeCoTaskMem pointer
+            pointer <- 0n
+
+    member _.Enter() = active <- active + 1
+
+    member _.Exit() =
+        active <- active - 1
+        if active = 0 && disposePending then
+            disposePending <- false
+            freePointer()
+
+    member _.Pointer(value: string) : nativeint =
+        if isNull value then 0n
+        elif String.Equals(text, value, StringComparison.Ordinal) then pointer
+        else
+            freePointer()
+            text <- value
+            pointer <- Marshal.StringToCoTaskMemUTF8 value
+            pointer
+
+    member _.Retire() =
+        disposePending <- true
+        text <- null
+        if active = 0 then
+            disposePending <- false
+            freePointer()
+
+    interface IDisposable with
+        member this.Dispose() = this.Retire()
+
+module private NativeDraw =
+    [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdraw_text", ExactSpelling = true)>]
+    extern unit DrawTextUtf8(nativeint painter, uint32 font, float32 size, float32 x, float32 y, nativeint text, float32 r, float32 g, float32 b, float32 a)
+
 /// Draws into a widget: the immediate-mode painter Raven hands to a custom
 /// paint callback. A Painter is valid only while that callback runs; do not
-/// store it or use it from another thread.
+/// store it or use it from another thread. Drawing trusts the caller's live
+/// handles: checks run only in debug builds, never in release hot paths.
 [<Struct>]
 type Painter =
     val private pointer : nativeint
+    val private textCache : PaintTextCache
 
-    internal new(pointer: nativeint) = { pointer = pointer }
+    internal new(pointer: nativeint, textCache: PaintTextCache) =
+        { pointer = pointer; textCache = textCache }
 
     /// Filled rectangle with rounded corners (radius 0 = sharp).
     member this.Rect(rect: Rect, radius: float32, color: Color) : unit =
@@ -61,25 +110,38 @@ type Painter =
 
     /// Texture stretched over [rect], multiplied by [tint].
     member this.Image(texture: Texture, rect: Rect, tint: Color) : unit =
-        if texture.IsCurrent then
-            Raw.Rdraw_image(
-                this.pointer, texture.Value,
-                rect.X, rect.Y, rect.Width, rect.Height,
-                tint.R, tint.G, tint.B, tint.A)
+#if DEBUG
+        if not texture.IsCurrent then
+            raise (InvalidOperationException("Painter.Image: stale texture handle"))
+#endif
+        Raw.Rdraw_image(
+            this.pointer, texture.Value,
+            rect.X, rect.Y, rect.Width, rect.Height,
+            tint.R, tint.G, tint.B, tint.A)
 
-    /// One line of text at (x, y); a missing font uses the theme font.
+    /// One line of text at (x, y); a missing font uses the theme font. The
+    /// UTF-8 copy is cached by the paint subscription.
     member this.Text(font: Font option, size: float32, x: float32, y: float32,
                      text: string, color: Color) : unit =
+#if DEBUG
         match font with
-        | Some font when not font.IsCurrent -> ()
-        | _ ->
-            let fontId =
-                match font with
-                | Some font -> font.Value
-                | None -> Raw.R_INVALID_ID
-            Raw.Rdraw_text(
-                this.pointer, fontId, size, x, y, text,
-                color.R, color.G, color.B, color.A)
+        | Some font when not font.IsCurrent ->
+            raise (InvalidOperationException("Painter.Text: stale font handle"))
+        | _ -> ()
+#endif
+        let fontId =
+            match font with
+            | Some font -> font.Value
+            | None -> Raw.R_INVALID_ID
+        let textPointer =
+#if DEBUG
+            if isNull this.textCache then
+                raise (InvalidOperationException("Painter.Text: no paint cache"))
+#endif
+            this.textCache.Pointer text
+        NativeDraw.DrawTextUtf8(
+            this.pointer, fontId, size, x, y, textPointer,
+            color.R, color.G, color.B, color.A)
 
     /// Restricts the following drawing to [rect] until PopClip.
     member this.PushClip(rect: Rect) : unit =
@@ -100,7 +162,7 @@ module private CustomTokens =
     let private release (subscription: IDisposable) =
         try subscription.Dispose ()
         with error ->
-            Console.Error.WriteLine(sprintf "raven: custom subscription release: %s" error.Message)
+            Console.Error.WriteLine($"raven: custom subscription release: {error.Message}")
 
     let private remember (packed: uint64) (event: string) =
         match handleKeys.TryGetValue packed with
@@ -210,10 +272,13 @@ module Custom =
         if not widget.IsCurrent then
             Subscription.Create(null, fun () -> ()) :> IDisposable
         else
+            let textCache = new PaintTextCache()
             let callback =
                 Raw.PaintCallback(fun _widget painter width height _user_data ->
                     Runtime.protect "custom paint" (fun () ->
-                        handler (Painter painter) (width) (height)))
+                        textCache.Enter()
+                        try handler (Painter(painter, textCache)) (width) (height)
+                        finally textCache.Exit()))
             let token = callback :> obj
             // Keep the old subscription rooted until the native replacement
             // returns, then swap the managed token and release the old one.
@@ -221,10 +286,13 @@ module Custom =
             CustomTokens.rebind widget "paint" token
             let subscription =
                 Subscription.CreateForHandle(widget.Packed, token, fun () ->
-                    if CustomTokens.isCurrent widget "paint" token then
-                        if widget.IsCurrent then
-                            Raw.Rcustom_set_paint_callback(widget.Value, null, 0n)
-                        CustomTokens.remove widget "paint" token |> ignore)
+                    try
+                        if CustomTokens.isCurrent widget "paint" token then
+                            if widget.IsCurrent then
+                                Raw.Rcustom_set_paint_callback(widget.Value, null, 0n)
+                            CustomTokens.remove widget "paint" token |> ignore
+                    finally
+                        (textCache :> IDisposable).Dispose())
             CustomTokens.attach widget "paint" token subscription
             subscription :> IDisposable
 

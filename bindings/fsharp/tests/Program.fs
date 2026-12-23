@@ -1,9 +1,11 @@
 module Raven.FSharp.Tests
 
 open System
+open System.Diagnostics
 open System.IO
 open System.Reflection
 open System.Runtime.InteropServices
+open System.Threading
 open Raven
 open Raven.Types
 
@@ -445,8 +447,65 @@ let runCrossBindingFixtures () =
          && rawErrorCode = "RVN_ERROR_UNKNOWN"
          && rawSeverity = "RVN_SEVERITY_UNKNOWN")
 
+
+let resolverProbePasses () =
+    let processPath = Environment.ProcessPath
+    if isNull processPath then false else
+    let start = ProcessStartInfo()
+    start.FileName <- processPath
+    if String.Equals(Path.GetFileNameWithoutExtension processPath, "dotnet",
+                      StringComparison.OrdinalIgnoreCase) then
+        start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location)
+    start.ArgumentList.Add("--resolver-probe")
+    start.RedirectStandardOutput <- true
+    start.RedirectStandardError <- true
+    start.UseShellExecute <- false
+    start.Environment["RAVEN_LIBRARY"] <- "/missing/libraven.so"
+    start.Environment["RAVEN_LIB_DIR"] <- "/missing/raven"
+    start.Environment.Remove "LD_LIBRARY_PATH" |> ignore
+    start.Environment.Remove "DYLD_LIBRARY_PATH" |> ignore
+    start.Environment.Remove "DYLD_FALLBACK_LIBRARY_PATH" |> ignore
+    if OperatingSystem.IsWindows() then
+        start.Environment.Remove "PATH" |> ignore
+    use child =
+        match Process.Start start with
+        | null -> failwith "could not start the resolver probe"
+        | started -> started
+    let output = child.StandardOutput.ReadToEnd()
+    let error = child.StandardError.ReadToEnd()
+    child.WaitForExit()
+    child.ExitCode = 0
+    && output.Contains "/missing/libraven.so"
+    && output.Contains "RAVEN_LIBRARY=/missing/libraven.so"
+    && output.Contains "RAVEN_LIB_DIR=/missing/raven"
+    && output.Contains "libraven"
+    && output.Contains "Tried:"
+    && error = ""
+
+let runResolverProbe () =
+    try
+        Core.getVersion() |> ignore
+        Console.Error.WriteLine "resolver probe unexpectedly loaded Raven"
+        2
+    with :? DllNotFoundException as error ->
+        let message = error.Message
+        if message.Contains "/missing/libraven.so"
+           && message.Contains "/missing/raven"
+           && message.Contains "RAVEN_LIBRARY=/missing/libraven.so"
+           && message.Contains "RAVEN_LIB_DIR=/missing/raven"
+           && message.Contains "libraven"
+           && message.Contains "Tried:" then
+            Console.WriteLine message
+            Console.Out.Flush()
+            0
+        else
+            Console.Error.WriteLine message
+            1
+
 [<EntryPoint>]
-let main _ =
+let main args =
+    if args.Length = 1 && args[0] = "--resolver-probe" then
+        Environment.Exit(runResolverProbe ())
     check "version" (not (String.IsNullOrEmpty(Core.getVersion())))
 
     runReflectionChecks ()
@@ -2038,12 +2097,24 @@ let main _ =
             Widget.destroy first
             let second = makeLabel "ref.status"
             check "WidgetRef refreshes a stale handle" (reference.Get().Value = second.Value)
+            Raven.Raw.Rwidget_destroy second.Value
+            let third = makeLabel "ref.status"
+            check "WidgetRef refreshes after a native destroy"
+                (reference.Get().Value = third.Value)
 
             let missing = WidgetRef(window, "ref.missing")
             check "WidgetRef.TryGet missing" (missing.TryGet().IsNone)
             check "WidgetRef.Get missing throws"
                 (try missing.Get() |> ignore; false
-                 with :? InvalidOperationException -> true))
+                 with :? InvalidOperationException -> true)
+
+            let mutable offThreadRaised = false
+            let worker = Thread(fun () ->
+                try reference.Get() |> ignore
+                with :? InvalidOperationException -> offThreadRaised <- true)
+            worker.Start()
+            worker.Join()
+            check "WidgetRef.Get off the UI thread raises" offThreadRaised)
 
         check "number action with an empty name is an error"
             ((Action.bindNumber "" (fun _ -> ())).IsError)
@@ -2413,6 +2484,8 @@ let main _ =
 
         withMountedWidget WidgetType.Custom "custom.paint" (fun widget ->
             let mutable paints = 0
+            let textForFrame frame =
+                if frame % 2 = 0 then "paint" else "paint " + frame.ToString()
             let subscribe () =
                 Custom.onPaint widget (fun painter width height ->
                     // Every method must reach the raw draw functions; the
@@ -2425,7 +2498,7 @@ let main _ =
                     painter.Line(0.0f, 0.0f, width, height, 1.0f, color)
                     painter.Curve(0.0f, 0.0f, 1.0f, 0.0f, 2.0f, 3.0f, 4.0f, 4.0f, 1.0f, color)
                     painter.Triangle(0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, color)
-                    painter.Text(None, 12.0f, 0.0f, 12.0f, "paint", color)
+                    painter.Text(None, 12.0f, 0.0f, 12.0f, textForFrame paints, color)
                     painter.PushClip(rect)
                     painter.PopClip()
                     paints <- paints + 1)
@@ -4809,6 +4882,79 @@ let main _ =
                 (DestroyImpl.stateCounts () = (0, 0))
             check "shutdown after race tests leaves Raven stopped"
                 (not (Core.isInitialized()))
+
+            // Stack-backed UTF-8/byte helpers and resolver diagnostics.
+            let shortUtf8 =
+                Runtime.withUtf8 "héllo" (fun pointer ->
+                    pointer <> 0n && Marshal.PtrToStringUTF8 pointer = "héllo")
+            check "withUtf8 short string round-trips" shortUtf8
+            let longText = String.replicate 700 "é"
+            let longUtf8 =
+                Runtime.withUtf8 longText (fun pointer ->
+                    pointer <> 0n && Marshal.PtrToStringUTF8 pointer = longText)
+            check "withUtf8 long string round-trips" longUtf8
+            let smallBytes = [| 1uy; 2uy; 3uy |]
+            let smallPinned =
+                Runtime.withPinned smallBytes (fun pointer length ->
+                    pointer <> 0n && length = 3un
+                    && Marshal.ReadByte(pointer, 0) = 1uy
+                    && Marshal.ReadByte(pointer, 2) = 3uy)
+            check "withPinned small buffer copies and reports length" smallPinned
+            let spanData = [| 9uy; 8uy; 7uy; 6uy |]
+            let spanSlice = ReadOnlySpan<byte>(spanData, 1, 2)
+            let spanResult =
+                Runtime.withReadOnlySpan spanSlice (fun pointer length ->
+                    length = 2un && Marshal.ReadByte(pointer, 0) = 8uy
+                    && Marshal.ReadByte(pointer, 1) = 7uy)
+            check "withReadOnlySpan pins/copies a slice" spanResult
+            let diagnostic =
+                Runtime.resolverFailure "raven"
+                    [ ("/missing/libraven.so", "DllNotFoundException: no such file") ]
+            check "resolver failure names candidates and environment"
+                (diagnostic.Contains "/missing/libraven.so"
+                 && diagnostic.Contains "RAVEN_LIBRARY"
+                 && diagnostic.Contains "RAVEN_LIB_DIR")
+            check "DllImport resolver failure names every candidate in a fresh process"
+                (resolverProbePasses ())
+            let error = {
+                Code = ErrorCode.Known Raven.Types.Error.ErrorInvalidValue
+                Severity = ErrorSeverity.Known Raven.Types.Severity.Warning
+                Detail = "bad file"
+            }
+            let errorText = error.ToString()
+            check "RavenError.ToString includes its values"
+                (errorText.Contains "ErrorInvalidValue"
+                 && errorText.Contains "Warning"
+                 && errorText.Contains "bad file")
+            let filter = { Name = "Images"; Patterns = "*.png" }
+            let filterText = filter.ToString()
+            check "record ToString includes its fields"
+                (filterText.Contains "Images" && filterText.Contains "*.png")
+            let unknownText = (ErrorCode.Unknown 999).ToString()
+            check "union ToString includes its payload"
+                (unknownText.Contains "Unknown" && unknownText.Contains "999")
+            let colorText = { Color.R = 0.5f; G = 0.25f; B = 0.0f; A = 1.0f }.ToString()
+            check "struct ToString includes its fields"
+                (colorText.Contains "Color" && colorText.Contains "0.5")
+            let handleWindow = Window.FromRaw 7u
+            let handleWidget = Widget.FromRaw 8u
+            let windowTargetText = (WindowTarget handleWindow).ToString()
+            let widgetTargetText = (WidgetTarget handleWidget).ToString()
+            check "nested handle ToString includes the raw id"
+                (windowTargetText.Contains "Window(0x00000007)"
+                 && widgetTargetText.Contains "Widget(0x00000008)")
+            let dialog : FileDialogDesc =
+                { Parent = Some handleWindow
+                  Title = None
+                  Directory = None
+                  FileName = None
+                  Filters = []
+                  DefaultExtension = None
+                  Flags = enum<FileDialogFlags> 0 }
+            let dialogText = dialog.ToString()
+            check "option ToString includes the nested handle"
+                (dialogText.Contains "Parent = Some Window(0x00000007)"
+                 && dialogText.Contains "Filters = []")
 
             if initPhase1 () then begin
                 check "DestroyImpl state stays cleared after re-init"

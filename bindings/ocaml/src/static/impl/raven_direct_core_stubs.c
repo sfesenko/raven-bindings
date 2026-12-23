@@ -22,37 +22,28 @@ CAMLprim value caml_raven_direct_core__rget_version(value unit)
 CAMLprim value caml_raven_direct_core__raction_unbind(value name)
 {
   CAMLparam1(name);
-  const char* name_value = (const char*)(intnat)Nativeint_val(name);
+  size_t name_value_length = caml_string_length(name);
+  char *name_value = caml_stat_alloc(name_value_length + 1);
+  memcpy(name_value, String_val(name), name_value_length);
+  name_value[name_value_length] = '\0';
   caml_enter_blocking_section();
   Raction_unbind(name_value);
   caml_leave_blocking_section();
+  caml_stat_free(name_value);
   CAMLreturn(Val_unit);
 }
 
 CAMLprim value caml_raven_direct_core__raction_fire(value name, value sender)
 {
   CAMLparam2(name, sender);
-  const char* name_value = (const char*)(intnat)Nativeint_val(name);
+  size_t name_value_length = caml_string_length(name);
+  char *name_value = caml_stat_alloc(name_value_length + 1);
+  memcpy(name_value, String_val(name), name_value_length);
+  name_value[name_value_length] = '\0';
   uint32_t sender_value = Uint32_val(sender);
   caml_enter_blocking_section();
   Raction_fire(name_value, sender_value);
   caml_leave_blocking_section();
-  CAMLreturn(Val_unit);
-}
-
-CAMLprim value caml_raven_direct_core__copy(value text)
-{
-  CAMLparam1(text);
-  size_t length = caml_string_length(text);
-  char *copy = caml_stat_alloc(length + 1);
-  memcpy(copy, String_val(text), length);
-  copy[length] = '\0';
-  CAMLreturn(caml_copy_nativeint((intnat)copy));
-}
-
-CAMLprim value caml_raven_direct_core__free(value copy)
-{
-  CAMLparam1(copy);
-  caml_stat_free((void*)(intnat)Nativeint_val(copy));
+  caml_stat_free(name_value);
   CAMLreturn(Val_unit);
 }

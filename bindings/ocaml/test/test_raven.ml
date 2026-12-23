@@ -115,6 +115,39 @@ let () =
 
   (* The idiomatic API: handles, typed enums, options and results. *)
   check "get_version is a string" (String.length (Core.get_version ()) > 0);
+  let expected_version =
+    Printf.sprintf "%d.%d.%d"
+      Raven_common.Types.raven_version_major
+      Raven_common.Types.raven_version_minor
+      Raven_common.Types.raven_version_patch
+  in
+  let api_version = Raven_common.Types.raven_api_version in
+  check "library version matches the headers"
+    (try
+       Raven_common.Helpers.validate_version
+         ~expected:expected_version ~api:api_version (Core.get_version ());
+       true
+     with Failure _ -> false);
+  check "version mismatch reports ABI guidance"
+    (try
+       Raven_common.Helpers.validate_version
+         ~expected:expected_version ~api:api_version "9.9.9";
+       false
+     with Failure message ->
+       contains_substring message "ABI mismatch"
+       && contains_substring message expected_version
+       && contains_substring message "RAVEN_LIBRARY");
+  check "with_c_string keeps its copy across a compaction"
+    (Raven_common.Helpers.with_c_string "hello" (fun pointer ->
+         Gc.full_major ();
+         Gc.compact ();
+         Ctypes.string_from_ptr pointer ~length:5 = "hello"));
+  check "with_floats keeps its copy across a compaction"
+    (Raven_common.Helpers.with_floats [| 1.5; 2.5 |] (fun pointer ->
+         Gc.full_major ();
+         Gc.compact ();
+         let open Ctypes in
+         !@ pointer = 1.5 && !@ (pointer +@ 1) = 2.5));
   check "draw_frame runs" (Core.draw_frame () = true);
   check "is_running is a bool" (Core.is_running () = true);
   check "widget find of an unknown name is None"
@@ -2138,6 +2171,20 @@ let () =
   Gc.compact ();
   Raw.Window.rwindow_set_title Raw.Types.r_invalid_id "no such window";
   check "error callback fires after a major GC" (!errors > 0);
+  Error.set_callback None;
+  (* A text-returning call can report an error through the callback before
+     returning: its C call must release the runtime lock, or the callback
+     cannot re-enter OCaml. *)
+  let reentered = ref 0 in
+  Error.set_callback (Some (fun _error -> incr reentered));
+  let missing_text = Raw.Controls.rlabel_get_text Raw.Types.r_invalid_id in
+  check "borrowed-text call re-enters the error callback"
+    (!reentered > 0 && missing_text = "");
+  Error.set_callback (Some (fun _error -> incr reentered));
+  let before = !reentered in
+  let missing_plain = Raw.Controls.rlabel_get_plain_text Raw.Types.r_invalid_id in
+  check "stub borrowed-text call re-enters the error callback"
+    (!reentered > before && missing_plain = "");
   Error.set_callback None;
 
   (* Error callbacks may run on worker threads while the handler is replaced

@@ -4,6 +4,7 @@ namespace WidgetFactory
 open Raven
 open Raven.Types
 
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type Ui =
     { Page1Tree: WidgetRef
       Page1Status: WidgetRef
@@ -55,11 +56,13 @@ type Ui =
       DockLog: WidgetRef
       DockTools: WidgetRef
       Toast: WidgetRef }
+    override this.ToString() =
+        "Ui { " + "Page1Tree = " + this.Page1Tree.Name + "; " + "Page1Status = " + this.Page1Status.Name + "; " + "Page1Open = " + this.Page1Open.Name + "; " + "Page1Record = " + this.Page1Record.Name + "; " + "Page1Lock = " + this.Page1Lock.Name + "; " + "Page1First = " + this.Page1First.Name + "; " + "Page1Last = " + this.Page1Last.Name + "; " + "Page1Address = " + this.Page1Address.Name + "; " + "Page1FormStatus = " + this.Page1FormStatus.Name + "; " + "Page1Picture = " + this.Page1Picture.Name + "; " + "Page1People = " + this.Page1People.Name + "; " + "Page1Preview = " + this.Page1Preview.Name + "; " + "Page1Color = " + this.Page1Color.Name + "; " + "Page2Zoom = " + this.Page2Zoom.Name + "; " + "Page2Languages = " + this.Page2Languages.Name + "; " + "Page2RowSwitch = " + this.Page2RowSwitch.Name + "; " + "Page2RowSlider = " + this.Page2RowSlider.Name + "; " + "Page2RowSpin = " + this.Page2RowSpin.Name + "; " + "Page2RowColor = " + this.Page2RowColor.Name + "; " + "Page2RowCheck = " + this.Page2RowCheck.Name + "; " + "Page2Menu = " + this.Page2Menu.Name + "; " + "Page2Toolbar = " + this.Page2Toolbar.Name + "; " + "Page2PreviewButton = " + this.Page2PreviewButton.Name + "; " + "Page2Text = " + this.Page2Text.Name + "; " + "Page2PreviewScroll = " + this.Page2PreviewScroll.Name + "; " + "Page2Preview = " + this.Page2Preview.Name + "; " + "Page2Status = " + this.Page2Status.Name + "; " + "Page2Date = " + this.Page2Date.Name + "; " + "Page3ToggleA = " + this.Page3ToggleA.Name + "; " + "Page3ToggleB = " + this.Page3ToggleB.Name + "; " + "Page3SpinA = " + this.Page3SpinA.Name + "; " + "Page3SpinB = " + this.Page3SpinB.Name + "; " + "Page3CheckA = " + this.Page3CheckA.Name + "; " + "Page3CheckB = " + this.Page3CheckB.Name + "; " + "Page3CheckC = " + this.Page3CheckC.Name + "; " + "Page3CheckD = " + this.Page3CheckD.Name + "; " + "Page3CheckE = " + this.Page3CheckE.Name + "; " + "InputStatus = " + this.InputStatus.Name + "; " + "Page3SliderA = " + this.Page3SliderA.Name + "; " + "Page3SliderB = " + this.Page3SliderB.Name + "; " + "Page3Color = " + this.Page3Color.Name + "; " + "Progress = " + this.Progress.Name + "; " + "ProgressStatus = " + this.ProgressStatus.Name + "; " + "Page3Picture = " + this.Page3Picture.Name + "; " + "Page3People = " + this.Page3People.Name + "; " + "DockWelcome = " + this.DockWelcome.Name + "; " + "DockStatus = " + this.DockStatus.Name + "; " + "DockLog = " + this.DockLog.Name + "; " + "DockTools = " + this.DockTools.Name + "; " + "Toast = " + this.Toast.Name + " }"
 
 module Ui =
     let mount (window: Window) : Result<Ui, string list> =
-        let missing =
-            [
+        let found =
+            [|
                 "page1.tree", Widget.find (Raven.Types.WindowTarget window) "page1.tree"
                 "page1.status", Widget.find (Raven.Types.WindowTarget window) "page1.status"
                 "page1.open", Widget.find (Raven.Types.WindowTarget window) "page1.open"
@@ -110,64 +113,71 @@ module Ui =
                 "dock.log", Widget.find (Raven.Types.WindowTarget window) "dock.log"
                 "dock.tools", Widget.find (Raven.Types.WindowTarget window) "dock.tools"
                 "toast", Widget.find (Raven.Types.WindowTarget window) "toast"
-            ]
-            |> List.choose (fun (name, found) -> if found.IsNone then Some name else None)
-
+            |]
+        let missing =
+            found
+            |> Array.choose (fun (name, found) -> if found.IsNone then Some name else None)
+            |> Array.toList
         if not missing.IsEmpty then
             Result.Error missing
         else
+            let resolve name found =
+                match found with
+                | ValueSome widget -> WidgetRef(window, name, widget)
+                | ValueNone -> invalidOp $"Raven widget '{name}' was not found"
             Ok
-                { Page1Tree = WidgetRef(window, "page1.tree")
-                  Page1Status = WidgetRef(window, "page1.status")
-                  Page1Open = WidgetRef(window, "page1.open")
-                  Page1Record = WidgetRef(window, "page1.record")
-                  Page1Lock = WidgetRef(window, "page1.lock")
-                  Page1First = WidgetRef(window, "page1.first")
-                  Page1Last = WidgetRef(window, "page1.last")
-                  Page1Address = WidgetRef(window, "page1.address")
-                  Page1FormStatus = WidgetRef(window, "page1.form.status")
-                  Page1Picture = WidgetRef(window, "page1.picture")
-                  Page1People = WidgetRef(window, "page1.people")
-                  Page1Preview = WidgetRef(window, "page1.preview")
-                  Page1Color = WidgetRef(window, "page1.color")
-                  Page2Zoom = WidgetRef(window, "page2.zoom")
-                  Page2Languages = WidgetRef(window, "page2.languages")
-                  Page2RowSwitch = WidgetRef(window, "page2.row.switch")
-                  Page2RowSlider = WidgetRef(window, "page2.row.slider")
-                  Page2RowSpin = WidgetRef(window, "page2.row.spin")
-                  Page2RowColor = WidgetRef(window, "page2.row.color")
-                  Page2RowCheck = WidgetRef(window, "page2.row.check")
-                  Page2Menu = WidgetRef(window, "page2.menu")
-                  Page2Toolbar = WidgetRef(window, "page2.toolbar")
-                  Page2PreviewButton = WidgetRef(window, "page2.preview.button")
-                  Page2Text = WidgetRef(window, "page2.text")
-                  Page2PreviewScroll = WidgetRef(window, "page2.preview.scroll")
-                  Page2Preview = WidgetRef(window, "page2.preview")
-                  Page2Status = WidgetRef(window, "page2.status")
-                  Page2Date = WidgetRef(window, "page2.date")
-                  Page3ToggleA = WidgetRef(window, "page3.toggle.a")
-                  Page3ToggleB = WidgetRef(window, "page3.toggle.b")
-                  Page3SpinA = WidgetRef(window, "page3.spin.a")
-                  Page3SpinB = WidgetRef(window, "page3.spin.b")
-                  Page3CheckA = WidgetRef(window, "page3.check.a")
-                  Page3CheckB = WidgetRef(window, "page3.check.b")
-                  Page3CheckC = WidgetRef(window, "page3.check.c")
-                  Page3CheckD = WidgetRef(window, "page3.check.d")
-                  Page3CheckE = WidgetRef(window, "page3.check.e")
-                  InputStatus = WidgetRef(window, "input.status")
-                  Page3SliderA = WidgetRef(window, "page3.slider.a")
-                  Page3SliderB = WidgetRef(window, "page3.slider.b")
-                  Page3Color = WidgetRef(window, "page3.color")
-                  Progress = WidgetRef(window, "progress")
-                  ProgressStatus = WidgetRef(window, "progress.status")
-                  Page3Picture = WidgetRef(window, "page3.picture")
-                  Page3People = WidgetRef(window, "page3.people")
-                  DockWelcome = WidgetRef(window, "dock.welcome")
-                  DockStatus = WidgetRef(window, "dock.status")
-                  DockLog = WidgetRef(window, "dock.log")
-                  DockTools = WidgetRef(window, "dock.tools")
-                  Toast = WidgetRef(window, "toast") }
+                { Page1Tree = resolve "page1.tree" (snd found.[0])
+                  Page1Status = resolve "page1.status" (snd found.[1])
+                  Page1Open = resolve "page1.open" (snd found.[2])
+                  Page1Record = resolve "page1.record" (snd found.[3])
+                  Page1Lock = resolve "page1.lock" (snd found.[4])
+                  Page1First = resolve "page1.first" (snd found.[5])
+                  Page1Last = resolve "page1.last" (snd found.[6])
+                  Page1Address = resolve "page1.address" (snd found.[7])
+                  Page1FormStatus = resolve "page1.form.status" (snd found.[8])
+                  Page1Picture = resolve "page1.picture" (snd found.[9])
+                  Page1People = resolve "page1.people" (snd found.[10])
+                  Page1Preview = resolve "page1.preview" (snd found.[11])
+                  Page1Color = resolve "page1.color" (snd found.[12])
+                  Page2Zoom = resolve "page2.zoom" (snd found.[13])
+                  Page2Languages = resolve "page2.languages" (snd found.[14])
+                  Page2RowSwitch = resolve "page2.row.switch" (snd found.[15])
+                  Page2RowSlider = resolve "page2.row.slider" (snd found.[16])
+                  Page2RowSpin = resolve "page2.row.spin" (snd found.[17])
+                  Page2RowColor = resolve "page2.row.color" (snd found.[18])
+                  Page2RowCheck = resolve "page2.row.check" (snd found.[19])
+                  Page2Menu = resolve "page2.menu" (snd found.[20])
+                  Page2Toolbar = resolve "page2.toolbar" (snd found.[21])
+                  Page2PreviewButton = resolve "page2.preview.button" (snd found.[22])
+                  Page2Text = resolve "page2.text" (snd found.[23])
+                  Page2PreviewScroll = resolve "page2.preview.scroll" (snd found.[24])
+                  Page2Preview = resolve "page2.preview" (snd found.[25])
+                  Page2Status = resolve "page2.status" (snd found.[26])
+                  Page2Date = resolve "page2.date" (snd found.[27])
+                  Page3ToggleA = resolve "page3.toggle.a" (snd found.[28])
+                  Page3ToggleB = resolve "page3.toggle.b" (snd found.[29])
+                  Page3SpinA = resolve "page3.spin.a" (snd found.[30])
+                  Page3SpinB = resolve "page3.spin.b" (snd found.[31])
+                  Page3CheckA = resolve "page3.check.a" (snd found.[32])
+                  Page3CheckB = resolve "page3.check.b" (snd found.[33])
+                  Page3CheckC = resolve "page3.check.c" (snd found.[34])
+                  Page3CheckD = resolve "page3.check.d" (snd found.[35])
+                  Page3CheckE = resolve "page3.check.e" (snd found.[36])
+                  InputStatus = resolve "input.status" (snd found.[37])
+                  Page3SliderA = resolve "page3.slider.a" (snd found.[38])
+                  Page3SliderB = resolve "page3.slider.b" (snd found.[39])
+                  Page3Color = resolve "page3.color" (snd found.[40])
+                  Progress = resolve "progress" (snd found.[41])
+                  ProgressStatus = resolve "progress.status" (snd found.[42])
+                  Page3Picture = resolve "page3.picture" (snd found.[43])
+                  Page3People = resolve "page3.people" (snd found.[44])
+                  DockWelcome = resolve "dock.welcome" (snd found.[45])
+                  DockStatus = resolve "dock.status" (snd found.[46])
+                  DockLog = resolve "dock.log" (snd found.[47])
+                  DockTools = resolve "dock.tools" (snd found.[48])
+                  Toast = resolve "toast" (snd found.[49]) }
 
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type UiAction =
     | DockAction
     | Page1Color
@@ -200,6 +210,39 @@ type UiAction =
     | Page3Toggle
     | ProgressAdvance
     | Quit
+    override this.ToString() =
+        match this with
+        | DockAction -> "DockAction"
+        | Page1Color -> "Page1Color"
+        | Page1Form -> "Page1Form"
+        | Page1Lock -> "Page1Lock"
+        | Page1Open -> "Page1Open"
+        | Page1People -> "Page1People"
+        | Page1Record -> "Page1Record"
+        | Page1Tabs -> "Page1Tabs"
+        | Page1Tree -> "Page1Tree"
+        | Page2Button -> "Page2Button"
+        | Page2Date -> "Page2Date"
+        | Page2Menu -> "Page2Menu"
+        | Page2Preview -> "Page2Preview"
+        | Page2Row -> "Page2Row"
+        | Page2Tabs -> "Page2Tabs"
+        | Page2Text -> "Page2Text"
+        | Page2Tree -> "Page2Tree"
+        | Page2ZoomIn -> "Page2ZoomIn"
+        | Page2ZoomOut -> "Page2ZoomOut"
+        | Page3Button -> "Page3Button"
+        | Page3Check -> "Page3Check"
+        | Page3Color -> "Page3Color"
+        | Page3Combo -> "Page3Combo"
+        | Page3People -> "Page3People"
+        | Page3Slider -> "Page3Slider"
+        | Page3Spin -> "Page3Spin"
+        | Page3Tabs -> "Page3Tabs"
+        | Page3Text -> "Page3Text"
+        | Page3Toggle -> "Page3Toggle"
+        | ProgressAdvance -> "ProgressAdvance"
+        | Quit -> "Quit"
 
 module UiAction =
     let name (action: UiAction) : string =

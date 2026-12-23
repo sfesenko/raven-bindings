@@ -1,9 +1,12 @@
 # Raven for LuaJIT
 
 `raven.lua` is the object API (App, Window, Widgets, properties, events and
-actions) built on the generated FFI in `raven.raw`. The shared library is
-loaded from `RAVEN_LIBRARY` when set, otherwise from the system library path
-(`raven` / `libraven.so` / `.dll` as resolved by LuaJIT).
+actions) built on the generated FFI in `raven.raw`. The shared library is loaded from a
+non-empty `RAVEN_LIBRARY`, then from `raven`, `libraven.so`, `libraven.so.0`,
+`libraven.dylib`, `raven.dll` and `libraven.dll`. A load failure lists every
+candidate tried and the underlying error. At load time `Rget_version()` is
+checked against the generated header version; a mismatch fails with an ABI
+message and `RAVEN_LIBRARY` guidance before any wrapper is exposed.
 
 ```sh
 cd bindings/luajit
@@ -42,11 +45,13 @@ accept either a wrapper table or a raw numeric handle id: wrapper arguments are
 checked locally for a live, non-disposed object from the same App session and
 epoch, and are additionally classified by handle kind before any native call
 (normal widget arguments reject `Window` and `TreeItem`; audited
-`tree_item`/`window` parameters accept those kinds). Wrapper validity checks
-(`M.check`) and pruning are local state/epoch checks plus read-only native
-`R*_is_valid` queries; native-only destruction is reconciled by typed subtree
-pruning hooks or by the `App:step` fallback sweep, not by a blanket per-call
-native sweep. `TreeItem` objects expose `id`, `text`, `is_valid()` and
+`tree_item`/`window` parameters accept those kinds). Wrapper validity checks (`M.check`) are local session/epoch/disposed checks;
+explicit `:is_valid()` still performs a read-only native query and retires the
+wrapper when it notices native destruction. Native-only destruction is
+reconciled by typed subtree pruning hooks or by the `App:step` fallback sweep,
+not by a blanket per-call native sweep. Compiled class getter/setter/method
+closures are indexed at build time, so normal property/method access does not
+normalise keys with `gsub` on every lookup. `TreeItem` objects expose `id`, `text`, `is_valid()` and
 `destroy()`.
 
 The hand-written class specs are in `raven/classes.lua`; the generator emits

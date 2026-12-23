@@ -13,13 +13,13 @@ module App =
     let run (desc: Core.InitDesc) (body: unit -> int) : int =
         match Core.init desc with
         | Error error ->
-            eprintfn "raven: Core.init: %s" (Error.toString error)
+            Console.Error.WriteLine($"raven: Core.init: {Error.toString error}")
             1
         | Ok () ->
             try
                 try body ()
                 with error ->
-                    eprintfn "raven: App.run: %s" error.Message
+                    Console.Error.WriteLine($"raven: App.run: {error.Message}")
                     1
             finally
                 Core.shutdown ()

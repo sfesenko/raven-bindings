@@ -26,8 +26,9 @@
 --   while r.Rwait_frame(-1.0) ~= 0 do end
 --   r.Rshutdown()
 --
--- The library is looked for in the RAVEN_LIBRARY environment variable, then
--- where the system looks (raven.dll, libraven.so).
+-- The library is loaded from RAVEN_LIBRARY when it is non-empty, then
+-- from the usual names on Linux, macOS and Windows. A load-time check
+-- refuses a libraven whose Rget_version() does not match these headers.
 
 local ffi = require("ffi")
 
@@ -3129,7 +3130,25 @@ int Rtest_run_script(const char* script, const char* source_name);
 const char* Rtest_get_script_error(void);
 ]]
 
-local library = ffi.load(os.getenv("RAVEN_LIBRARY") or "raven")
+local function load_library()
+	local candidates = {}
+	local explicit = os.getenv("RAVEN_LIBRARY")
+	if explicit and explicit ~= "" then candidates[#candidates + 1] = explicit end
+	for _, name in ipairs({ "raven", "libraven.so", "libraven.so.0",
+		"libraven.dylib", "raven.dll", "libraven.dll" }) do
+		candidates[#candidates + 1] = name
+	end
+	local tried = {}
+	for _, name in ipairs(candidates) do
+		local ok, library = pcall(ffi.load, name)
+		if ok then return library end
+		tried[#tried + 1] = name .. " (" .. tostring(library) .. ")"
+	end
+	error("Raven library not found (set RAVEN_LIBRARY to a matching libraven); tried:\n  "
+		.. table.concat(tried, "\n  ") , 2)
+end
+
+local library = load_library()
 
 -- the constants of the headers that are not enumerations
 local constants = {
@@ -3143,6 +3162,23 @@ local constants = {
 	R_COLOR_COUNT = 43,
 	R_METRIC_COUNT = 20,
 }
+
+-- Check the ABI before any wrapper can call a mismatched symbol.
+local ok_version, actual_version = pcall(function()
+	return ffi.string(library.Rget_version())
+end)
+local expected_version = table.concat({
+	tostring(constants.RAVEN_VERSION_MAJOR),
+	tostring(constants.RAVEN_VERSION_MINOR),
+	tostring(constants.RAVEN_VERSION_PATCH),
+}, ".")
+if not ok_version or actual_version == nil then
+	error("Raven: missing or incompatible Rget_version() in the loaded libraven; set RAVEN_LIBRARY to a matching build", 2)
+end
+if actual_version ~= expected_version then
+	error(("Raven library ABI mismatch: loaded Rget_version() = '%s', headers expect '%s' (RAVEN_API_VERSION %s); set RAVEN_LIBRARY to a matching libraven build"):format(
+		tostring(actual_version), expected_version, tostring(constants.RAVEN_API_VERSION)), 2)
+end
 
 -- the enumerations, with their short names (the object API uses those)
 local enums = {

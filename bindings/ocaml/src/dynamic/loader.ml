@@ -17,4 +17,21 @@ let library =
         try Dl.dlopen ~filename:path ~flags:[Dl.RTLD_NOW; Dl.RTLD_GLOBAL]
         with Dl.DL_error message -> open_first ((path ^ " (" ^ message ^ ")") :: tried) rest
   in
-  open_first [] (candidates ())
+  let handle = open_first [] (candidates ()) in
+  let version_address =
+    try Dl.dlsym ~handle ~symbol:"Rget_version"
+    with Dl.DL_error message ->
+      failwith
+        ("Raven library ABI mismatch: Rget_version() is missing (" ^ message
+         ^ "); set RAVEN_LIBRARY to a matching libraven build")
+  in
+  let expected =
+    Printf.sprintf "%d.%d.%d"
+      Raven_common.Types.raven_version_major
+      Raven_common.Types.raven_version_minor
+      Raven_common.Types.raven_version_patch
+  in
+  Raven_common.Helpers.validate_version
+    ~expected ~api:Raven_common.Types.raven_api_version
+    (Raven_common.Helpers.version_at version_address);
+  handle

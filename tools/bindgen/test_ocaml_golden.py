@@ -117,6 +117,47 @@ class OcamlGoldenTest(unittest.TestCase):
             digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
             self.assertEqual(entries[path], digest, path)
 
+    def test_bulk_perf_and_layout_guards_are_generated(self):
+        files = self.raw_files
+        for path, needle in (
+                ("src/common/helpers.ml", "caml_raven_c_string_length"),
+                ("src/common/helpers.ml", "Sys.opaque_identity buffer"),
+                ("src/dynamic/loader.ml", "validate_version"),
+                ("src/common/zero_stubs.c", "caml_raven_version_at")):
+            with open(os.path.join(ROOT, "bindings", "ocaml", path),
+                      encoding="utf-8") as handle:
+                self.assertIn(needle, handle.read(), path)
+        self.assertIn(
+            '"sizeof(RFileDialogDesc)"',
+            files["ocaml/src/static/impl/layout_check.ml"])
+        self.assertIn(
+            'offsetof(RFileDialogDesc, title)',
+            files["ocaml/src/static/impl/layout_check.ml"])
+        self.assertIn(
+            '~release_runtime_lock:true "Rlabel_get_text"',
+            files["ocaml/src/dynamic/raven_dynamic_raw_controls.ml"])
+        self.assertNotIn(
+            "~release_runtime_lock:false",
+            files["ocaml/src/dynamic/raven_dynamic_raw_controls.ml"])
+        self.assertNotIn(
+            "~release_runtime_lock:false",
+            files["ocaml/src/dynamic/raven_dynamic_raw_dialogs.ml"])
+        controls = files["ocaml/src/static/impl/raven_direct_controls_stubs.c"]
+        self.assertIn("caml_raven_direct_controls__rlabel_set_text", controls)
+        self.assertIn("caml_stat_alloc", controls)
+        self.assertIn("caml_stat_free", controls)
+        getter = controls.split("CAMLprim value caml_raven_direct_controls__rlabel_get_text", 1)[1]
+        getter = getter.split("\n}\n", 1)[0]
+        self.assertIn("caml_enter_blocking_section", getter)
+        self.assertIn("caml_leave_blocking_section", getter)
+        self.assertLess(
+            getter.index("caml_leave_blocking_section"),
+            getter.index("caml_copy_string"))
+        casts = files["ocaml/src/static/impl/stub_generator.ml"]
+        self.assertIn("#define Rpermission_request", casts)
+        self.assertIn("Cstubs.unlocked", casts)
+        self.assertNotIn("strip_borrowed_locks", casts)
+
     def test_hash_golden_matches_checked_in_bindings(self):
         """The hashes cover the actual files bindgen wrote under bindings/."""
         entries = parse_hash_golden()

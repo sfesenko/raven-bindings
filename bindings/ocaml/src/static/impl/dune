@@ -8,6 +8,16 @@
  (modules configure)
  (libraries dune-configurator))
 
+(executable
+ (name layout_check)
+ (modules layout_check)
+ (libraries ctypes raven_common))
+
+(rule
+ (targets raven_layout_check.c)
+ (deps layout_check.exe)
+ (action (with-stdout-to %{targets} (run ./layout_check.exe))))
+
 (rule
  (targets
   raven_static_accessibility_stubs.c
@@ -65,7 +75,7 @@
  (name raven_static)
  (public_name raven-gui-static)
  (implements raven)
- (modules :standard \ stub_generator configure)
+ (modules :standard \ stub_generator configure layout_check)
  (private_modules
   raven_static_accessibility_bindings
   raven_static_controls_bindings
@@ -97,6 +107,7 @@
  (foreign_stubs
   (language c)
   (names
+   raven_layout_check
    raven_static_accessibility_stubs
    raven_static_controls_stubs
    raven_static_core_stubs
@@ -122,15 +133,13 @@
   (flags
    :standard
    (:include c_flags.sexp)
-   ; Ctypes writes the parameters of a callback as its own types: an enum is
-   ; an int (RError, RAppEvent...) and a text is a char* (const char* in the
-   ; header), so a callback with an enum or a text parameter has an
-   ; incompatible function pointer type on purpose. A wrong number of
-   ; arguments in a call, a wrong scalar type or an undeclared function is
-   ; still an error; a wrong pointer type is not, so the descriptions are
-   ; checked by hand and by the tests.
-   -Wno-incompatible-pointer-types
+   ; Generated call-site casts match the header's pointer types, so
+   ; incompatible-pointer-types stays an error. Cstubs still exposes returned
+   ; texts as char* where the header says const char*; that qualifier warning
+   ; stays suppressed. Generated layout_check.ml asserts sizeof/offsetof of
+   ; every Ctypes structure view against Raven.h at build time.
    -Wno-discarded-qualifiers
+   -Werror=incompatible-pointer-types
    -Werror=implicit-function-declaration))
  (foreign_stubs
   (language c)

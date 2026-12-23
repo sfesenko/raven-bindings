@@ -616,8 +616,11 @@ def emit_dynamic_raw(api, file, functions):
     w("module Raw = struct")
     for f in functions:
         # Raven calls callbacks from other threads while this call runs (a
-        # render or worker callback, an error callback): release the OCaml
-        # runtime lock so that they can take it.
+        # render or worker callback, an error callback, dialog frames): release
+        # the OCaml runtime lock so that they can take it. Ctypes copies
+        # string arguments under the lock before releasing it and copies the
+        # returned borrowed text under the lock after reacquiring it; never
+        # hold the lock across the C call itself.
         w("  let %s = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true %s (%s)"
           % (lower_first(f.name), quote(f.name), ctypes_function(api, f.ret, f.params, "arg", f.name)))
     w("end")
@@ -760,44 +763,12 @@ def emit_direct_ml(api, file, functions):
     for f in functions:
         name = lower_first(f.name)
         result = type_expr(api, f.ret, "return", f.name)
-        params = [(p, type_expr(api, p.ctype, "arg", f.name, p.name))
+        params = [type_expr(api, p.ctype, "arg", f.name, p.name)
                   for p in f.params]
-        text = direct_text_param(api, f)
-        if text is None:
-            args = [typ for _, typ in params] or ["unit"]
-            w("external %s : %s" % (name, " -> ".join(args + [result])))
-            w("  = %s" % quote(direct_c_symbol(file, f.name)))
-            w("")
-        else:
-            raw_args = [
-                "nativeint" if p is text else typ
-                for p, typ in params
-            ]
-            w("external %s_copy : string -> nativeint" % name)
-            w("  = %s" % quote("caml_raven_direct_%s__copy" % file))
-            w("")
-            w("external %s_set : %s" % (name, " -> ".join(raw_args + [result])))
-            w("  = %s" % quote(direct_c_symbol(file, f.name)))
-            w("")
-            w("external %s_free : nativeint -> unit" % name)
-            w("  = %s" % quote("caml_raven_direct_%s__free" % file))
-            w("")
-            arg_names = [local_name(p.name) for p in f.params]
-            text_name = local_name(text.name)
-            # The temporary holding the copied C string must not shadow a
-            # parameter named `copy` (or any other parameter local).
-            temp = "copy"
-            while temp in arg_names:
-                temp += "_"
-            w("let %s %s =" % (name, " ".join(arg_names)))
-            w("  let %s = %s_copy %s in" % (temp, name, text_name))
-            w("  Fun.protect")
-            w("    ~finally:(fun () -> %s_free %s)" % (name, temp))
-            call_args = " ".join(
-                temp if p is text else local_name(p.name)
-                for p in f.params)
-            w("    (fun () -> %s_set %s)" % (name, call_args))
-            w("")
+        args = params or ["unit"]
+        w("external %s : %s" % (name, " -> ".join(args + [result])))
+        w("  = %s" % quote(direct_c_symbol(file, f.name)))
+        w("")
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -829,8 +800,15 @@ def direct_c_input(api, f, p, param):
     kind, detail = classify(p.ctype, api)
     local = param + "_value"
     if kind == "cstr":
-        return ("const char* %s = (const char*)(intnat)Nativeint_val(%s);"
-                % (local, param), local)
+        # Copy the OCaml string while the runtime lock is held, before the
+        # stub releases it for the C call; one call site replaces the old
+        # copy/set/free trio of crossings.
+        return ("size_t %s_length = caml_string_length(%s);\n"
+                "char *%s = caml_stat_alloc(%s_length + 1);\n"
+                "memcpy(%s, String_val(%s), %s_length);\n"
+                "%s[%s_length] = '\\0';"
+                % (local, param, local, local, local, param, local, local, local),
+                local)
     if kind == "scalar":
         if detail == "id":
             return "uint32_t %s = Uint32_val(%s);" % (local, param), local
@@ -901,41 +879,32 @@ def emit_direct_c(api, file, functions):
         w("{")
         w("  %s;" % caml_param(param_names))
         args = []
+        text_locals = []
         for p, param in zip(f.params, param_names):
             read, arg = direct_c_input(api, f, p, param)
-            w("  " + read)
+            for read_line in read.split("\n"):
+                w("  " + read_line)
             args.append(arg)
+            if classify(p.ctype, api)[0] == "cstr":
+                text_locals.append(arg)
         result_decl, result_lines = direct_c_result(api, f)
         if result_decl:
             w("  " + result_decl)
-        w("  caml_enter_blocking_section();")
         call = "%s(%s)" % (f.name, ", ".join(args))
+        # Release the OCaml runtime lock across the C call so error, frame and
+        # other callbacks can acquire it. Input texts were copied above while
+        # the lock was held; the borrowed result is copied by result_lines
+        # after the lock is reacquired.
+        w("  caml_enter_blocking_section();")
         if result_decl:
             w("  result = %s;" % call)
         else:
             w("  %s;" % call)
         w("  caml_leave_blocking_section();")
+        for local in text_locals:
+            w("  caml_stat_free(%s);" % local)
         for line in result_lines:
             w("  " + line)
-        w("}")
-        w("")
-    if any(classify(p.ctype, api)[0] == "cstr"
-           for f in functions for p in f.params):
-        w("CAMLprim value caml_raven_direct_%s__copy(value text)" % file)
-        w("{")
-        w("  CAMLparam1(text);")
-        w("  size_t length = caml_string_length(text);")
-        w("  char *copy = caml_stat_alloc(length + 1);")
-        w("  memcpy(copy, String_val(text), length);")
-        w("  copy[length] = '\\0';")
-        w("  CAMLreturn(caml_copy_nativeint((intnat)copy));")
-        w("}")
-        w("")
-        w("CAMLprim value caml_raven_direct_%s__free(value copy)" % file)
-        w("{")
-        w("  CAMLparam1(copy);")
-        w("  caml_stat_free((void*)(intnat)Nativeint_val(copy));")
-        w("  CAMLreturn(Val_unit);")
         w("}")
         w("")
     return "\n".join(out).rstrip() + "\n"
@@ -977,10 +946,45 @@ def emit_static_impl(api, file, module, functions):
     return "\n".join(out)
 
 
-def emit_stub_generator():
+def static_cast_macros(api):
+    """C macros casting generated Cstubs args to the header's pointer types.
+
+    Cstubs describes callbacks and C strings with its own generic function
+    pointer and char pointer types, so a direct call from generated C into a
+    function taking e.g. RDeviceCallback or const char** would otherwise be
+    compiled with -Wno-incompatible-pointer-types. These macros cast the
+    pointer-like arguments at the call site instead; the layout assertions in
+    layout_check.ml verify the structure views separately.
+    """
+    lines = ["/* Cast generic Cstubs pointer arguments to the header types. */"]
+    for f in api.functions:
+        if not f.params:
+            continue
+        casts = []
+        has_cast = False
+        for p in f.params:
+            kind, _ = classify(p.ctype, api)
+            if "*" in p.ctype or kind == "callback":
+                casts.append(p.ctype)
+                has_cast = True
+            else:
+                casts.append(None)
+        if not has_cast:
+            continue
+        args = ", ".join("a%d" % i for i in range(len(f.params)))
+        call_args = ", ".join(
+            "(%s)(a%d)" % (casts[i], i) if casts[i] is not None else "a%d" % i
+            for i in range(len(f.params)))
+        lines.append("#define %s(%s) (%s)(%s)" % (f.name, args, f.name, call_args))
+    return "\n".join(lines) + "\n"
+
+
+def emit_stub_generator(api):
     out = []
     w = out.append
     w("(* Generated by tools/bindgen: do not edit. *)")
+    w("")
+    w("let cast_macros = %s" % quote(static_cast_macros(api)))
     w("")
     w("let groups : (string * (module Cstubs.BINDINGS)) list = [")
     for _header, file, _module in MODULES:
@@ -990,8 +994,11 @@ def emit_stub_generator():
     w("let write_one (name, (module Bindings : Cstubs.BINDINGS)) =")
     w("  let prefix = \"raven_static_\" ^ name ^ \"_\" in")
     w("  let c = open_out (prefix ^ \"stubs.c\") in")
+    w("  let header_format = Format.formatter_of_out_channel c in")
+    w("  Format.fprintf header_format \"#include <Raven.h>@\\n\";")
+    w("  Format.pp_print_flush header_format ();")
+    w("  output_string c cast_macros;")
     w("  let c_format = Format.formatter_of_out_channel c in")
-    w("  Format.fprintf c_format \"#include <Raven.h>@\\n\";")
     # Raven calls callbacks from its render and worker threads: the stubs
     # release the OCaml runtime lock around every call.
     w("  Cstubs.write_c c_format ~prefix ~concurrency:Cstubs.unlocked (module Bindings);")
@@ -1005,7 +1012,6 @@ def emit_stub_generator():
     w("")
     w("let () = List.iter write_one groups")
     return "\n".join(out)
-
 
 # Modules whose idiomatic surface has hand-written values in
 # src/api/<module>.ml, beyond the generated wrappers.
@@ -1920,6 +1926,30 @@ def validate_callback_inventory(api):
                     "function %s" % (kind, f.name))
 
 
+def emit_layout_check(api):
+    out = []
+    w = out.append
+    w("(* Generated from the C headers by tools/bindgen: do not edit. *)")
+    w("let checks : (string * string * int) list = [")
+    for s in api.structs:
+        struct_name = snake(s.name)
+        w('  ("sizeof(%s)", "%s", Ctypes.sizeof Raven_common.Types.%s);'
+          % (s.name, s.name, struct_name))
+        for f in s.fields:
+            w('  ("offsetof(%s, %s)", "%s.%s", Ctypes.offsetof Raven_common.Types.%s);'
+              % (s.name, f.name, s.name, f.name, field_name(s.name, f)))
+    w("]")
+    w("")
+    w("let () =")
+    w('  print_endline "#include <Raven.h>";')
+    w('  print_endline "#include <stddef.h>";')
+    w("  List.iter (fun (expression, label, expected) ->")
+    w("    Printf.printf")
+    w('      "_Static_assert((%s) == %d, \\"Ctypes layout mismatch: %s\\");\\n"')
+    w("      expression expected label) checks")
+    return "\n".join(out) + "\n"
+
+
 def generate(api):
     validate_handle_tables(api)
     validate_boolean_metadata(api)
@@ -1943,7 +1973,8 @@ def generate(api):
             direct = direct_functions(api, file)
             files["ocaml/src/static/impl/raven_static_%s_direct.ml" % file] = emit_direct_ml(api, file, direct)
             files["ocaml/src/static/impl/raven_direct_%s_stubs.c" % file] = emit_direct_c(api, file, direct)
-    files["ocaml/src/static/impl/stub_generator.ml"] = emit_stub_generator()
+    files["ocaml/src/static/impl/stub_generator.ml"] = emit_stub_generator(api)
+    files["ocaml/src/static/impl/layout_check.ml"] = emit_layout_check(api)
     for file, module, functions in grouped_functions(api):
         files["ocaml/src/api/%s_generated.ml" % file] = emit_idiomatic_ml(api, file, module, functions)
         files["ocaml/src/api/%s_generated.mli" % file] = emit_idiomatic_mli(api, file, module, functions)

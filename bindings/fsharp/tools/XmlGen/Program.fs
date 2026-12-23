@@ -229,6 +229,7 @@ let private generate (document: XDocument) (namespaceName: string) : Result<stri
         append "open Raven"
         append "open Raven.Types"
         append ""
+        append "[<System.Diagnostics.DebuggerDisplay(\"{ToString()}\")>]"
         append "type Ui ="
 
         fields
@@ -237,36 +238,57 @@ let private generate (document: XDocument) (namespaceName: string) : Result<stri
             let suffix = if index = List.length fields - 1 then " }" else ""
             append $"{prefix}{field.Identifier}: WidgetRef{suffix}")
 
+        let fieldParts =
+            fields
+            |> List.map (fun field ->
+                "\"" + field.Identifier + " = \" + this." + field.Identifier + ".Name")
+        append "    override this.ToString() ="
+        append
+            ("        \"Ui { \" + "
+             + String.concat " + \"; \" + " fieldParts
+             + " + \" }\"")
         append ""
         append "module Ui ="
         append "    let mount (window: Window) : Result<Ui, string list> ="
-        append "        let missing ="
-        append "            ["
+        append "        let found ="
+        append "            [|"
 
         fields
         |> List.iter (fun field ->
             append $"                \"{escapeFSharpString field.Name}\", Widget.find (Raven.Types.WindowTarget window) \"{escapeFSharpString field.Name}\"")
 
-        append "            ]"
-        append "            |> List.choose (fun (name, found) -> if found.IsNone then Some name else None)"
-        append ""
+        append "            |]"
+        append "        let missing ="
+        append "            found"
+        append "            |> Array.choose (fun (name, found) -> if found.IsNone then Some name else None)"
+        append "            |> Array.toList"
         append "        if not missing.IsEmpty then"
         append "            Result.Error missing"
         append "        else"
+        append "            let resolve name found ="
+        append "                match found with"
+        append "                | ValueSome widget -> WidgetRef(window, name, widget)"
+        append "                | ValueNone -> invalidOp $\"Raven widget '{name}' was not found\""
         append "            Ok"
 
         fields
         |> List.iteri (fun index field ->
             let prefix = if index = 0 then "                { " else "                  "
             let suffix = if index = List.length fields - 1 then " }" else ""
-            append $"{prefix}{field.Identifier} = WidgetRef(window, \"{escapeFSharpString field.Name}\"){suffix}")
+            append $"{prefix}{field.Identifier} = resolve \"{escapeFSharpString field.Name}\" (snd found.[{index}]){suffix}")
 
         if not actions.IsEmpty then
             append ""
+            append "[<System.Diagnostics.DebuggerDisplay(\"{ToString()}\")>]"
             append "type UiAction ="
 
             actions
             |> List.iter (fun action -> append $"    | {action.Case}")
+            append "    override this.ToString() ="
+            append "        match this with"
+            actions
+            |> List.iter (fun action ->
+                append $"        | {action.Case} -> \"{escapeFSharpString action.Case}\"")
 
             append ""
             append "module UiAction ="
@@ -303,40 +325,33 @@ let private loadDocument (path: string) : Result<XDocument, string> =
 let private lines (text: string) =
     text.Replace("\r\n", "\n").Split('\n') |> Array.toList
 
-/// Line-oriented LCS diff, enough to show which generated lines differ.
+/// Line-oriented diff with shared prefix/suffix trimming: linear memory and
+/// time, enough to show which generated lines differ without an n*m matrix.
 let private diff (expected: string list) (actual: string list) (expectedPath: string) (actualPath: string) =
     let left = List.toArray expected
     let right = List.toArray actual
     let leftCount = left.Length
     let rightCount = right.Length
-    let lengths = Array2D.zeroCreate<int> (leftCount + 1) (rightCount + 1)
-
-    for i in leftCount - 1 .. -1 .. 0 do
-        for j in rightCount - 1 .. -1 .. 0 do
-            lengths.[i, j] <-
-                if left.[i] = right.[j] then
-                    lengths.[i + 1, j + 1] + 1
-                else
-                    max lengths.[i + 1, j] lengths.[i, j + 1]
+    let mutable prefix = 0
+    while prefix < leftCount && prefix < rightCount && left.[prefix] = right.[prefix] do
+        prefix <- prefix + 1
+    let mutable suffix = 0
+    while suffix < leftCount - prefix && suffix < rightCount - prefix
+          && left.[leftCount - 1 - suffix] = right.[rightCount - 1 - suffix] do
+        suffix <- suffix + 1
 
     let output = StringBuilder()
     output.AppendLine($"--- {expectedPath}") |> ignore
     output.AppendLine($"+++ {actualPath} (generated)") |> ignore
 
-    let mutable i = 0
-    let mutable j = 0
-
-    while i < leftCount || j < rightCount do
-        if i < leftCount && j < rightCount && left.[i] = right.[j] then
-            output.AppendLine(" " + left.[i]) |> ignore
-            i <- i + 1
-            j <- j + 1
-        elif j < rightCount && (i >= leftCount || lengths.[i, j + 1] > lengths.[i + 1, j]) then
-            output.AppendLine("+" + right.[j]) |> ignore
-            j <- j + 1
-        else
-            output.AppendLine("-" + left.[i]) |> ignore
-            i <- i + 1
+    for index in 0 .. prefix - 1 do
+        output.AppendLine(" " + left.[index]) |> ignore
+    for index in prefix .. leftCount - suffix - 1 do
+        output.AppendLine("-" + left.[index]) |> ignore
+    for index in prefix .. rightCount - suffix - 1 do
+        output.AppendLine("+" + right.[index]) |> ignore
+    for index in leftCount - suffix .. leftCount - 1 do
+        output.AppendLine(" " + left.[index]) |> ignore
 
     output.ToString()
 

@@ -207,6 +207,10 @@ class LuajitGeneratorTest(unittest.TestCase):
         self.assertIn('"Rwait_events"', text)
         self.assertIn("missing", text)
         self.assertIn("RAVEN_LIBRARY", text)
+        self.assertIn("libraven.dylib", text)
+        self.assertIn("raven.dll", text)
+        self.assertIn("Rget_version", text)
+        self.assertIn("ABI mismatch", text)
 
     def test_pump_manifest_synthetic_missing_callback_and_indirect_fail(self):
         callback = cparse.Callback(
@@ -253,6 +257,137 @@ class LuajitGeneratorTest(unittest.TestCase):
         result = subprocess.run(
             [luajit, "-e", script], cwd=os.path.join(ROOT, "bindings", "luajit"),
             capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_raw_load_rejects_abi_version_mismatch(self):
+        luajit = shutil.which("luajit")
+        if luajit is None:
+            self.skipTest("luajit not installed")
+        script = (
+            'local ffi = require("ffi"); '
+            'ffi.load = function() return { Rget_version = function() return "9.9.9" end } end; '
+            'local ok, err = pcall(require, "raven.raw"); '
+            'if ok then os.exit(2) end; '
+            'local text = tostring(err); '
+            'if not text:find("ABI mismatch", 1, true) '
+            'or not text:find("RAVEN_LIBRARY", 1, true) then '
+            'io.stderr:write(text); os.exit(3) end'
+        )
+        result = subprocess.run(
+            [luajit, "-e", script], cwd=os.path.join(ROOT, "bindings", "luajit"),
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_raw_load_candidates_empty_environment_and_missing_version(self):
+        luajit = shutil.which("luajit")
+        if luajit is None:
+            self.skipTest("luajit not installed")
+        with open(os.path.join(
+                ROOT, "bindings", "luajit", "raven", "raw.lua"),
+                encoding="utf-8") as handle:
+            raw_text = handle.read()
+        match = re.search(
+            r"RAVEN_VERSION_MAJOR = (\d+),\n\s*RAVEN_VERSION_MINOR = (\d+),"
+            r"\n\s*RAVEN_VERSION_PATCH = (\d+),", raw_text)
+        self.assertIsNotNone(match, "version constants missing from raw.lua")
+        version = ".".join(match.groups())
+
+        def run_lua(script, extra_env=None):
+            env = os.environ.copy()
+            env["RAVEN_LIBRARY"] = ""
+            if extra_env:
+                env.update(extra_env)
+            return subprocess.run(
+                [luajit, "-e", script],
+                cwd=os.path.join(ROOT, "bindings", "luajit"),
+                env=env, capture_output=True, text=True)
+
+        failed_candidates = """
+local ffi = require("ffi")
+local called = {}
+ffi.load = function(name)
+    called[#called + 1] = name
+    error("missing fake library")
+end
+local ok, err = pcall(require, "raven.raw")
+if ok then os.exit(2) end
+local text = tostring(err)
+local expected = { "raven", "libraven.so", "libraven.so.0",
+    "libraven.dylib", "raven.dll", "libraven.dll" }
+if #called ~= #expected then
+    io.stderr:write("candidates: " .. table.concat(called, ","))
+    os.exit(3)
+end
+for index, name in ipairs(expected) do
+    if called[index] ~= name or not text:find(name, 1, true) then
+        io.stderr:write("wrong candidate at " .. index .. ": " .. tostring(called[index]))
+        os.exit(4)
+    end
+end
+if not text:find("RAVEN_LIBRARY", 1, true) then os.exit(5) end
+"""
+        result = run_lua(failed_candidates)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        fallback_script = """
+local ffi = require("ffi")
+local called = {}
+local version = %r
+local function fake_library()
+    return setmetatable({ Rget_version = function() return version end }, {
+        __index = function() return function() end end,
+    })
+end
+ffi.load = function(name)
+    called[#called + 1] = name
+    if name == "libraven.so" then return fake_library() end
+    error("absent")
+end
+require("raven.raw")
+if #called ~= 2 or called[1] ~= "raven" or called[2] ~= "libraven.so" then
+    io.stderr:write("fallback order: " .. table.concat(called, ","))
+    os.exit(3)
+end
+""" % version
+        result = run_lua(fallback_script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        explicit_script = """
+local ffi = require("ffi")
+local called = {}
+local version = %r
+local function fake_library()
+    return setmetatable({ Rget_version = function() return version end }, {
+        __index = function() return function() end end,
+    })
+end
+ffi.load = function(name)
+    called[#called + 1] = name
+    if name == "/custom/libraven.so" then return fake_library() end
+    error("unexpected candidate")
+end
+require("raven.raw")
+if #called ~= 1 or called[1] ~= "/custom/libraven.so" then
+    io.stderr:write("explicit order: " .. table.concat(called, ","))
+    os.exit(3)
+end
+""" % version
+        result = run_lua(explicit_script, {"RAVEN_LIBRARY": "/custom/libraven.so"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        missing_version = """
+local ffi = require("ffi")
+ffi.load = function() return {} end
+local ok, err = pcall(require, "raven.raw")
+if ok then os.exit(2) end
+local text = tostring(err)
+if not text:find("missing or incompatible Rget_version", 1, true)
+        or not text:find("RAVEN_LIBRARY", 1, true) then
+    io.stderr:write(text)
+    os.exit(3)
+end
+"""
+        result = run_lua(missing_version)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_generated_raw_loads_real_library(self):

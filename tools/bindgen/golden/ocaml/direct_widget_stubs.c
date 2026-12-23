@@ -33,27 +33,14 @@ CAMLprim value caml_raven_direct_widget__rwidget_find(value scope, value name)
 {
   CAMLparam2(scope, name);
   uint32_t scope_value = Uint32_val(scope);
-  const char* name_value = (const char*)(intnat)Nativeint_val(name);
+  size_t name_value_length = caml_string_length(name);
+  char *name_value = caml_stat_alloc(name_value_length + 1);
+  memcpy(name_value, String_val(name), name_value_length);
+  name_value[name_value_length] = '\0';
   uint32_t result;
   caml_enter_blocking_section();
   result = Rwidget_find(scope_value, name_value);
   caml_leave_blocking_section();
+  caml_stat_free(name_value);
   CAMLreturn(integers_copy_uint32(result));
-}
-
-CAMLprim value caml_raven_direct_widget__copy(value text)
-{
-  CAMLparam1(text);
-  size_t length = caml_string_length(text);
-  char *copy = caml_stat_alloc(length + 1);
-  memcpy(copy, String_val(text), length);
-  copy[length] = '\0';
-  CAMLreturn(caml_copy_nativeint((intnat)copy));
-}
-
-CAMLprim value caml_raven_direct_widget__free(value copy)
-{
-  CAMLparam1(copy);
-  caml_stat_free((void*)(intnat)Nativeint_val(copy));
-  CAMLreturn(Val_unit);
 }
