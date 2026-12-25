@@ -102,7 +102,8 @@ end
 local function is_convert_kind(kind)
 	if kind == "string" or kind == "number" or kind == "int"
 			or kind == "bool" or kind == "index" or kind == "id"
-			or kind == "widget" or kind == "tree_item" or kind == "window" then
+			or kind == "widget" or kind == "tree_item" or kind == "window"
+			or kind == "tree_item_or_zero" then
 		return true
 	end
 	return type(kind) == "string" and kind:sub(1, 5) == "enum:" and #kind > 5
@@ -169,7 +170,7 @@ local function native_enum_name(raw, type_name, value, what, noun)
 	return result
 end
 
-local function convert_handle(value, expected, what, app)
+local function convert_handle(value, expected, what, app, allow_zero)
 	local desc
 	if expected == "widget" then
 		desc = "a widget object or raw widget id"
@@ -179,7 +180,8 @@ local function convert_handle(value, expected, what, app)
 		desc = "a Window object or raw window id"
 	end
 	if type(value) == "number" then
-		if not is_finite_number(value) or value % 1 ~= 0 or value < 0 then
+		local minimum = allow_zero and 0 or 1
+		if not is_finite_number(value) or value % 1 ~= 0 or value < minimum then
 			error(("%s expects %s, got %s"):format(what, desc, describe(value)), 3)
 		end
 		return value
@@ -279,9 +281,92 @@ local function convert_to(raw, kind, value, what, allow_nil, app)
 	elseif kind == "id" then
 		return positive_integer(value, what)
 	elseif kind == "widget" or kind == "tree_item" or kind == "window" then
+		if value == nil and allow_nil then
+			return raw.R_INVALID_ID
+		end
 		return convert_handle(value, kind, what, app)
+	elseif kind == "tree_item_or_zero" then
+		if value == nil and allow_nil then
+			return raw.R_INVALID_ID
+		end
+		return convert_handle(value, "tree_item", what, app, true)
 	end
 	error(("unknown value kind %s for %s"):format(tostring(kind), what), 3)
+end
+
+local function special_integer(value, what)
+	if type(value) ~= "number" or not is_finite_number(value)
+			or value % 1 ~= 0 then
+		error(("%s expects a finite integer, got %s"):format(what, describe(value)), 3)
+	end
+	return value
+end
+
+local function special_nonnegative_integer(value, what)
+	local number = special_integer(value, what)
+	if number < 0 then
+		error(("%s expects a non-negative integer, got %s"):format(what, describe(value)), 3)
+	end
+	return number
+end
+
+local function special_string(value, what)
+	if type(value) ~= "string" then
+		error(("%s expects a string, got %s"):format(what, describe(value)), 3)
+	end
+	return value
+end
+
+local function special_number(value, what)
+	if not is_finite_number(value) then
+		error(("%s expects a finite number, got %s"):format(what, describe(value)), 3)
+	end
+	return value
+end
+
+local function special_arity(what, given, minimum, maximum)
+	if minimum == maximum then
+		if given ~= minimum then
+			error(("%s expects %d argument%s, got %d"):format(
+				what, minimum, minimum == 1 and "" or "s", given), 3)
+		end
+	elseif given < minimum or given > maximum then
+		error(("%s expects %d to %d arguments, got %d"):format(
+			what, minimum, maximum, given), 3)
+	end
+end
+
+-- Special methods are hand-written, but their public call boundaries still
+-- validate argument count and types before touching a session or native state.
+local function validate_special_method_args(name, what, ...)
+	local given = select("#", ...)
+	if name == "find" then
+		special_arity(what, given, 1, 1)
+		special_string(select(1, ...), what .. " argument 1")
+	elseif name == "children" or name == "is_valid"
+			or name == "combo_clear_items" or name == "list_clear_items" then
+		special_arity(what, given, 0, 0)
+	elseif name == "set_grid" then
+		if given < 2 or given > 4 then
+			error(("%s expects 2 to 4 arguments, got %d"):format(what, given), 3)
+		end
+		special_nonnegative_integer(select(1, ...), what .. " column")
+		special_nonnegative_integer(select(2, ...), what .. " row")
+		if given >= 3 then
+			positive_integer(select(3, ...), what .. " column_span")
+		end
+		if given >= 4 then
+			positive_integer(select(4, ...), what .. " row_span")
+		end
+	elseif name == "combo_add_item" or name == "list_add_item" then
+		special_arity(what, given, 1, 1)
+		special_string(select(1, ...), what .. " argument 1")
+	elseif name == "combo_item" or name == "list_item"
+			or name == "list_remove_item" or name == "list_scroll_to_item" then
+		special_arity(what, given, 1, 1)
+		positive_integer(select(1, ...), what .. " argument 1")
+	end
+	-- Unknown extension specials keep their historical call convention.
 end
 
 local function convert_from(raw, kind, value, what)
@@ -304,7 +389,8 @@ local function convert_from(raw, kind, value, what)
 		local number = native_integer(value, what, "call")
 		if number <= 0 then return nil end
 		return number
-	elseif kind == "widget" or kind == "tree_item" or kind == "window" then
+	elseif kind == "widget" or kind == "tree_item" or kind == "tree_item_or_zero"
+			or kind == "window" then
 		return value
 	end
 	error(("unknown result kind %s for %s"):format(tostring(kind), what), 3)
@@ -361,48 +447,6 @@ local function release_registry(app, id)
 	end
 end
 
-local function forget_id(app, id)
-	release_registry(app, id)
-	local cached = app._wrappers[id]
-	if cached then set_internal(cached, "_disposed", true) end
-	app._wrappers[id] = nil
-end
-
-local function prune_ids(app, ids)
-	for id in pairs(ids) do
-		forget_id(app, id)
-	end
-end
-
--- Snapshot the id and descendants before a native call destroys them. The
--- typed destroy/content/close hooks prune exactly these known ids afterwards;
--- there is no per-destroy sweep of every managed handle.
-local function collect_widget_subtree(raw, id, skip_id, out)
-	out = out or {}
-	if id == nil or id == 0 or id == raw.R_INVALID_ID or id == skip_id or out[id] then
-		return out
-	end
-	out[id] = true
-	local count = raw.Rwidget_get_child_count(id)
-	for index = 0, count - 1 do
-		collect_widget_subtree(raw, raw.Rwidget_get_child(id, index), skip_id, out)
-	end
-	return out
-end
-
-local function collect_window_subtree(raw, id, skip_id, out)
-	out = out or {}
-	if id == nil or id == 0 or id == raw.R_INVALID_ID or id == skip_id or out[id] then
-		return out
-	end
-	out[id] = true
-	local content = raw.Rwindow_get_content(id)
-	if content ~= nil and content ~= 0 and content ~= raw.R_INVALID_ID and content ~= skip_id then
-		collect_widget_subtree(raw, content, skip_id, out)
-	end
-	return out
-end
-
 local function handle_is_valid(app, id)
 	local cached = app._wrappers[id]
 	local raw = app._raw
@@ -412,29 +456,238 @@ local function handle_is_valid(app, id)
 	return is_handle_valid(raw, id)
 end
 
+local function forget_id(app, id)
+	release_registry(app, id)
+	local cached = app._wrappers[id]
+	if cached then set_internal(cached, "_disposed", true) end
+	app._wrappers[id] = nil
+	local seen = app._seen_popups
+	if seen then
+		for window_id, entries in pairs(seen) do
+			entries[id] = nil
+			if next(entries) == nil then seen[window_id] = nil end
+		end
+		-- Once a window itself is gone its remembered popup ids are no longer
+		-- useful, even for app-owned popups that outlive the window.
+		if seen[id] ~= nil then seen[id] = nil end
+	end
+end
+
+local function prune_seen_popup_window(app, window_id)
+	local seen = app and app._seen_popups
+	local remembered = seen and seen[window_id]
+	if not remembered then return nil, false end
+	local stale = {}
+	for id in pairs(remembered) do
+		if not handle_is_valid(app, id) then stale[#stale + 1] = id end
+	end
+	for index = 1, #stale do forget_id(app, stale[index]) end
+	if next(remembered) == nil then
+		seen[window_id] = nil
+		return nil, true
+	end
+	return remembered, #stale > 0
+end
+
+-- Prune only handles whose native object is confirmed gone. A close callback
+-- may move a widget or island to another window before returning; those
+-- wrappers and their callback registrations must survive the snapshot prune.
+local function prune_ids(app, ids)
+	for id in pairs(ids) do
+		if not handle_is_valid(app, id) then
+			forget_id(app, id)
+		end
+	end
+end
+
+-- Snapshot the id and descendants before a native call destroys them. The
+-- typed destroy/content/close hooks prune exactly these known ids afterwards;
+-- there is no per-destroy sweep of every managed handle.
+local function collect_tree_item_subtree(raw, id, out)
+	out = out or {}
+	if id == nil or id == 0 or id == raw.R_INVALID_ID or out[id] then
+		return out
+	end
+	out[id] = true
+	if not raw.Rtree_item_get_child_count or not raw.Rtree_item_get_child then
+		return out
+	end
+	local count = raw.Rtree_item_get_child_count(id)
+	for index = 0, count - 1 do
+		collect_tree_item_subtree(raw, raw.Rtree_item_get_child(id, index), out)
+	end
+	return out
+end
+
+local function collect_tree_items_of_view(raw, id, out)
+	out = out or {}
+	if raw.Rtree_view_get_item_count and raw.Rtree_view_get_item then
+		local count = raw.Rtree_view_get_item_count(id)
+		for index = 0, count - 1 do
+			collect_tree_item_subtree(raw, raw.Rtree_view_get_item(id, index), out)
+		end
+	end
+	return out
+end
+
+local function collect_widget_subtree(raw, id, skip_id, out)
+	out = out or {}
+	if id == nil or id == 0 or id == raw.R_INVALID_ID or id == skip_id or out[id] then
+		return out
+	end
+	out[id] = true
+	if raw.R_WIDGET_TREE_VIEW ~= nil and raw.Rwidget_get_type ~= nil
+			and raw.Rwidget_get_type(id) == raw.R_WIDGET_TREE_VIEW then
+		collect_tree_items_of_view(raw, id, out)
+	end
+	local count = raw.Rwidget_get_child_count(id)
+	for index = 0, count - 1 do
+		collect_widget_subtree(raw, raw.Rwidget_get_child(id, index), skip_id, out)
+	end
+	return out
+end
+
+local function remember_popup_ids(app, window_id, ids)
+	if not app or next(ids) == nil then return end
+	local seen = app._seen_popups
+	if not seen then
+		seen = {}
+		app._seen_popups = seen
+	end
+	local window_seen = seen[window_id]
+	if not window_seen then
+		window_seen = {}
+		seen[window_id] = window_seen
+	end
+	for id in pairs(ids) do window_seen[id] = true end
+end
+
+local function collect_popups(raw, window_id, skip_id, out, app)
+	out = out or {}
+	local remembered = prune_seen_popup_window(app, window_id)
+	if remembered then
+		-- Internal popup widgets (date calendar, combo list, color panel) are
+		-- childless and only appear in the window popup list while open. Keep
+		-- every live popup subtree id seen for this window so a later owner
+		-- destroy can still prune wrappers of closed internal popups. Stale ids
+		-- are pruned as soon as they are observed again.
+		for id in pairs(remembered) do
+			if id ~= skip_id then out[id] = true end
+		end
+	end
+	if raw.Rwindow_get_popup_count and raw.Rwindow_get_popup then
+		local count = raw.Rwindow_get_popup_count(window_id)
+		for index = 0, count - 1 do
+			local popup = raw.Rwindow_get_popup(window_id, index)
+			if popup ~= nil and popup ~= 0 and popup ~= raw.R_INVALID_ID
+					and popup ~= skip_id then
+				-- Collect each popup into a fresh set so remembered ids only
+				-- include popups, not the caller's prefilled subtree ids.
+				local subtree = collect_widget_subtree(raw, popup, skip_id, {})
+				remember_popup_ids(app, window_id, subtree)
+				for id in pairs(subtree) do out[id] = true end
+			end
+		end
+	end
+	return out
+end
+
+local function collect_popups_for_window(raw, window_id, skip_id, out, app)
+	out = out or {}
+	if window_id == nil or window_id == 0 or window_id == raw.R_INVALID_ID then
+		return out
+	end
+	if raw.Rwindow_is_valid and raw.Rwindow_is_valid(window_id) == 0 then
+		return out
+	end
+	return collect_popups(raw, window_id, skip_id, out, app)
+end
+
+local function collect_popups_for_widget(raw, widget_id, skip_id, out, app)
+	out = out or {}
+	if widget_id == nil or widget_id == 0 or widget_id == raw.R_INVALID_ID
+			or not raw.Rwidget_get_window then
+		return out
+	end
+	local window = raw.Rwidget_get_window(widget_id)
+	return collect_popups_for_window(raw, window, skip_id, out, app)
+end
+
+local function collect_popups_for_target(raw, class, id, out, extra_windows, app)
+	out = out or {}
+	if class.kind == "window" then
+		collect_popups_for_window(raw, id, nil, out, app)
+	else
+		collect_popups_for_widget(raw, id, nil, out, app)
+	end
+	for _, window_id in ipairs(extra_windows or {}) do
+		collect_popups_for_window(raw, window_id, nil, out, app)
+	end
+	return out
+end
+
+local function collect_window_subtree(raw, app, id, skip_id, out)
+	out = out or {}
+	if id == nil or id == 0 or id == raw.R_INVALID_ID or id == skip_id or out[id] then
+		return out
+	end
+	out[id] = true
+	local content = raw.Rwindow_get_content(id)
+	if content ~= nil and content ~= 0 and content ~= raw.R_INVALID_ID and content ~= skip_id then
+		collect_widget_subtree(raw, content, skip_id, out)
+	end
+	if raw.Rwindow_get_island then
+		local island = raw.Rwindow_get_island(id)
+		if island ~= nil and island ~= 0 and island ~= raw.R_INVALID_ID and island ~= skip_id then
+			collect_widget_subtree(raw, island, skip_id, out)
+		end
+	end
+	collect_popups(raw, id, skip_id, out, app)
+	-- Owned windows are tracked through their wrappers: Rwindow_set_owner is
+	-- raw-only in the object model, so query each known window's native owner.
+	if app and app._wrappers and raw.Rwindow_get_owner then
+		local owned = {}
+		for window_id, object in pairs(app._wrappers) do
+			local owner_class = get_internal(object, "_class")
+			if owner_class and owner_class.kind == "window" and window_id ~= id
+					and not out[window_id]
+					and not get_internal(object, "_disposed")
+					and (not raw.Rwindow_is_valid or raw.Rwindow_is_valid(window_id) ~= 0) then
+				local owner = raw.Rwindow_get_owner(window_id)
+				if owner == id then owned[#owned + 1] = window_id end
+			end
+		end
+		for index = 1, #owned do
+			collect_window_subtree(raw, app, owned[index], skip_id, out)
+		end
+	end
+	return out
+end
+
 -- Fallback sweep for native paths with no typed hook (an OS close dispatched
 -- inside the frame loop, a widget destroyed by an event handler, ...). Typed
 -- paths use the targeted snapshot/prune helpers above.
 local function sweep_dead(app)
 	if not app or app._closed or app._epoch == 0 then return false end
-	local dead_callbacks = {}
+	local dead = {}
 	for id in pairs(app._callbacks) do
-		if not handle_is_valid(app, id) then dead_callbacks[#dead_callbacks + 1] = id end
+		if not handle_is_valid(app, id) then dead[id] = true end
 	end
-	for index = 1, #dead_callbacks do
-		release_registry(app, dead_callbacks[index])
-	end
-	local dead_wrappers = {}
 	for id in pairs(app._wrappers) do
-		if not handle_is_valid(app, id) then dead_wrappers[#dead_wrappers + 1] = id end
+		if not handle_is_valid(app, id) then dead[id] = true end
 	end
-	for index = 1, #dead_wrappers do
-		local id = dead_wrappers[index]
-		local cached = app._wrappers[id]
-		if cached then set_internal(cached, "_disposed", true) end
-		app._wrappers[id] = nil
+	for id in pairs(dead) do forget_id(app, id) end
+	local changed = next(dead) ~= nil
+	local seen = app._seen_popups
+	if seen then
+		local window_ids = {}
+		for window_id in pairs(seen) do window_ids[#window_ids + 1] = window_id end
+		for index = 1, #window_ids do
+			local _, seen_changed = prune_seen_popup_window(app, window_ids[index])
+			changed = changed or seen_changed
+		end
 	end
-	return #dead_callbacks > 0 or #dead_wrappers > 0
+	return changed
 end
 
 function M.prune_dead(app)
@@ -462,9 +715,12 @@ local function destroy_object(self, raw, fn)
 			if app._wrappers and app._wrappers[id] == self then app._wrappers[id] = nil end
 			return self
 		end
+		M.assert_ui_thread(app, class.name .. ":destroy")
+		local ids = collect_tree_item_subtree(raw, id)
 		fn(id)
+		if is_valid(raw, class, id) then return self end
 		set_internal(self, "_disposed", true)
-		if app._wrappers and app._wrappers[id] == self then app._wrappers[id] = nil end
+		prune_ids(app, ids)
 		return self
 	end
 	if not is_valid(raw, class, id) then
@@ -472,14 +728,22 @@ local function destroy_object(self, raw, fn)
 		set_internal(self, "_disposed", true)
 		return self
 	end
+	M.assert_ui_thread(app, class.name .. ":destroy")
 	local ids
 	if class.kind == "window" then
-		ids = collect_window_subtree(raw, id, nil)
+		ids = collect_window_subtree(raw, app, id, nil)
 	else
 		ids = collect_widget_subtree(raw, id, nil)
+		collect_popups_for_target(raw, class, id, ids, nil, app)
 	end
 	fn(id)
+	-- Confirm native destruction before invalidating managed state; a refused
+	-- destroy keeps the wrapper and its callbacks alive.
+	if is_valid(raw, class, id) then return self end
 	set_internal(self, "_disposed", true)
+	if class.kind == "window" and app._seen_popups then
+		app._seen_popups[id] = nil
+	end
 	prune_ids(app, ids)
 	return self
 end
@@ -498,6 +762,107 @@ function M.check(object)
 		error(("%s %s is gone"):format(class.name, tostring(id)), 3)
 	end
 end
+
+-- Methods, property setters and special methods that can synchronously close
+-- popups or dialogs (including app-owned popups that stay alive): snapshot the
+-- popup subtrees first, then prune only the handles confirmed gone after the
+-- native call returns. Object-model entry points that reach popup closure in
+-- Raven's C call graph are required to be covered by test_luajit.py; fn= hooks
+-- read this table directly and specials call special_popup_call with the listed
+-- name. Entries must have a live object-API hook path (dead entries fail the
+-- audit). Raw-only popup closers not exposed by a typed hook (for example
+-- Rdialog_close, Rpopup_close, Rwidget_remove_child, Rwidget_add_child,
+-- Rwindow_set_island, Rwindow_set_picture_in_picture, Rwindow_clear_focus,
+-- Rset_ui_scale) rely on the App step fallback sweep; this list is
+-- illustrative rather than exhaustive.
+local POPUP_SNAPSHOT_FUNCTIONS = {
+	Rbutton_set_text = true,
+	Rcarousel_next = true,
+	Rcarousel_prev = true,
+	Rcarousel_set_page = true,
+	Rcolor_picker_set_compact = true,
+	Rcolor_picker_set_popup = true,
+	Rcombo_box_clear_items = true,
+	Rcombo_box_set_open = true,
+	Rdate_picker_set_open = true,
+	Rdock_area_add_panel = true,
+	Rdock_area_close_panel = true,
+	Rdock_area_dock_panel = true,
+	Rdock_area_float_panel = true,
+	Rdock_area_hide_panel = true,
+	Rdock_area_load_layout = true,
+	Rdock_area_move_panel = true,
+	Rdock_area_open_panel = true,
+	Rdock_area_save_layout = true,
+	Rdock_area_show_panel = true,
+	Rexpander_set_expanded = true,
+	Rfile_browser_select = true,
+	Rfile_browser_set_directory = true,
+	Risland_expand_for = true,
+	Risland_set_expanded = true,
+	Risland_set_notch = true,
+	Rlabel_set_selectable = true,
+	Rlist_view_scroll_to_item = true,
+	Rmap_view_animate_to = true,
+	Rmenu_open = true,
+	Rmermaid_view_save_png = true,
+	Rnode_graph_clear = true,
+	Rnode_graph_remove_node = true,
+	Rnode_graph_set_node_content = true,
+	Rscroll_box_scroll_to_end = true,
+	Rscroll_box_set_offset = true,
+	Rswitcher_set_index = true,
+	Rtab_view_add_tab = true,
+	Rtab_view_set_active = true,
+	Rtab_view_show_tab = true,
+	Rtable_clear_columns = true,
+	Rtable_clear_rows = true,
+	Rtable_edit_cell = true,
+	Rtable_end_edit = true,
+	Rtable_get_column_width = true,
+	Rtable_remove_row = true,
+	Rtable_scroll_to_row = true,
+	Rtable_set_column_kind = true,
+	Rtable_sort = true,
+	Rtext_editor_add_cursor = true,
+	Rtext_editor_add_next_occurrence = true,
+	Rtext_editor_add_selection = true,
+	Rtext_editor_find_next = true,
+	Rtext_editor_find_previous = true,
+	Rtext_editor_insert_text = true,
+	Rtext_editor_redo = true,
+	Rtext_editor_replace = true,
+	Rtext_editor_replace_all = true,
+	Rtext_editor_scroll_to_line = true,
+	Rtext_editor_select_all_occurrences = true,
+	Rtext_editor_select_match = true,
+	Rtext_editor_set_completion = true,
+	Rtext_editor_set_language = true,
+	Rtext_editor_set_markdown = true,
+	Rtext_editor_set_syntax = true,
+	Rtext_editor_set_zoom = true,
+	Rtext_editor_show_completions = true,
+	Rtext_editor_show_find = true,
+	Rtext_editor_undo = true,
+	Rtimeline_clear = true,
+	Rtoast_clear = true,
+	Rtoast_hide = true,
+	Rtoast_show = true,
+	Rtoast_show_kind = true,
+	Rviewport_set_native = true,
+	Rwidget_focus = true,
+	Rwidget_get_rect = true,
+	Rwidget_set_enabled = true,
+	Rwidget_set_visibility = true,
+	Rwindow_close_popups = true,
+	Rwindow_focus = true,
+	Rwindow_hide = true,
+	Rwindow_maximize = true,
+	Rwindow_minimize = true,
+	Rwindow_restore = true,
+	Rwindow_set_size = true,
+	Rwindow_show = true,
+}
 
 local function compile_property(raw, name, class, spec)
 	local get_spec = spec.get and as_spec(spec.get)
@@ -621,7 +986,31 @@ local function compile_property(raw, name, class, spec)
 					local count = native_integer(count_fn(id), what, "call")
 					if count <= 0 then return nil end
 				end
-				return convert_from(raw, convert_kind, fn(id), what)
+				local result = fn(id)
+				if convert_kind == "widget" or convert_kind == "tree_item"
+						or convert_kind == "tree_item_or_zero"
+						or convert_kind == "window" then
+					if result == nil or result == 0 or result == raw.R_INVALID_ID then
+						return nil
+					end
+					local app = get_internal(self, "_app")
+					if not app or not app.wrap then return nil end
+					local object = app:wrap(result)
+					if not object then return nil end
+					local object_class = get_internal(object, "_class")
+					if (convert_kind == "tree_item"
+							or convert_kind == "tree_item_or_zero")
+							and object_class.kind ~= "tree_item" then
+						return nil
+					elseif convert_kind == "window" and object_class.kind ~= "window" then
+						return nil
+					elseif convert_kind == "widget"
+							and (object_class.kind == "window" or object_class.kind == "tree_item") then
+						return nil
+					end
+					return object
+				end
+				return convert_from(raw, convert_kind, result, what)
 			end
 		end
 	else
@@ -645,6 +1034,7 @@ local function compile_property(raw, name, class, spec)
 			end
 		else
 			local fn = assert(raw[set_spec.fn], "no C function " .. tostring(set_spec.fn))
+			local snapshots_popups = POPUP_SNAPSHOT_FUNCTIONS[set_spec.fn]
 			set = function(self, ...)
 				local given = select("#", ...)
 				if given ~= 1 then
@@ -652,9 +1042,18 @@ local function compile_property(raw, name, class, spec)
 				end
 				local value = select(1, ...)
 				local app = get_internal(self, "_app")
-				local converted = convert_to(raw, convert_kind, value, what, kind == "string", app)
+				local allow_nil = kind == "string" or kind == "tree_item"
+					or kind == "tree_item_or_zero"
+				local converted = convert_to(raw, convert_kind, value, what, allow_nil, app)
 				M.check(self)
-				return fn(get_internal(self, "_id"), converted)
+				local id = get_internal(self, "_id")
+				local prune_after
+				if snapshots_popups then
+					prune_after = collect_popups_for_target(raw, class, id, {}, nil, app)
+				end
+				local result = fn(id, converted)
+				if prune_after and app then prune_ids(app, prune_after) end
+				return result
 			end
 		end
 	else
@@ -678,10 +1077,12 @@ local function compile_method(raw, class, name, spec)
 		local special = assert(M.specials[spec.special], "no special " .. spec.special)
 		if spec.check == false then
 			return function(self, ...)
+				validate_special_method_args(spec.special, what, ...)
 				return special(self, ...)
 			end
 		end
 		return function(self, ...)
+			validate_special_method_args(spec.special, what, ...)
 			M.check(self)
 			return special(self, ...)
 		end
@@ -742,33 +1143,55 @@ local function compile_method(raw, class, name, spec)
 		end
 		M.check(self)
 		local id = get_internal(self, "_id")
-		local prune_after, target_window, target_id
+		local prune_after, prune_always, target_window, target_id
 		if class.kind == "window" and name == "close" then
-			prune_after = collect_window_subtree(raw, id, nil)
+			prune_after = collect_window_subtree(raw, app, id, nil)
 			target_window = true
 			target_id = id
 		elseif name == "set_node_content" and raw.Rnode_graph_get_node_content then
 			local old = raw.Rnode_graph_get_node_content(id, converted[1])
 			if old ~= nil and old ~= 0 and old ~= raw.R_INVALID_ID then
 				prune_after = collect_widget_subtree(raw, old, nil)
+				collect_popups_for_widget(raw, old, nil, prune_after, app)
 				target_id = old
 			end
 		elseif name == "close_panel" then
 			local panel = converted[1]
 			if panel ~= nil and panel ~= 0 and panel ~= raw.R_INVALID_ID then
 				prune_after = collect_widget_subtree(raw, panel, nil)
+				collect_popups_for_widget(raw, panel, nil, prune_after, app)
 				target_id = panel
 			end
+		elseif spec.fn == "Rtree_view_clear_items" then
+			prune_after = collect_tree_items_of_view(raw, id)
+			prune_always = true
+		elseif POPUP_SNAPSHOT_FUNCTIONS[spec.fn] then
+			local extra_windows = {}
+			for index, kind in ipairs(args) do
+				if kind == "window" then extra_windows[#extra_windows + 1] = converted[index] end
+			end
+			prune_after = collect_popups_for_target(
+				raw, class, id, {}, extra_windows, app)
+			prune_always = true
 		end
 		local result = fn(id, unpack(converted, 1, arg_count))
 		if prune_after and app then
-			local alive
-			if target_window then
-				alive = raw.Rwindow_is_valid(target_id) ~= 0
+			if prune_always then
+				prune_ids(app, prune_after)
 			else
-				alive = raw.Rwidget_is_valid(target_id) ~= 0
+				local alive
+				if target_window then
+					alive = raw.Rwindow_is_valid(target_id) ~= 0
+				else
+					alive = raw.Rwidget_is_valid(target_id) ~= 0
+				end
+				if not alive then
+					if target_window and app._seen_popups then
+						app._seen_popups[target_id] = nil
+					end
+					prune_ids(app, prune_after)
+				end
 			end
-			if not alive then prune_ids(app, prune_after) end
 		end
 		if returns == "widget" then
 			if result == nil or result == 0 or result == raw.R_INVALID_ID then return nil end
@@ -1247,6 +1670,23 @@ local function special_index(value, what)
 	return positive_integer(value, what) - 1
 end
 
+-- Shared popup snapshot/prune path for hand-written specials that call raw
+-- popup-closing entry points. The raw function name is looked up in
+-- POPUP_SNAPSHOT_FUNCTIONS, and test_luajit.py verifies every special hook
+-- name is listed there and exercises the raw API.
+local function special_popup_call(self, fn_name, fn)
+	local app = app_of(self)
+	local raw = app._raw
+	local prune_after
+	if POPUP_SNAPSHOT_FUNCTIONS[fn_name] then
+		prune_after = collect_popups_for_target(
+			raw, get_internal(self, "_class"), get_internal(self, "_id"), {}, nil, app)
+	end
+	local result = fn(raw)
+	if prune_after and app then prune_ids(app, prune_after) end
+	return result
+end
+
 M.specials.id = function(self)
 	return get_internal(self, "_id")
 end
@@ -1320,9 +1760,11 @@ M.specials.is_valid = function(self)
 end
 
 M.specials.rect = function(self)
-	local raw = app_of(self)._raw
+	local id = get_internal(self, "_id")
 	local buf = ffi.new("float[4]")
-	raw.Rwidget_get_rect(get_internal(self, "_id"), buf, buf + 1, buf + 2, buf + 3)
+	special_popup_call(self, "Rwidget_get_rect", function(raw)
+		raw.Rwidget_get_rect(id, buf, buf + 1, buf + 2, buf + 3)
+	end)
 	return {
 		x = buf[0], y = buf[1], width = buf[2], height = buf[3],
 		buf[0], buf[1], buf[2], buf[3],
@@ -1340,17 +1782,31 @@ M.specials.padding = function(self, value)
 	local raw = app_of(self)._raw
 	local left, top, right, bottom
 	if type(value) == "number" then
+		special_number(value, "padding")
 		left, top, right, bottom = value, value, value, value
 	elseif type(value) == "table" then
-		if value.left or value.top or value.right or value.bottom then
-			left, top, right, bottom = value.left or 0, value.top or 0, value.right or 0, value.bottom or 0
+		if value.left ~= nil or value.top ~= nil
+				or value.right ~= nil or value.bottom ~= nil then
+			local function named(name)
+				local item = value[name]
+				if item == nil then return 0 end
+				return special_number(item, "padding " .. name)
+			end
+			left, top, right, bottom =
+				named("left"), named("top"), named("right"), named("bottom")
 		elseif #value == 4 then
-			left, top, right, bottom = value[1], value[2], value[3], value[4]
+			left = special_number(value[1], "padding[1]")
+			top = special_number(value[2], "padding[2]")
+			right = special_number(value[3], "padding[3]")
+			bottom = special_number(value[4], "padding[4]")
 		elseif #value == 2 then
-			left, right = value[1], value[1]
-			top, bottom = value[2], value[2]
+			left = special_number(value[1], "padding[1]")
+			right = left
+			top = special_number(value[2], "padding[2]")
+			bottom = top
 		elseif #value == 1 then
-			left, top, right, bottom = value[1], value[1], value[1], value[1]
+			left = special_number(value[1], "padding[1]")
+			top, right, bottom = left, left, left
 		else
 			error("padding expects a number or a table", 2)
 		end
@@ -1360,11 +1816,21 @@ M.specials.padding = function(self, value)
 	raw.Rslot_set_padding(get_internal(self, "_id"), left, top, right, bottom)
 end
 
-M.specials.set_grid = function(self, column, row, column_span, row_span)
+M.specials.set_grid = function(self, ...)
+	local given = select("#", ...)
+	if given < 2 or given > 4 then
+		error(("Widget:set_grid expects 2 to 4 arguments, got %d"):format(given), 2)
+	end
+	local column = special_nonnegative_integer(select(1, ...), "Widget:set_grid column")
+	local row = special_nonnegative_integer(select(2, ...), "Widget:set_grid row")
+	local column_span = given >= 3
+		and positive_integer(select(3, ...), "Widget:set_grid column_span") or nil
+	local row_span = given >= 4
+		and positive_integer(select(4, ...), "Widget:set_grid row_span") or nil
 	local raw = app_of(self)._raw
 	local id = get_internal(self, "_id")
-	raw.Rslot_set_grid(id, column or 0, row or 0)
-	if column_span or row_span then
+	raw.Rslot_set_grid(id, column, row)
+	if column_span ~= nil or row_span ~= nil then
 		raw.Rslot_set_grid_span(id, column_span or 1, row_span or 1)
 	end
 end
@@ -1378,11 +1844,19 @@ M.specials.window_size = function(self, value, is_set)
 		return { width = buf[0], height = buf[1], buf[0], buf[1] }
 	end
 	if type(value) ~= "table" then error("size expects { width, height }", 2) end
-	local width = value.width or value[1] or value.w
-	local height = value.height or value[2] or value.h
-	if not width or not height then error("size expects { width, height }", 2) end
+	local width = value.width
+	if width == nil then width = value[1] end
+	if width == nil then width = value.w end
+	local height = value.height
+	if height == nil then height = value[2] end
+	if height == nil then height = value.h end
+	if width == nil or height == nil then error("size expects { width, height }", 2) end
+	width = special_integer(width, "size width")
+	height = special_integer(height, "size height")
 	if width <= 0 or height <= 0 then error("size must be positive", 2) end
-	raw.Rwindow_set_size(id, width, height)
+	special_popup_call(self, "Rwindow_set_size", function(_raw)
+		_raw.Rwindow_set_size(id, width, height)
+	end)
 end
 
 M.specials.window_position = function(self, value, is_set)
@@ -1394,10 +1868,13 @@ M.specials.window_position = function(self, value, is_set)
 		return { x = buf[0], y = buf[1], buf[0], buf[1] }
 	end
 	if type(value) ~= "table" then error("position expects { x, y }", 2) end
-	local x = value.x or value[1]
-	local y = value.y or value[2]
-	if not x or not y then error("position expects { x, y }", 2) end
-	raw.Rwindow_set_position(id, x, y)
+	local x = value.x
+	if x == nil then x = value[1] end
+	local y = value.y
+	if y == nil then y = value[2] end
+	if x == nil or y == nil then error("position expects { x, y }", 2) end
+	raw.Rwindow_set_position(id,
+		special_integer(x, "position x"), special_integer(y, "position y"))
 end
 
 M.specials.window_theme = function(self, value, is_set)
@@ -1484,8 +1961,10 @@ M.specials.window_content = function(self, value, is_set)
 	local prune_after
 	if old ~= nil and old ~= 0 and old ~= raw.R_INVALID_ID and old ~= child then
 		-- A child taken from the old subtree is detached before the subtree is
-		-- destroyed, so keep its branch out of the snapshot.
+		-- destroyed, so keep its branch out of the snapshot. Popups opened from
+		-- the old subtree are closed (and dialogs may be destroyed) too.
 		prune_after = collect_widget_subtree(raw, old, child)
+		collect_popups_for_window(raw, id, child, prune_after, app)
 	end
 	raw.Rwindow_set_content(id, child)
 	if prune_after and raw.Rwindow_get_content(id) == child and raw.Rwidget_is_valid(old) == 0 then
@@ -1505,10 +1984,20 @@ M.specials.slider_range = function(self, value, is_set)
 		}
 	end
 	if type(value) ~= "table" then error("range expects { min, max, step? }", 2) end
-	local minimum = value.min or value[1]
-	local maximum = value.max or value[2]
-	local step = value.step or value[3]
-	if not minimum or not maximum then error("range expects { min, max, step? }", 2) end
+	local minimum = value.min
+	if minimum == nil then minimum = value[1] end
+	local maximum = value.max
+	if maximum == nil then maximum = value[2] end
+	local step = value.step
+	if step == nil then step = value[3] end
+	if minimum == nil or maximum == nil then
+		error("range expects { min, max, step? }", 2)
+	end
+	minimum = special_number(minimum, "range min")
+	maximum = special_number(maximum, "range max")
+	if step ~= nil then
+		step = special_number(step, "range step")
+	end
 	raw.Rslider_set_range(id, minimum, maximum)
 	if step ~= nil then raw.Rslider_set_step(id, step) end
 end
@@ -1523,12 +2012,16 @@ end
 
 local function items_set(raw, clear, add, id, value)
 	if type(value) ~= "table" then error("items expects a table of strings", 2) end
-	clear(id)
+	local items = {}
 	for index = 1, #value do
 		if type(value[index]) ~= "string" then
 			error(("items[%d] expects a string, got %s"):format(index, describe(value[index])), 2)
 		end
-		add(id, value[index])
+		items[index] = value[index]
+	end
+	clear(id)
+	for index = 1, #items do
+		add(id, items[index])
 	end
 end
 
@@ -1538,7 +2031,9 @@ M.specials.combo_items = function(self, value, is_set)
 	if not is_set then
 		return items_get(raw, raw.Rcombo_box_get_item_count(id), raw.Rcombo_box_get_item_text, id)
 	end
-	items_set(raw, raw.Rcombo_box_clear_items, raw.Rcombo_box_add_item, id, value)
+	special_popup_call(self, "Rcombo_box_clear_items", function(_raw)
+		items_set(_raw, _raw.Rcombo_box_clear_items, _raw.Rcombo_box_add_item, id, value)
+	end)
 end
 
 M.specials.combo_selected = function(self, value, is_set)
@@ -1570,7 +2065,10 @@ M.specials.combo_add_item = function(self, text)
 end
 
 M.specials.combo_clear_items = function(self)
-	app_of(self)._raw.Rcombo_box_clear_items(get_internal(self, "_id"))
+	local id = get_internal(self, "_id")
+	special_popup_call(self, "Rcombo_box_clear_items", function(raw)
+		raw.Rcombo_box_clear_items(id)
+	end)
 end
 
 M.specials.combo_item = function(self, index)
@@ -1643,7 +2141,9 @@ M.specials.list_scroll_to_item = function(self, index)
 	if raw_index >= count then
 		error(("item index out of range 1..%d"):format(count), 2)
 	end
-	raw.Rlist_view_scroll_to_item(id, raw_index)
+	special_popup_call(self, "Rlist_view_scroll_to_item", function(_raw)
+		_raw.Rlist_view_scroll_to_item(id, raw_index)
+	end)
 end
 
 M.specials.list_item = function(self, index)
@@ -1696,6 +2196,15 @@ function M.wrap(app, id)
 
 	local object = M.new_object(app, id, class)
 	app._wrappers[id] = object
+	if class.kind ~= "window" and class.kind ~= "tree_item"
+			and raw.Rwidget_get_window then
+		local window = raw.Rwidget_get_window(id)
+		if window ~= nil and window ~= 0 and window ~= raw.R_INVALID_ID
+				and (not raw.Rwindow_is_valid
+					or raw.Rwindow_is_valid(window) ~= 0) then
+			collect_popups(raw, window, nil, {}, app)
+		end
+	end
 	return object
 end
 

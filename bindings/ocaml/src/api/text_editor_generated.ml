@@ -10,7 +10,12 @@ let create text =
 let set_text editor text =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_text (Internal.widget_raw_rid editor) (text)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_text (Internal.widget_raw_rid editor) (text)
+    )
 
 let get_text editor =
   if not ((Internal.is_valid_widget editor)) then ""
@@ -35,12 +40,22 @@ let get_line editor line =
 let insert_text editor text =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_insert_text (Internal.widget_raw_rid editor) (text)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_insert_text (Internal.widget_raw_rid editor) (text)
+    )
 
 let set_cursor editor ~line ~column =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_cursor (Internal.widget_raw_rid editor) ~line:(line) ~column:(column)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_cursor (Internal.widget_raw_rid editor) ~line:(line) ~column:(column)
+    )
 
 let get_cursor editor =
   if not ((Internal.is_valid_widget editor)) then (0, 0)
@@ -50,12 +65,22 @@ let get_cursor editor =
 let select editor ~from_line ~from_column ~to_line ~to_column =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_select (Internal.widget_raw_rid editor) ~from_line:(from_line) ~from_column:(from_column) ~to_line:(to_line) ~to_column:(to_column)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_select (Internal.widget_raw_rid editor) ~from_line:(from_line) ~from_column:(from_column) ~to_line:(to_line) ~to_column:(to_column)
+    )
 
 let select_all editor =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_select_all (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_select_all (Internal.widget_raw_rid editor)
+    )
 
 let get_selection editor =
   if not ((Internal.is_valid_widget editor)) then (false, 0, 0, 0, 0)
@@ -75,12 +100,22 @@ let scroll_to_line editor line =
 let add_cursor editor ~line ~column =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_add_cursor (Internal.widget_raw_rid editor) ~line:(line) ~column:(column)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_add_cursor (Internal.widget_raw_rid editor) ~line:(line) ~column:(column)
+    )
 
 let add_selection editor ~from_line ~from_column ~to_line ~to_column =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_add_selection (Internal.widget_raw_rid editor) ~from_line:(from_line) ~from_column:(from_column) ~to_line:(to_line) ~to_column:(to_column)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_add_selection (Internal.widget_raw_rid editor) ~from_line:(from_line) ~from_column:(from_column) ~to_line:(to_line) ~to_column:(to_column)
+    )
 
 let get_cursor_count editor =
   if not ((Internal.is_valid_widget editor)) then 0
@@ -100,37 +135,72 @@ let get_main_cursor editor =
 let clear_cursors editor =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_clear_cursors (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_clear_cursors (Internal.widget_raw_rid editor)
+    )
 
 let add_next_occurrence editor =
   if not ((Internal.is_valid_widget editor)) then false
   else
-    Raw_text_editor.rtext_editor_add_next_occurrence (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_add_next_occurrence (Internal.widget_raw_rid editor)
+    )
 
 let select_all_occurrences editor =
   if not ((Internal.is_valid_widget editor)) then 0
   else
-    Raw_text_editor.rtext_editor_select_all_occurrences (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_select_all_occurrences (Internal.widget_raw_rid editor)
+    )
 
 let fold editor line =
   if not ((Internal.is_valid_widget editor)) then false
   else
-    Raw_text_editor.rtext_editor_fold (Internal.widget_raw_rid editor) (line)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_fold (Internal.widget_raw_rid editor) (line)
+    )
 
 let unfold editor line =
   if not ((Internal.is_valid_widget editor)) then false
   else
-    Raw_text_editor.rtext_editor_unfold (Internal.widget_raw_rid editor) (line)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_unfold (Internal.widget_raw_rid editor) (line)
+    )
 
 let fold_all editor =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_fold_all (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_fold_all (Internal.widget_raw_rid editor)
+    )
 
 let unfold_all editor =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_unfold_all (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_unfold_all (Internal.widget_raw_rid editor)
+    )
 
 let is_folded editor line =
   if not ((Internal.is_valid_widget editor)) then false
@@ -160,12 +230,22 @@ let get_folding editor =
 let undo editor =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_undo (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_undo (Internal.widget_raw_rid editor)
+    )
 
 let redo editor =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_redo (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_redo (Internal.widget_raw_rid editor)
+    )
 
 let can_undo editor =
   if not ((Internal.is_valid_widget editor)) then false
@@ -205,7 +285,12 @@ let set_tab_inserts_spaces editor enabled =
 let set_syntax editor syntax =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_syntax (Internal.widget_raw_rid editor) (Types.Syntax.to_int syntax)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_syntax (Internal.widget_raw_rid editor) (Types.Syntax.to_int syntax)
+    )
 
 let set_font ~editor ~font size =
   if not ((Internal.is_valid_widget editor) && ((match font with None -> true | Some value -> Internal.is_valid_font value))) then ()
@@ -220,7 +305,12 @@ let set_placeholder editor text =
 let set_zoom editor zoom =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_zoom (Internal.widget_raw_rid editor) (zoom)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_zoom (Internal.widget_raw_rid editor) (zoom)
+    )
 
 let get_zoom editor =
   if not ((Internal.is_valid_widget editor)) then 0.0
@@ -244,7 +334,12 @@ let language_for_file path =
 let set_language editor name =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_language (Internal.widget_raw_rid editor) (name)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_language (Internal.widget_raw_rid editor) (name)
+    )
 
 let get_language editor =
   if not ((Internal.is_valid_widget editor)) then ""
@@ -254,7 +349,12 @@ let get_language editor =
 let set_markdown editor enabled =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_markdown (Internal.widget_raw_rid editor) (enabled)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_markdown (Internal.widget_raw_rid editor) (enabled)
+    )
 
 let get_markdown editor =
   if not ((Internal.is_valid_widget editor)) then false
@@ -285,12 +385,22 @@ let get_token editor ~line ~column =
 let set_completion editor enabled =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_completion (Internal.widget_raw_rid editor) (enabled)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_completion (Internal.widget_raw_rid editor) (enabled)
+    )
 
 let show_completions editor =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_show_completions (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_show_completions (Internal.widget_raw_rid editor)
+    )
 
 let is_completing editor =
   if not ((Internal.is_valid_widget editor)) then false
@@ -300,17 +410,32 @@ let is_completing editor =
 let add_completion editor text detail =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_add_completion (Internal.widget_raw_rid editor) (text) (detail)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_add_completion (Internal.widget_raw_rid editor) (text) (detail)
+    )
 
 let add_completion_insert editor text ~detail ~insert =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_add_completion_insert (Internal.widget_raw_rid editor) (text) ~detail:(detail) ~insert:(insert)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_add_completion_insert (Internal.widget_raw_rid editor) (text) ~detail:(detail) ~insert:(insert)
+    )
 
 let set_completion_words editor enabled =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_completion_words (Internal.widget_raw_rid editor) (enabled)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_completion_words (Internal.widget_raw_rid editor) (enabled)
+    )
 
 let set_auto_pairs editor enabled =
   if not ((Internal.is_valid_widget editor)) then ()
@@ -335,7 +460,12 @@ let get_marker_count editor =
 let set_search editor query flags =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_set_search (Internal.widget_raw_rid editor) (query) (Types.Search_flags.to_int flags)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_set_search (Internal.widget_raw_rid editor) (query) (Types.Search_flags.to_int flags)
+    )
 
 let get_search editor =
   if not ((Internal.is_valid_widget editor)) then ""
@@ -351,12 +481,22 @@ let get_search_flags editor =
 let find_next editor =
   if not ((Internal.is_valid_widget editor)) then false
   else
-    Raw_text_editor.rtext_editor_find_next (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_find_next (Internal.widget_raw_rid editor)
+    )
 
 let find_previous editor =
   if not ((Internal.is_valid_widget editor)) then false
   else
-    Raw_text_editor.rtext_editor_find_previous (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_find_previous (Internal.widget_raw_rid editor)
+    )
 
 let get_match_count editor =
   if not ((Internal.is_valid_widget editor)) then 0
@@ -376,27 +516,52 @@ let get_match editor index =
 let select_match editor index =
   if not ((Internal.is_valid_widget editor)) then false
   else
-    Raw_text_editor.rtext_editor_select_match (Internal.widget_raw_rid editor) (index)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_select_match (Internal.widget_raw_rid editor) (index)
+    )
 
 let replace editor replacement =
   if not ((Internal.is_valid_widget editor)) then false
   else
-    Raw_text_editor.rtext_editor_replace (Internal.widget_raw_rid editor) (replacement)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_replace (Internal.widget_raw_rid editor) (replacement)
+    )
 
 let replace_all editor replacement =
   if not ((Internal.is_valid_widget editor)) then 0
   else
-    Raw_text_editor.rtext_editor_replace_all (Internal.widget_raw_rid editor) (replacement)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_replace_all (Internal.widget_raw_rid editor) (replacement)
+    )
 
 let show_find editor replace =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_show_find (Internal.widget_raw_rid editor) (replace)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_show_find (Internal.widget_raw_rid editor) (replace)
+    )
 
 let hide_find editor =
   if not ((Internal.is_valid_widget editor)) then ()
   else
-    Raw_text_editor.rtext_editor_hide_find (Internal.widget_raw_rid editor)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget editor in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_text_editor.rtext_editor_hide_find (Internal.widget_raw_rid editor)
+    )
 
 let is_find_shown editor =
   if not ((Internal.is_valid_widget editor)) then false

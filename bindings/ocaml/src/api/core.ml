@@ -25,6 +25,7 @@ let default_init_desc = {
 }
 
 let frames = ref 0
+let animation_time_step = ref 0.0
 
 let init ?(desc = default_init_desc) () =
   let settings = Raven_common.Helpers.make_zeroed Raven_common.Types.r_init_desc in
@@ -43,7 +44,9 @@ let init ?(desc = default_init_desc) () =
   in
   if started then begin
     Internal.begin_session ();
+    Internal.clear_pending_handles ();
     frames := 0;
+    animation_time_step := 0.0;
     Ok ()
   end else Error (Error.last_or "Core.init")
 
@@ -60,33 +63,54 @@ let shutdown () =
     Raw_core.rshutdown ()
   end;
   Internal.end_session ();
+  Internal.clear_pending_handles ();
   clear_state ()
 
+let set_animation_time_step seconds =
+  animation_time_step := (if seconds > 0.0 then seconds else 0.0);
+  Core_generated.set_animation_time_step seconds
+
+let get_animation_time_step () = !animation_time_step
+
 let prune_callbacks () =
-  Internal.flush_window_close_hooks ();
   if Raw_core.ris_ui_thread () then begin
     incr frames;
+    Internal.prune_pending_handles ();
     if !frames mod 60 = 0 then Event_registry.prune ()
-  end
+  end;
+  Internal.flush_window_close_hooks ()
+
+let prune_after_step () =
+  Internal.prune_pending_handles ();
+  Internal.flush_window_close_hooks ()
 
 let draw_frame () =
   prune_callbacks ();
-  Core_generated.draw_frame ()
+  let running = Internal.with_popup_snapshot (fun () -> Core_generated.draw_frame ()) in
+  prune_after_step ();
+  running
 
 let wait_frame timeout_seconds =
-  let running = Core_generated.wait_frame timeout_seconds in
+  let running =
+    Internal.with_popup_snapshot (fun () ->
+        Core_generated.wait_frame timeout_seconds)
+  in
   prune_callbacks ();
+  prune_after_step ();
   running
 
 (* A loop that pumps events without drawing also passes through here: prune
    there too instead of waiting for shutdown. *)
 let poll_events () =
   prune_callbacks ();
-  Core_generated.poll_events ()
+  Internal.with_popup_snapshot (fun () -> Core_generated.poll_events ());
+  prune_after_step ()
 
 let wait_events timeout_seconds =
-  Core_generated.wait_events timeout_seconds;
-  prune_callbacks ()
+  Internal.with_popup_snapshot (fun () ->
+      Core_generated.wait_events timeout_seconds);
+  prune_callbacks ();
+  prune_after_step ()
 
 type memory_stats = {
   used_bytes : int64;

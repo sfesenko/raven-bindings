@@ -13,23 +13,21 @@ let dispatch :
       | Some handler ->
           Raven_common.Helpers.protect what (fun () -> run handler))
 
-(* The close callback keeps its registry slot pinned until after pruning:
-   [Internal.prune_window_tree_raw] forgets the window's event entries, and
-   the wrapper must stay reachable while Raven still executes it. *)
+(* The close callback runs before Raven destroys the window. It must not
+   invalidate handles or drop event entries here: native callback pointers are
+   still installed, and the application-owned popups Raven keeps alive must
+   stay valid. Invalidation and registry pruning happen only once native
+   validity confirms the destruction. *)
 let dispatch_close :
     type h.
-    h Event_registry.slot -> prune:(unit -> unit) -> (h -> int) -> int =
- fun slot ~prune run ->
+    h Event_registry.slot -> (h -> int) -> int =
+ fun slot run ->
   Event_registry.with_active slot (fun () ->
-      let allowed =
-        match Event_registry.get slot with
-        | None -> 1
-        | Some handler ->
-            Raven_common.Helpers.protect_ret "window close"
-              (fun () -> run handler) 0
-      in
-      if allowed <> 0 then prune ();
-      allowed)
+      match Event_registry.get slot with
+      | None -> 1
+      | Some handler ->
+          Raven_common.Helpers.protect_ret "window close"
+            (fun () -> run handler) 0)
 
 let require_ui_thread () =
   if not (Raw_core.ris_ui_thread ()) then
@@ -157,16 +155,16 @@ module Window = struct
         fun raw_window user ->
           (* An exception keeps the window open: closing on a failed save
              would lose data. No handler means Raven's default: allow it.
-             An allowed real close prunes the typed window tree before
-             Raven destroys the window, so no stale handle is left behind.
-             The whole call, including the prune, is pinned in the
-             registry. *)
+             An allowed real close records the window tree so its handles and
+             event entries are pruned once the native destroy has completed
+             and a validity check confirms it. *)
           let dry_run = Ctypes.is_null user in
-          dispatch_close slot
-            ~prune:(fun () ->
-              if not dry_run then
-                Internal.prune_window_tree_raw raw_window)
-            (fun handler -> if handler () then 1 else 0))
+          let allowed =
+            dispatch_close slot (fun handler -> if handler () then 1 else 0)
+          in
+          if allowed <> 0 && not dry_run then
+            Internal.register_pending_close raw_window;
+          allowed)
       ~install:(fun rid callback user_data ->
         Raw_window.rwindow_set_close_callback rid callback user_data;
         Internal.detach_default_window_close_hook rid)

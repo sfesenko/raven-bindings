@@ -443,15 +443,16 @@ def split_params(text):
 
 def evaluate(expr, known):
     expr = expr.strip()
-    expr = re.sub(r"\(\s*(int|Ruint|Rid|unsigned)\s*\)", "", expr)
-    expr = re.sub(r"\b(0x[0-9A-Fa-f]+|\d+)[uU]\b", r"\1", expr)
-    names = re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", expr)
-    scope = {}
-    for name in names:
-        if name not in known:
-            raise ValueError("unknown name '%s' in '%s'" % (name, expr))
-        scope[name] = known[name]
-    return int(eval(expr, {"__builtins__": {}}, scope))
+    macros = _macro_table(known)
+    try:
+        return _ConditionParser(
+            expr, macros, "<source>", expr).parse().value
+    except ValueError as error:
+        unknown = re.search(r"\(unknown macro '([^']+)'\)", str(error))
+        if unknown:
+            raise ValueError("unknown name '%s' in '%s'"
+                             % (unknown.group(1), expr)) from None
+        raise
 
 
 def _blank_range(chars, start, end):
@@ -530,20 +531,189 @@ def _fold_continuations(code):
     return re.sub(r"\\\r?\n", lambda match: " " * len(match.group(0)), code)
 
 
+def _splice_source(source):
+    """Apply C translation phase 2: remove backslash-newline continuations.
+
+    Returns (spliced, offsets) where offsets[i] is the index in source of
+    spliced[i].  Offsets has len(spliced) entries; the end of source is
+    len(source).
+    """
+    parts = []
+    offsets = []
+    pos = 0
+    for match in re.finditer(r"\\\r?\n", source):
+        end = match.start()
+        parts.append(source[pos:end])
+        offsets.extend(range(pos, end))
+        pos = match.end()
+    parts.append(source[pos:])
+    offsets.extend(range(pos, len(source)))
+    return "".join(parts), offsets
+
+
 def _strip_comments(source):
     """Remove C comments and fold backslash-newline continuations, keeping length."""
-    blanked, _comments = _scan_comments(source)
-    return _fold_continuations(blanked).replace("\r", " ")
+    spliced, offsets = _splice_source(source)
+    blanked, _comments = _scan_comments(spliced)
+    chars = [" "] * len(source)
+    for new_index, original_index in enumerate(offsets):
+        chars[original_index] = blanked[new_index]
+    for index, ch in enumerate(source):
+        if ch == "\r":
+            chars[index] = " "
+    return "".join(chars)
+
+
+class _CInt:
+    """A C integer value with signedness and bit width.
+
+    Typed C expressions use the LP64 data model: int is 32-bit, long and
+    long long are 64-bit, and short/char are 16/8-bit.  Unsuffixed literals
+    are int (32-bit signed) when they fit and otherwise 64-bit; long / long
+    long suffixes give 64-bit values, and U gives unsigned (32-bit for a bare
+    U when it fits, otherwise 64-bit).  Arithmetic uses integer promotions,
+    the usual arithmetic conversions and wraps to the chosen width.
+    Preprocessor conditionals instead use 64-bit intmax_t/uintmax_t values.
+    """
+    __slots__ = ("value", "unsigned", "bits")
+
+    def __init__(self, value, unsigned, bits):
+        mask = (1 << bits) - 1
+        value &= mask
+        if not unsigned and value >= (1 << (bits - 1)):
+            value -= 1 << bits
+        self.value = value
+        self.unsigned = unsigned
+        self.bits = bits
+
+    def __bool__(self):
+        return self.value != 0
+
+    def __index__(self):
+        return self.value
+
+    def __repr__(self):
+        return "_CInt(%r, unsigned=%r, bits=%r)" % (
+            self.value, self.unsigned, self.bits)
+
+
+def _convert_cint(value, unsigned, bits):
+    if isinstance(value, _CInt):
+        return _CInt(value.value, unsigned, bits)
+    return _CInt(value, unsigned, bits)
+
+
+def _promote_cint(value):
+    """C integer promotions: char/short (and unsigned variants) become int."""
+    if value.bits < 32:
+        return _CInt(value.value, False, 32)
+    return value
+
+
+def _common_cint(left, right):
+    """Usual arithmetic conversions after integer promotions."""
+    left = _promote_cint(left)
+    right = _promote_cint(right)
+    if left.bits == right.bits:
+        bits = left.bits
+        unsigned = left.unsigned or right.unsigned
+    elif left.bits > right.bits:
+        bits, unsigned = left.bits, left.unsigned
+    else:
+        bits, unsigned = right.bits, right.unsigned
+    return (_convert_cint(left, unsigned, bits),
+            _convert_cint(right, unsigned, bits), unsigned, bits)
+
+
+def _c_divmod(left, right):
+    a, b = left.value, right.value
+    if b == 0:
+        return None
+    quotient = abs(a) // abs(b)
+    if (a < 0) != (b < 0):
+        quotient = -quotient
+    remainder = a - quotient * b
+    return quotient, remainder
 
 
 _TOKEN_RE = re.compile(
     r"\s*(?:(&&|\|\||==|!=|<=|>=|<<|>>)"
     r"|([()!~+\-*/%&|^<>?:])"
-    r"|(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*"
+    r"|(0[xX][0-9A-Fa-f]+|\d+)([uUlL]*)"
     r"|([A-Za-z_]\w*))")
 
+_MAX_SIGNED_64 = (1 << 63) - 1
+_MAX_UNSIGNED_64 = (1 << 64) - 1
 
-def _tokenize_condition(expr, header, directive):
+
+def _parse_int_literal(text, suffix, header, directive, pp_mode=False):
+    literal = text + suffix
+    lower_suffix = suffix.lower()
+    if lower_suffix not in ("", "u", "l", "ul", "lu", "ll", "ull", "llu"):
+        raise ValueError(
+            "%s: unsupported conditional '%s' (invalid integer literal '%s')"
+            % (header or "<source>", directive, literal))
+    try:
+        if text[:2].lower() == "0x":
+            value = int(text[2:], 16)
+        elif len(text) > 1 and text.startswith("0"):
+            value = int(text[1:], 8)
+        else:
+            value = int(text, 10)
+    except ValueError:
+        raise ValueError(
+            "%s: unsupported conditional '%s' (invalid integer literal '%s')"
+            % (header or "<source>", directive, literal)) from None
+    has_u = "u" in lower_suffix
+    has_l = "l" in lower_suffix
+    is_hex = text[:2].lower() == "0x"
+    is_octal = not is_hex and len(text) > 1 and text.startswith("0")
+    is_decimal = not is_hex and not is_octal
+    if pp_mode:
+        # In #if expressions all signed integers act as intmax_t and all
+        # unsigned integers as uintmax_t (both 64-bit here).
+        if has_u:
+            if value <= _MAX_UNSIGNED_64:
+                unsigned, bits = True, 64
+            else:
+                unsigned = bits = None
+        elif value <= _MAX_SIGNED_64:
+            unsigned, bits = False, 64
+        elif value <= _MAX_UNSIGNED_64:
+            unsigned, bits = True, 64
+        else:
+            unsigned = bits = None
+    else:
+        # LP64 decimal and integer-constant candidate lists.  Hexadecimal
+        # and octal constants consider unsigned int after int; decimal
+        # constants do not.
+        if has_u:
+            candidates = ([(True, 64)] if has_l
+                          else [(True, 32), (True, 64)])
+        elif has_l:
+            candidates = ([(False, 64)] if is_decimal
+                          else [(False, 64), (True, 64)])
+        elif is_decimal:
+            candidates = [(False, 32), (False, 64)]
+        else:
+            candidates = [(False, 32), (True, 32),
+                          (False, 64), (True, 64)]
+        unsigned = bits = None
+        for candidate_unsigned, candidate_bits in candidates:
+            limit = ((1 << candidate_bits) - 1
+                     if candidate_unsigned
+                     else (1 << (candidate_bits - 1)) - 1)
+            if value <= limit:
+                unsigned, bits = candidate_unsigned, candidate_bits
+                break
+    if unsigned is None:
+        raise ValueError(
+            "%s: unsupported conditional '%s' (integer literal '%s' out of range)"
+            % (header or "<source>", directive, literal))
+    return _CInt(value, unsigned, bits)
+
+
+def _tokenize_condition(expr, header, directive, pp_mode=False):
     tokens = []
     pos = 0
     n = len(expr)
@@ -560,9 +730,11 @@ def _tokenize_condition(expr, header, directive):
         elif match.group(2):
             tokens.append(("op", match.group(2)))
         elif match.group(3):
-            tokens.append(("num", int(match.group(3), 0)))
+            tokens.append(("num", _parse_int_literal(
+                match.group(3), match.group(4) or "", header, directive,
+                pp_mode)))
         else:
-            tokens.append(("id", match.group(4)))
+            tokens.append(("id", match.group(5)))
         pos = match.end()
     return tokens
 
@@ -573,15 +745,82 @@ def _is_guard_like(name, header):
     return name.startswith("RAVEN_") and name.endswith("_H")
 
 
+_CAST_WORDS = {
+    "char", "short", "int", "long", "signed", "unsigned", "const",
+    "volatile", "size_t", "ptrdiff_t",
+    "int8_t", "int16_t", "int32_t", "int64_t",
+    "uint8_t", "uint16_t", "uint32_t", "uint64_t", "uintptr_t",
+    "Ruint", "Rid",
+}
+
+_CAST_TYPEDEFS = {
+    "int8_t": (False, 8),
+    "int16_t": (False, 16),
+    "int32_t": (False, 32),
+    "int64_t": (False, 64),
+    "uint8_t": (True, 8),
+    "uint16_t": (True, 16),
+    "uint32_t": (True, 32),
+    "uint64_t": (True, 64),
+    "uintptr_t": (True, 64),
+    "size_t": (True, 64),
+    "ptrdiff_t": (False, 64),
+    "Ruint": (True, 32),
+    "Rid": (True, 32),
+}
+
+_UNSIGNED_CAST_WORDS = {
+    "unsigned", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
+    "uintptr_t", "size_t", "Ruint", "Rid",
+}
+
+
+def _cast_type(words):
+    core = [word for word in words if word not in ("const", "volatile")]
+    for word in core:
+        if word in _CAST_TYPEDEFS:
+            return _CAST_TYPEDEFS[word]
+    unsigned = "unsigned" in core
+    if "char" in core:
+        return unsigned, 8
+    if "short" in core:
+        return unsigned, 16
+    if core.count("long") >= 1:
+        # LP64: both long and long long are 64-bit.
+        return unsigned, 64
+    return unsigned, 32
+
+
+def _macro_table(known):
+    table = {}
+    for name, value in known.items():
+        if isinstance(value, _CInt):
+            table[name] = (False, value)
+        else:
+            table[name] = (False, str(value))
+    return table
+
+
 class _ConditionParser:
-    def __init__(self, expr, defined_macros, header, directive):
-        self.tokens = _tokenize_condition(expr, header, directive)
+    def __init__(self, expr, defined_macros, header, directive,
+                 resolving=None, seen_macros=None, pp_mode=False):
+        self.pp_mode = pp_mode
+        self.tokens = _tokenize_condition(expr, header, directive, pp_mode)
         self.index = 0
-        self.defined_macros = defined_macros
+        if not isinstance(defined_macros, dict):
+            defined_macros = {
+                name: (False, "1") for name in defined_macros}
+        self.macros = defined_macros
+        self.seen_macros = (seen_macros if seen_macros is not None
+                            else set(defined_macros))
+        self.resolving = frozenset() if resolving is None else resolving
         self.header = header or "<source>"
         self.directive = directive
 
-    def error(self):
+    def error(self, detail=None):
+        if detail:
+            raise ValueError("%s: unsupported conditional '%s' (%s)"
+                             % (self.header, self.directive, detail))
         raise ValueError("%s: unsupported conditional '%s'"
                          % (self.header, self.directive))
 
@@ -602,133 +841,320 @@ class _ConditionParser:
     def is_defined(self, name):
         if name in KNOWN_CONDITIONALS:
             return KNOWN_CONDITIONALS[name]
-        if name in self.defined_macros:
+        if name in self.macros:
             return True
+        if name in self.seen_macros:
+            return False
         if _is_guard_like(name, self.header):
             return False
         raise ValueError("%s: unsupported conditional '%s' (unknown macro '%s')"
                          % (self.header, self.directive, name))
 
+    def _macro_parts(self, name):
+        entry = self.macros[name]
+        if isinstance(entry, tuple):
+            function_like, raw = entry
+        else:
+            function_like, raw = False, entry
+        if function_like:
+            raise ValueError(
+                "%s: unsupported conditional '%s' "
+                "(function-like macro '%s' is not an integer constant)"
+                % (self.header, self.directive, name))
+        if isinstance(raw, _CInt):
+            return raw
+        if isinstance(raw, int):
+            return _CInt(raw, False, 64)
+        raw = str(raw).strip()
+        if not raw:
+            raise ValueError(
+                "%s: unsupported conditional '%s' (macro '%s' has no value)"
+                % (self.header, self.directive, name))
+        if name in self.resolving:
+            raise ValueError(
+                "%s: unsupported conditional '%s' (cyclic macro '%s')"
+                % (self.header, self.directive, name))
+        return raw
+
+    def _macro_reaches_string(self, name, visiting):
+        raw = self._macro_parts(name)
+        if isinstance(raw, _CInt):
+            return False
+        raw = str(raw).strip()
+        if '"' in raw:
+            return True
+        for referenced in re.findall(r"[A-Za-z_]\w*", raw):
+            if (referenced in self.macros
+                    and referenced not in visiting
+                    and self._macro_reaches_string(
+                        referenced, visiting | {referenced})):
+                return True
+        return False
+
+    def macro_value(self, name, evaluate_value=True):
+        raw = self._macro_parts(name)
+        if isinstance(raw, _CInt):
+            return _CInt(raw.value, raw.unsigned, raw.bits)
+        if not evaluate_value:
+            if self._macro_reaches_string(name, {name}):
+                raise ValueError(
+                    "%s: unsupported conditional '%s' "
+                    "(string macro '%s' is not an integer constant)"
+                    % (self.header, self.directive, name))
+            return _CInt(0, False, 64)
+        try:
+            nested = _ConditionParser(
+                raw, self.macros, self.header, self.directive,
+                resolving=self.resolving | {name},
+                seen_macros=self.seen_macros, pp_mode=self.pp_mode)
+            return nested.parse()
+        except ValueError as error:
+            raise ValueError(
+                "%s: unsupported conditional '%s' "
+                "(cannot evaluate macro '%s' = '%s': %s)"
+                % (self.header, self.directive, name, raw, error)) from error
+
     def parse(self):
         if not self.tokens:
             self.error()
-        value = self.parse_ternary()
+        value = self.parse_ternary(True)
         if self.index != len(self.tokens):
             self.error()
         return value
 
-    def parse_ternary(self):
-        cond = self.parse_or()
+    def parse_ternary(self, enabled=True):
+        cond = self.parse_or(enabled)
         if self.accept("?"):
-            yes = self.parse_ternary()
+            if enabled:
+                yes = self.parse_ternary(bool(cond))
+                self.expect(":")
+                no = self.parse_ternary(not bool(cond))
+                return yes if bool(cond) else no
+            self.parse_ternary(False)
             self.expect(":")
-            no = self.parse_ternary()
-            return yes if cond else no
+            self.parse_ternary(False)
+            return _CInt(0, False, 64)
         return cond
 
-    def parse_or(self):
-        value = self.parse_and()
+    def _bool_cint(self, value):
+        return _CInt(1 if value else 0, False,
+                     64 if self.pp_mode else 32)
+
+    def parse_or(self, enabled=True):
+        value = self.parse_and(enabled)
         while self.accept("||"):
-            right = self.parse_and()
-            value = 1 if (value or right) else 0
+            if enabled and bool(value):
+                self.parse_and(False)
+                value = self._bool_cint(True)
+            else:
+                right = self.parse_and(enabled)
+                value = (self._bool_cint(bool(value) or bool(right))
+                         if enabled else _CInt(0, False, 64))
         return value
 
-    def parse_and(self):
-        value = self.parse_bit_or()
+    def parse_and(self, enabled=True):
+        value = self.parse_bit_or(enabled)
         while self.accept("&&"):
-            right = self.parse_bit_or()
-            value = 1 if (value and right) else 0
+            if enabled and not bool(value):
+                self.parse_bit_or(False)
+                value = self._bool_cint(False)
+            else:
+                right = self.parse_bit_or(enabled)
+                value = (self._bool_cint(bool(value) and bool(right))
+                         if enabled else _CInt(0, False, 64))
         return value
 
-    def parse_bit_or(self):
-        value = self.parse_bit_xor()
+    def parse_bit_or(self, enabled=True):
+        value = self.parse_bit_xor(enabled)
         while self.accept("|"):
-            value |= self.parse_bit_xor()
+            right = self.parse_bit_xor(enabled)
+            if enabled:
+                left, right, unsigned, bits = _common_cint(value, right)
+                value = _CInt(left.value | right.value, unsigned, bits)
+            else:
+                value = _CInt(0, False, 64)
         return value
 
-    def parse_bit_xor(self):
-        value = self.parse_bit_and()
+    def parse_bit_xor(self, enabled=True):
+        value = self.parse_bit_and(enabled)
         while self.accept("^"):
-            value ^= self.parse_bit_and()
+            right = self.parse_bit_and(enabled)
+            if enabled:
+                left, right, unsigned, bits = _common_cint(value, right)
+                value = _CInt(left.value ^ right.value, unsigned, bits)
+            else:
+                value = _CInt(0, False, 64)
         return value
 
-    def parse_bit_and(self):
-        value = self.parse_equality()
+    def parse_bit_and(self, enabled=True):
+        value = self.parse_equality(enabled)
         while self.accept("&"):
-            value &= self.parse_equality()
+            right = self.parse_equality(enabled)
+            if enabled:
+                left, right, unsigned, bits = _common_cint(value, right)
+                value = _CInt(left.value & right.value, unsigned, bits)
+            else:
+                value = _CInt(0, False, 64)
         return value
 
-    def parse_equality(self):
-        value = self.parse_relational()
+    def _compare(self, value, right, operation):
+        left, right, _unsigned, _bits = _common_cint(value, right)
+        result = operation(left.value, right.value)
+        return self._bool_cint(result)
+
+    def parse_equality(self, enabled=True):
+        value = self.parse_relational(enabled)
         while True:
             if self.accept("=="):
-                value = 1 if value == self.parse_relational() else 0
+                right = self.parse_relational(enabled)
+                value = (self._compare(value, right, lambda a, b: a == b)
+                         if enabled else _CInt(0, False, 64))
             elif self.accept("!="):
-                value = 1 if value != self.parse_relational() else 0
+                right = self.parse_relational(enabled)
+                value = (self._compare(value, right, lambda a, b: a != b)
+                         if enabled else _CInt(0, False, 64))
             else:
                 return value
 
-    def parse_relational(self):
-        value = self.parse_shift()
+    def parse_relational(self, enabled=True):
+        value = self.parse_shift(enabled)
         while True:
             if self.accept("<"):
-                value = 1 if value < self.parse_shift() else 0
+                right = self.parse_shift(enabled)
+                value = (self._compare(value, right, lambda a, b: a < b)
+                         if enabled else _CInt(0, False, 64))
             elif self.accept("<="):
-                value = 1 if value <= self.parse_shift() else 0
+                right = self.parse_shift(enabled)
+                value = (self._compare(value, right, lambda a, b: a <= b)
+                         if enabled else _CInt(0, False, 64))
             elif self.accept(">"):
-                value = 1 if value > self.parse_shift() else 0
+                right = self.parse_shift(enabled)
+                value = (self._compare(value, right, lambda a, b: a > b)
+                         if enabled else _CInt(0, False, 64))
             elif self.accept(">="):
-                value = 1 if value >= self.parse_shift() else 0
+                right = self.parse_shift(enabled)
+                value = (self._compare(value, right, lambda a, b: a >= b)
+                         if enabled else _CInt(0, False, 64))
             else:
                 return value
 
-    def parse_shift(self):
-        value = self.parse_additive()
+    def parse_shift(self, enabled=True):
+        value = self.parse_additive(enabled)
         while True:
             if self.accept("<<"):
-                value <<= self.parse_additive()
+                right = self.parse_additive(enabled)
+                if enabled:
+                    value = _promote_cint(value)
+                    count = right.value
+                    if count < 0 or count >= 64:
+                        self.error("shift count %d out of range" % count)
+                    if count >= value.bits:
+                        self.error(
+                            "shift count %d out of range for %d-bit type"
+                            % (count, value.bits))
+                    value = _CInt(value.value << count,
+                                  value.unsigned, value.bits)
+                else:
+                    value = _CInt(0, False, 64)
             elif self.accept(">>"):
-                value >>= self.parse_additive()
+                right = self.parse_additive(enabled)
+                if enabled:
+                    value = _promote_cint(value)
+                    count = right.value
+                    if count < 0 or count >= 64:
+                        self.error("shift count %d out of range" % count)
+                    if count >= value.bits:
+                        self.error(
+                            "shift count %d out of range for %d-bit type"
+                            % (count, value.bits))
+                    if value.unsigned:
+                        mask = (1 << value.bits) - 1
+                        shifted = (value.value & mask) >> count
+                    else:
+                        shifted = value.value >> count
+                    value = _CInt(shifted, value.unsigned, value.bits)
+                else:
+                    value = _CInt(0, False, 64)
             else:
                 return value
 
-    def parse_additive(self):
-        value = self.parse_multiplicative()
+    def parse_additive(self, enabled=True):
+        value = self.parse_multiplicative(enabled)
         while True:
             if self.accept("+"):
-                value += self.parse_multiplicative()
+                right = self.parse_multiplicative(enabled)
+                if enabled:
+                    left, right, unsigned, bits = _common_cint(value, right)
+                    value = _CInt(left.value + right.value, unsigned, bits)
+                else:
+                    value = _CInt(0, False, 64)
             elif self.accept("-"):
-                value -= self.parse_multiplicative()
+                right = self.parse_multiplicative(enabled)
+                if enabled:
+                    left, right, unsigned, bits = _common_cint(value, right)
+                    value = _CInt(left.value - right.value, unsigned, bits)
+                else:
+                    value = _CInt(0, False, 64)
             else:
                 return value
 
-    def parse_multiplicative(self):
-        value = self.parse_unary()
+    def parse_multiplicative(self, enabled=True):
+        value = self.parse_unary(enabled)
         while True:
             if self.accept("*"):
-                value *= self.parse_unary()
+                right = self.parse_unary(enabled)
+                if enabled:
+                    left, right, unsigned, bits = _common_cint(value, right)
+                    value = _CInt(left.value * right.value, unsigned, bits)
+                else:
+                    value = _CInt(0, False, 64)
             elif self.accept("/"):
-                right = self.parse_unary()
-                if right == 0:
-                    self.error()
-                value = int(value / right)
+                right = self.parse_unary(enabled)
+                if enabled:
+                    left, right, unsigned, bits = _common_cint(value, right)
+                    if right.value == 0:
+                        self.error("division by zero")
+                    quotient, _remainder = _c_divmod(left, right)
+                    value = _CInt(quotient, unsigned, bits)
+                else:
+                    value = _CInt(0, False, 64)
             elif self.accept("%"):
-                right = self.parse_unary()
-                if right == 0:
-                    self.error()
-                value %= right
+                right = self.parse_unary(enabled)
+                if enabled:
+                    left, right, unsigned, bits = _common_cint(value, right)
+                    if right.value == 0:
+                        self.error("division by zero")
+                    _quotient, remainder = _c_divmod(left, right)
+                    value = _CInt(remainder, unsigned, bits)
+                else:
+                    value = _CInt(0, False, 64)
             else:
                 return value
 
-    def parse_unary(self):
+    def parse_unary(self, enabled=True):
         if self.accept("!"):
-            return 0 if self.parse_unary() else 1
+            operand = self.parse_unary(enabled)
+            if enabled:
+                return self._bool_cint(not bool(operand))
+            return _CInt(0, False, 64)
         if self.accept("~"):
-            return ~self.parse_unary()
+            operand = self.parse_unary(enabled)
+            if enabled:
+                operand = _promote_cint(operand)
+                return _CInt(~operand.value, operand.unsigned, operand.bits)
+            return _CInt(0, False, 64)
         if self.accept("+"):
-            return self.parse_unary()
+            operand = self.parse_unary(enabled)
+            if enabled:
+                operand = _promote_cint(operand)
+                return _CInt(operand.value, operand.unsigned, operand.bits)
+            return _CInt(0, False, 64)
         if self.accept("-"):
-            return -self.parse_unary()
+            operand = self.parse_unary(enabled)
+            if enabled:
+                operand = _promote_cint(operand)
+                return _CInt(-operand.value, operand.unsigned, operand.bits)
+            return _CInt(0, False, 64)
         token = self.peek()
         if token is not None and token[0] == "id" and token[1] == "defined":
             self.index += 1
@@ -745,10 +1171,41 @@ class _ConditionParser:
                     self.error()
                 self.index += 1
                 name = name_token[1]
-            return 1 if self.is_defined(name) else 0
-        return self.parse_primary()
+            result = 1 if self.is_defined(name) else 0
+            return (self._bool_cint(result) if enabled
+                    else _CInt(0, False, 64))
+        cast = self.try_cast()
+        if cast is not None:
+            operand = self.parse_unary(enabled)
+            unsigned, bits = cast
+            if self.pp_mode:
+                bits = 64
+            if enabled:
+                return _convert_cint(operand, unsigned, bits)
+            return _CInt(0, unsigned, bits)
+        return self.parse_primary(enabled)
 
-    def parse_primary(self):
+    def try_cast(self):
+        if self.peek() != ("op", "("):
+            return None
+        index = self.index + 1
+        words = []
+        while index < len(self.tokens):
+            token = self.tokens[index]
+            if token == ("op", ")"):
+                if not words or all(
+                        word in ("const", "volatile") for word in words):
+                    return None
+                self.index = index + 1
+                return _cast_type(words)
+            if token[0] == "id" and token[1] in _CAST_WORDS:
+                words.append(token[1])
+                index += 1
+                continue
+            return None
+        return None
+
+    def parse_primary(self, enabled=True):
         token = self.peek()
         if token is None:
             self.error()
@@ -758,38 +1215,46 @@ class _ConditionParser:
         if token[0] == "id":
             name = token[1]
             if name in KNOWN_CONDITIONALS:
-                return 1 if KNOWN_CONDITIONALS[name] else 0
-            if name in self.defined_macros:
-                return 1
+                return self._bool_cint(bool(KNOWN_CONDITIONALS[name]))
+            if name in self.macros:
+                return self.macro_value(name, evaluate_value=enabled)
+            if name in self.seen_macros:
+                return _CInt(0, False, 64)
             if _is_guard_like(name, self.header):
-                return 0
+                return _CInt(0, False, 64)
             raise ValueError("%s: unsupported conditional '%s' (unknown macro '%s')"
                              % (self.header, self.directive, name))
         if token[0] == "op" and token[1] == "(":
-            value = self.parse_ternary()
+            value = self.parse_ternary(enabled)
             self.expect(")")
             return value
         self.error()
 
 
-def _preprocess_source(source, header=None):
-    """Comment-strip and preprocess conditionals into the active C branch.
+def _preprocess_source_full(source, header=None):
+    """Splice continuations, comment-strip and preprocess conditionals.
 
-    Returns (code, comments, line_starts).  code has the same length and
-    offsets as source; inactive conditional branches and control directives
-    are blanked.  comments excludes comments in blanked regions.
+    Translation phase 2 (backslash-newline removal) happens before comments
+    and directives are recognised, as in C.  Returns
+    (code, comments, line_starts, spliced_code, offsets): code has the same
+    length and offsets as the spliced source; inactive conditional branches
+    and control directives are blanked.  offsets maps each spliced offset back
+    to its offset in the original source.  comments excludes comments in
+    blanked regions.
     """
-    blanked, comments = _scan_comments(source, header)
-    code = _fold_continuations(blanked).replace("\r", " ")
+    spliced, offsets = _splice_source(source)
+    blanked, comments = _scan_comments(spliced, header)
+    blanked = blanked.replace("\r", " ")
     line_starts = [0]
     for index, ch in enumerate(source):
         if ch == "\n":
             line_starts.append(index + 1)
 
-    lines = code.split("\n")
+    lines = blanked.split("\n")
     output = []
-    blanked_mask = bytearray(len(code))
-    defined_macros = set()
+    blanked_mask = bytearray(len(blanked))
+    defined_macros = {}
+    seen_macros = set()
     stack = []
     offset = 0
 
@@ -827,7 +1292,8 @@ def _preprocess_source(source, header=None):
                         raise ValueError("%s: malformed conditional '%s'"
                                          % (header or "<source>", directive_text))
                     value = bool(_ConditionParser(
-                        expr, defined_macros, header, directive_text).parse()) if parent else False
+                        expr, defined_macros, header, directive_text,
+                        seen_macros=seen_macros, pp_mode=True).parse()) if parent else False
                 else:
                     name = rest.strip().split()[0] if rest.strip() else ""
                     if not re.fullmatch(r"[A-Za-z_]\w*", name):
@@ -835,7 +1301,8 @@ def _preprocess_source(source, header=None):
                                          % (header or "<source>", directive_text))
                     if parent:
                         defined = _ConditionParser(
-                            "1", defined_macros, header, directive_text).is_defined(name)
+                            "1", defined_macros, header, directive_text,
+                            seen_macros=seen_macros).is_defined(name)
                         value = defined if directive == "ifdef" else not defined
                     else:
                         value = False
@@ -860,7 +1327,8 @@ def _preprocess_source(source, header=None):
                             raise ValueError("%s: malformed conditional '%s'"
                                              % (header or "<source>", directive_text))
                         value = bool(_ConditionParser(
-                            expr, defined_macros, header, directive_text).parse())
+                            expr, defined_macros, header, directive_text,
+                            seen_macros=seen_macros, pp_mode=True).parse())
                         frame["active"] = value
                         frame["taken"] = value
                     else:
@@ -879,13 +1347,22 @@ def _preprocess_source(source, header=None):
                     output.append(blank_line(line_start, body, has_newline))
                 else:
                     if directive == "define":
-                        name_match = re.match(r"\s*([A-Za-z_]\w*)", rest)
+                        name_match = re.match(
+                            r"^\s*([A-Za-z_]\w*)(?:\(([^)]*)\))?[ \t]*(.*)$",
+                            rest)
                         if name_match:
-                            defined_macros.add(name_match.group(1))
+                            name = name_match.group(1)
+                            defined_macros[name] = (
+                                name_match.group(2) is not None,
+                                name_match.group(3).strip())
+                            seen_macros.add(name)
                     elif directive == "undef":
-                        name_match = re.match(r"\s*([A-Za-z_]\w*)", rest)
+                        name_match = re.match(r"^\s*([A-Za-z_]\w*)", rest)
                         if name_match:
-                            defined_macros.discard(name_match.group(1))
+                            name = name_match.group(1)
+                            if name in defined_macros:
+                                defined_macros.pop(name)
+                                seen_macros.add(name)
                     output.append(body + ("\n" if has_newline else ""))
         else:
             if current_active():
@@ -897,11 +1374,27 @@ def _preprocess_source(source, header=None):
         raise ValueError("%s: unterminated conditional" % (header or "<source>"))
     active_comments = [comment for comment in comments
                        if not blanked_mask[comment[0]]]
-    return "".join(output), active_comments, line_starts
+    result = "".join(output)
+    return (result, active_comments, line_starts, result, offsets)
+
+
+def _preprocess_source(source, header=None):
+    """Splice continuations, comment-strip and preprocess conditionals.
+
+    Returns (code, comments, line_starts).  code has the same length and
+    offsets as the spliced source; inactive conditional branches and control
+    directives are blanked.  comments excludes comments in blanked regions.
+    """
+    code, comments, line_starts, _spliced, _offsets = _preprocess_source_full(
+        source, header)
+    return code, comments, line_starts
 
 
 _MACRO_RE = re.compile(
     r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(\([^)]*\))?[ \t]*(.*)$",
+    flags=re.M)
+_UNDEF_RE = re.compile(
+    r"^[ \t]*#[ \t]*undef[ \t]+([A-Za-z_]\w*)",
     flags=re.M)
 _RAVEN_API_FUNCTION_RE = re.compile(
     r"RAVEN_API\s+[\w\s\*]+?\b([A-Za-z_]\w*)\s*\(")
@@ -914,9 +1407,35 @@ def _is_include_guard(header, name):
     return name == "RAVEN_%s_H" % stem.upper()
 
 
-def _inventory_from_code(code):
-    macros = [(m.group(1), bool(m.group(2)), m.group(3).strip())
-              for m in _MACRO_RE.finditer(code)]
+def _macro_timeline(macro_source):
+    """Final active #define values after applying #undef/redefinition order.
+
+    Order follows first source appearance of every macro still defined at the
+    end of the header; each name appears at most once.
+    """
+    events = []
+    for match in _MACRO_RE.finditer(macro_source):
+        events.append((match.start(), "define", match.group(1),
+                       bool(match.group(2)), match.group(3).strip()))
+    for match in _UNDEF_RE.finditer(macro_source):
+        events.append((match.start(), "undef", match.group(1), False, ""))
+    events.sort(key=lambda event: event[0])
+    order = []
+    final = {}
+    for _position, kind, name, function_like, value in events:
+        if kind == "define":
+            if name not in order:
+                order.append(name)
+            final[name] = (function_like, value)
+        else:
+            final.pop(name, None)
+    return [(name, final[name][0], final[name][1])
+            for name in order if name in final]
+
+
+def _inventory_from_code(code, macro_code=None):
+    macro_source = code if macro_code is None else macro_code
+    macros = _macro_timeline(macro_source)
     without_directives = "\n".join(
         "" if line.lstrip().startswith("#") else line
         for line in code.split("\n"))
@@ -924,24 +1443,119 @@ def _inventory_from_code(code):
     return functions, macros
 
 
+_SIMPLE_ESCAPES = {
+    '"': '"',
+    "\\": "\\",
+    "'": "'",
+    "?": "?",
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+}
+
+
+def _decode_string_macro(value, header, name):
+    """Decode one or more adjacent C string literals into their value."""
+    text = value.strip()
+    parts = []
+    pos = 0
+    length = len(text)
+    while pos < length:
+        while pos < length and text[pos].isspace():
+            pos += 1
+        if pos >= length:
+            break
+        if text[pos] != '"':
+            raise ValueError("%s: malformed string macro '%s' = %s"
+                             % (header, name, value))
+        pos += 1
+        chars = []
+        closed = False
+        while pos < length:
+            ch = text[pos]
+            if ch == '"':
+                pos += 1
+                closed = True
+                break
+            if ch != "\\":
+                chars.append(ch)
+                pos += 1
+                continue
+            pos += 1
+            if pos >= length:
+                break
+            escape = text[pos]
+            if escape in _SIMPLE_ESCAPES:
+                chars.append(_SIMPLE_ESCAPES[escape])
+                pos += 1
+            elif escape == "x":
+                pos += 1
+                start = pos
+                while (pos < length
+                       and text[pos] in "0123456789abcdefABCDEF"):
+                    pos += 1
+                if pos == start:
+                    raise ValueError(
+                        "%s: malformed hex escape in string macro '%s' = %s"
+                        % (header, name, value))
+                code = int(text[start:pos], 16)
+                if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+                    raise ValueError(
+                        "%s: invalid hex escape in string macro '%s' = %s"
+                        % (header, name, value))
+                chars.append(chr(code))
+            elif "0" <= escape <= "7":
+                start = pos
+                pos += 1
+                while (pos < length and pos < start + 3
+                       and "0" <= text[pos] <= "7"):
+                    pos += 1
+                chars.append(chr(int(text[start:pos], 8)))
+            elif escape in "\r\n":
+                raise ValueError("%s: malformed string macro '%s' = %s"
+                                 % (header, name, value))
+            else:
+                raise ValueError(
+                    "%s: unsupported escape '\\%s' in string macro '%s' = %s"
+                    % (header, escape, name, value))
+        if not closed:
+            raise ValueError("%s: malformed string macro '%s' = %s"
+                             % (header, name, value))
+        parts.append("".join(chars))
+    if not parts:
+        raise ValueError("%s: malformed string macro '%s' = %s"
+                         % (header, name, value))
+    return "".join(parts)
+
+
 def scan_header_inventory(source, header=None):
     """Raw RAVEN_API function names and #define macros in a header."""
-    code, _comments, _line_starts = _preprocess_source(source, header)
-    return _inventory_from_code(code)
+    code, _comments, _line_starts, spliced, _offsets = _preprocess_source_full(
+        source, header)
+    return _inventory_from_code(code, spliced)
 
 
 def parse_header(path, api, known):
     with open(path, encoding="utf-8", newline="") as handle:
         source = handle.read()
     header = os.path.basename(path)
-    code, comments, line_starts = _preprocess_source(source, header)
-    raw_functions, raw_macros = _inventory_from_code(code)
+    code, comments, line_starts, spliced, offsets = _preprocess_source_full(
+        source, header)
+    raw_functions, raw_macros = _inventory_from_code(code, spliced)
 
     def location_at(offset):
-        line_index = bisect.bisect_right(line_starts, offset) - 1
+        if offset >= len(offsets):
+            original_offset = len(source)
+        else:
+            original_offset = offsets[offset]
+        line_index = bisect.bisect_right(line_starts, original_offset) - 1
         if line_index < 0:
             line_index = 0
-        column = offset - line_starts[line_index] + 1
+        column = original_offset - line_starts[line_index] + 1
         return Location(header, line_index + 1, column)
 
     def doc_before(position):
@@ -1006,6 +1620,14 @@ def parse_header(path, api, known):
         api.typedefs[name] = normalize_type(match.group(1))
 
     # ---- defines (after enums, so constants such as R_COLOR_COUNT can use them)
+    # raw_macros already reflects the final #define/#undef timeline.  Macros
+    # may refer to defines later in the header, so evaluate them against the
+    # complete table of final raw definitions and resolve references lazily.
+    # Evaluated results must not overwrite raw definitions in macro_table:
+    # #define A 1 / #define B A / #define A 2 must expand B to 2.
+    macro_table = _macro_table(known)
+    for macro_name, macro_function_like, macro_value_text in raw_macros:
+        macro_table[macro_name] = (macro_function_like, macro_value_text)
     for name, function_like, value in raw_macros:
         if name in IGNORED_MACROS:
             continue
@@ -1016,20 +1638,22 @@ def parse_header(path, api, known):
         if value == "":
             raise ValueError("%s: unaccounted macro '%s'" % (header, name))
         if value.startswith('"'):
-            if not value.endswith('"') or len(value) < 2:
-                raise ValueError("%s: malformed string macro '%s' = %s" % (header, name, value))
-            api.defines.append((name, "str", value[1:-1]))
+            decoded = _decode_string_macro(value, header, name)
+            api.defines.append((name, "str", decoded))
         elif name == "R_INVALID_ID":
             api.defines.append((name, "id", 0xFFFFFFFF))
-            known[name] = 0xFFFFFFFF
+            known[name] = _CInt(0xFFFFFFFF, True, 32)
         else:
             try:
-                number = evaluate(value, known)
+                result = _ConditionParser(
+                    value, macro_table, header,
+                    "macro %s" % name).parse()
             except ValueError as error:
                 raise ValueError("%s: cannot evaluate macro '%s' = '%s': %s"
                                  % (header, name, value, error)) from error
+            number = result.value
             api.defines.append((name, "int", number))
-            known[name] = number
+            known[name] = result
 
     # ---- structs
     for match in re.finditer(r"typedef\s+struct\s+(\w+)\s*\{(.*?)\}\s*(\w+)\s*;", code, flags=re.S):

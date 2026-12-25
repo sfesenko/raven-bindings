@@ -122,6 +122,7 @@ def c_decl(ctype, name):
 
 def generate(api):
     validate_pumps(api)
+    gen_luajit_classes.validate_shared_metadata(api)
     gen_luajit_classes.validate_callback_inventory(api)
     out = []
     w = out.append

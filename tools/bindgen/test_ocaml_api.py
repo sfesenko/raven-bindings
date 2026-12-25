@@ -121,6 +121,14 @@ class OcamlApiTablesTest(unittest.TestCase):
             "Rtree_view_clear_items": [
                 "Internal.clear_tree_view_items tree_view",
             ],
+            "Rdialog_close": ["Internal.dialog_close widget result"],
+            "Rpopup_close": ["Internal.popup_close widget result"],
+            "Rwindow_close_popups": [
+                "Internal.close_window_popups window",
+            ],
+            "Rdock_area_close_panel": [
+                "Internal.dock_area_close_panel ~area ~panel",
+            ],
             "Rfont_destroy": ["Internal.destroy_font font"],
             "Rtexture_destroy": ["Internal.destroy_texture texture"],
             "Rshader_destroy": ["Internal.destroy_shader shader"],
@@ -164,11 +172,17 @@ class OcamlApiTablesTest(unittest.TestCase):
                 self.api, f, wrapper))
             self.assertIn("Internal.require_ui_thread", text, name)
             self.assertIn("Internal.collect_replaced_children", text, name)
+            self.assertIn("Internal.clear_last_error", text, name)
+            self.assertIn("Internal.add_child_result", text, name)
             self.assertIn("Internal.prune_destroyed_widgets stale", text, name)
             self.assertIn("Raw_widget." + raw_call, text, name)
             self.assertLess(text.index("collect_replaced_children"),
+                            text.index("Internal.clear_last_error"), name)
+            self.assertLess(text.index("Internal.clear_last_error"),
                             text.index("Raw_widget." + raw_call), name)
             self.assertLess(text.index("Raw_widget." + raw_call),
+                            text.index("Internal.add_child_result"), name)
+            self.assertLess(text.index("Internal.add_child_result"),
                             text.index("prune_destroyed_widgets"), name)
 
     def test_window_close_uses_snapshot_cleanup_helper(self):
@@ -183,6 +197,115 @@ class OcamlApiTablesTest(unittest.TestCase):
             self.assertIn(name, self.by_name)
             _f, wrapper = self.wrapper_for(name)
             self.assertIsNotNone(wrapper, name)
+
+    def test_popup_snapshot_table_names_existing_functions(self):
+        for name, expression in gen_ocaml.POPUP_SNAPSHOT_CALLS.items():
+            self.assertIn(name, self.by_name, name)
+            _f, wrapper = self.wrapper_for(name)
+            self.assertIsNotNone(wrapper, name)
+            self.assertEqual(wrapper["popup_snapshot"], expression, name)
+            text = "\n".join(gen_ocaml.render_idiomatic(
+                self.api, _f, wrapper))
+            self.assertIn("Internal.finish_popup_snapshots", text, name)
+            self.assertLess(text.index(expression),
+                            text.index("Internal.finish_popup_snapshots"),
+                            name)
+
+    def test_popup_snapshot_table_covers_public_popup_closers(self):
+        import re
+
+        def functions_of(source):
+            with open(os.path.join(ROOT, source), encoding="utf-8") as handle:
+                text = handle.read()
+            text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+            text = re.sub(r"//[^\n]*", "", text)
+            funcs = {}
+            pattern = re.compile(
+                r"(?m)^[ \t]*(?:static\s+)?"
+                r"(?:[A-Za-z_][\w \t\*]*?)\b(rvn_\w+|R[a-z]\w*)"
+                r"\s*\([^;{}]*\)\s*\{")
+            for match in pattern.finditer(text):
+                name = match.group(1)
+                start = match.end() - 1
+                depth = 0
+                index = start
+                while index < len(text):
+                    char = text[index]
+                    if char == "{":
+                        depth += 1
+                    elif char == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    index += 1
+                funcs[name] = text[start + 1:index]
+            names = set(funcs)
+            return {
+                name: {
+                    ident
+                    for ident in re.findall(r"\b([A-Za-z_]\w*)\s*\(", body)
+                    if ident in names and ident != name
+                }
+                for name, body in funcs.items()
+            }
+
+        covered = (set(gen_ocaml.POPUP_SNAPSHOT_CALLS)
+                   | set(gen_ocaml.WRAPPER_BODIES)
+                   | set(gen_ocaml.OCAML_RAW_ONLY))
+        sources = (
+            "Raven/src/widgets/text_editor.c",
+            "Raven/src/widgets/combo_box.c",
+            "Raven/src/widgets/date_picker.c",
+            "Raven/src/widgets/menu.c",
+            "Raven/src/widgets/color_picker.c",
+            "Raven/src/widgets/dialogs.c",
+            "Raven/src/widget/widget.c",
+        )
+        targets = {
+            "rvn_window_close_popup",
+            "rvn_window_close_popups",
+            "rvn_ed_complete_close",
+        }
+        for source in sources:
+            calls = functions_of(source)
+            reachable = set(targets)
+            changed = True
+            while changed:
+                changed = False
+                for name, callees in calls.items():
+                    if name not in reachable and callees & reachable:
+                        reachable.add(name)
+                        changed = True
+            for name in sorted(reachable):
+                if re.match(r"^R[a-z]", name):
+                    self.assertIn(name, covered, source)
+        # The window implementation also closes popups from layout/paint and
+        # notch hooks; audit its direct public popup-closing entry points
+        # explicitly instead of requiring snapshots on every window setter.
+        window_source = "Raven/src/widget/window.c"
+        calls = functions_of(window_source)
+        direct = {
+            name
+            for name, callees in calls.items()
+            if re.match(r"^R[a-z]", name) and callees & targets
+        }
+        self.assertEqual(
+            direct,
+            {"Rwindow_close_popups", "Rwindow_set_picture_in_picture",
+             "Rset_ui_scale"},
+            window_source)
+        for name in sorted(direct):
+            self.assertIn(name, covered, window_source)
+
+
+    def test_window_wrappers_note_the_window_and_track_returned_handles(self):
+        f, wrapper = self.wrapper_for("Rwindow_set_title")
+        text = "\n".join(gen_ocaml.render_idiomatic(self.api, f, wrapper))
+        self.assertIn("Internal.note_window_raw", text)
+        f, wrapper = self.wrapper_for("Rwindow_get_inspector")
+        text = "\n".join(gen_ocaml.render_idiomatic(self.api, f, wrapper))
+        self.assertIn("Internal.track_window_rid", text)
+        self.assertIn("Internal.note_window_raw", text)
 
     def test_unsupported_result_default_is_a_generation_error(self):
         for type_name in (

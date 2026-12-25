@@ -139,7 +139,7 @@ val tab_view_get_active : Types.widget -> int
     icon and a close button (a middle click closes too), shrinking when
     they do not fit, no slide between pages. XML: Documents="true".
 *)
-val tab_view_set_documents : Types.widget -> int -> unit
+val tab_view_set_documents : Types.widget -> bool -> unit
 
 val tab_view_get_tab_count : Types.widget -> int
 

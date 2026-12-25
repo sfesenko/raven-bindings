@@ -17,7 +17,12 @@ val test_event_reload : string -> bool -> unit
 (** The number of retained callback entries; for pruning tests. *)
 val test_event_count : unit -> int
 
-(** Runs the event registry prune now on the UI thread; for tests. *)
+(** The number of widgets and tree items still waiting for a pending ghost
+    validity check; for lifecycle tests. *)
+val test_pending_ghost_count : unit -> int
+
+(** Runs the pending lifecycle sweep and event registry prune now on the UI
+    thread; for tests. *)
 val test_event_prune : unit -> unit
 
 (** Rebinds [window]'s close-event key with a distinct descriptor of the same

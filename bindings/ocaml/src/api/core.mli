@@ -44,6 +44,11 @@ type memory_stats = {
     exceed 2^31 on large heaps. *)
 val memory_stats : unit -> memory_stats
 
+(** The animation time step last set through [Core.set_animation_time_step]
+    (the binding mirrors the clamped non-negative value; the C API has no
+    getter). *)
+val get_animation_time_step : unit -> float
+
 (** [timer_start seconds ~repeating handler] creates a timer whose handler
     the binding keeps alive while the timer may fire. A one-shot handler is
     released on the next [timer_start], on [timer_stop] of that timer while

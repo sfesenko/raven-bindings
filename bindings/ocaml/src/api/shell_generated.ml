@@ -56,7 +56,7 @@ let dock_area_move_panel ~area ~panel side relative size =
 let dock_area_close_panel ~area ~panel =
   if not ((Internal.is_valid_widget area) && (Internal.is_valid_widget panel)) then ()
   else
-    Raw_shell.rdock_area_close_panel ~area:(Internal.widget_raw_rid area) ~panel:(Internal.widget_raw_rid panel)
+    Internal.dock_area_close_panel ~area ~panel
 
 let dock_area_set_panel_title ~area ~panel title =
   if not ((Internal.is_valid_widget area) && (Internal.is_valid_widget panel)) then ()
@@ -138,7 +138,7 @@ let dock_area_float_panel ~area ~panel ~x ~y =
   else
     let rid = Raw_shell.rdock_area_float_panel ~area:(Internal.widget_raw_rid area) ~panel:(Internal.widget_raw_rid panel) ~x:(x) ~y:(y) in
     if Internal.is_valid_rid rid then
-      Ok (Internal.window_of_rid rid)
+      Ok (Internal.window_of_rid (Internal.track_window_rid rid))
     else Error (Error.last_or "Rdock_area_float_panel")
 
 let dock_area_dock_panel ~area ~panel =
@@ -151,7 +151,7 @@ let dock_area_get_panel_window ~area ~panel =
   else
     let rid = Raw_shell.rdock_area_get_panel_window ~area:(Internal.widget_raw_rid area) ~panel:(Internal.widget_raw_rid panel) in
     if Internal.is_valid_rid rid then
-      Some (Internal.window_of_rid rid)
+      Some (Internal.window_of_rid (Internal.track_window_rid rid))
     else None
 
 let island_create () =
@@ -208,11 +208,13 @@ let island_is_in_notch island =
 let window_set_island ~window ~widget =
   if not ((Internal.is_valid_window window) && ((match widget with None -> true | Some value -> Internal.is_valid_widget value))) then ()
   else
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
     Internal.set_window_island ~window ~widget
 
 let window_get_island window =
   if not ((Internal.is_valid_window window)) then None
   else
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
     let rid = Raw_shell.rwindow_get_island (Internal.window_raw_rid window) in
     if Internal.is_valid_rid rid then
       Some (Internal.widget_of_rid rid)
@@ -221,11 +223,13 @@ let window_get_island window =
 let window_set_taskbar_progress window state value =
   if not ((Internal.is_valid_window window)) then false
   else
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
     Raw_shell.rwindow_set_taskbar_progress (Internal.window_raw_rid window) (Types.Taskbar_progress.to_int state) (value)
 
 let window_request_attention window critical =
   if not ((Internal.is_valid_window window)) then false
   else
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
     Raw_shell.rwindow_request_attention (Internal.window_raw_rid window) (critical)
 
 let taskbar_set_badge text =

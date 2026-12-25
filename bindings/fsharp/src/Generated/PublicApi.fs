@@ -64,13 +64,23 @@ module Core =
     /// Rdraw_frame does it already: only useful to keep the windows responsive
     /// during a long operation.
     let pollEvents () : unit =
-        R.Rpoll_events()
+        try
+            Runtime.withNativeDispatch (fun () ->
+                R.Rpoll_events())
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Sleeps until an OS event, a posted task, a timer or a pending
     /// redraw, and processes the OS events. Rwait_frame does it already.
     /// timeout_seconds Maximum wait. Negative waits without limit.
     let waitEvents (timeout_seconds: float) : unit =
-        R.Rwait_events(timeout_seconds)
+        try
+            Runtime.withNativeDispatch (fun () ->
+                R.Rwait_events(timeout_seconds))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Returns: Seconds between the last two frames.
     let getDeltaTime () : float =
@@ -91,7 +101,12 @@ module Core =
     /// and for a host application (raven_host.h) that knows the lifecycle.
     /// UI thread.
     let injectAppEvent (event: Raven.Types.AppEvent) : unit =
-        R.Rinject_app_event(enum<R.AppEvent> (int event))
+        try
+            Runtime.withNativeDispatch (fun () ->
+                R.Rinject_app_event(enum<R.AppEvent> (int event)))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Scale of the whole interface, on top of the one of the monitor
     /// (RInitDesc.ui_scale at start): every window is laid out again. 0.25 .. 4.
@@ -607,31 +622,56 @@ module Window =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_mouse_move(window.Value, x, y)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_mouse_move(window.Value, x, y))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     let injectMouseButton (window: Raven.Types.Window) (button: Raven.Types.MouseButton) (pressed: bool) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_mouse_button(window.Value, enum<R.MouseButton> (int button), (if pressed then 1 else 0))
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_mouse_button(window.Value, enum<R.MouseButton> (int button), (if pressed then 1 else 0)))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     let injectMouseWheel (window: Raven.Types.Window) (wheel_x: float32) (wheel_y: float32) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_mouse_wheel(window.Value, wheel_x, wheel_y)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_mouse_wheel(window.Value, wheel_x, wheel_y))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     let injectKey (window: Raven.Types.Window) (key: Raven.Types.Key) (pressed: bool) (modifiers: Raven.Types.Modifier) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_key(window.Value, enum<R.Key> (int key), (if pressed then 1 else 0), uint32 (int modifiers))
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_key(window.Value, enum<R.Key> (int key), (if pressed then 1 else 0), uint32 (int modifiers)))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     let injectText (window: Raven.Types.Window) (text: string) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_text(window.Value, text)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_text(window.Value, text))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The text an input method is composing (preedit: Chinese,
     /// Japanese, Korean, dead keys), as the platforms send it. The focused
@@ -647,7 +687,12 @@ module Window =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_composition(window.Value, Option.toObj text, selection_start, selection_end)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_composition(window.Value, Option.toObj text, selection_start, selection_end))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// A drag from another application moves over the window
     /// (`inside` R_TRUE) or leaves it.
@@ -656,8 +701,13 @@ module Window =
         if not ((window.IsCurrent)) then
             false
         else
-            let raw_value = R.Rwindow_inject_drag(window.Value, x, y, (if inside then 1 else 0))
-            (raw_value <> 0)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rwindow_inject_drag(window.Value, x, y, (if inside then 1 else 0))
+                    (raw_value <> 0))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The end of the drag out of the window that the window system
     /// holds (Rdrag_begin_external), as it reports it: `operation` is what the
@@ -667,16 +717,26 @@ module Window =
         if not ((window.IsCurrent)) then
             false
         else
-            let raw_value = R.Rwindow_inject_drag_end(window.Value, enum<R.DragOperation> (int operation))
-            (raw_value <> 0)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rwindow_inject_drag_end(window.Value, enum<R.DragOperation> (int operation))
+                    (raw_value <> 0))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Back, as the system sends it (Rwindow_set_back_callback). Returns R_TRUE when something took it.
     let injectBack (window: Raven.Types.Window) : bool =
         if not ((window.IsCurrent)) then
             false
         else
-            let raw_value = R.Rwindow_inject_back(window.Value)
-            (raw_value <> 0)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rwindow_inject_back(window.Value)
+                    (raw_value <> 0))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// R_TRUE while the key is held down in the window (cleared when the window loses the keyboard).
     let isKeyDown (window: Raven.Types.Window) (key: Raven.Types.Key) : bool =
@@ -1053,14 +1113,24 @@ module Touch =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_touch(window.Value, id, enum<R.TouchPhase> (int phase), x, y)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_touch(window.Value, id, enum<R.TouchPhase> (int phase), x, y))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// A pen: `pressure` 0..1 as the pen would give it, `buttons` a bitmask of RPenButton.
     let windowInjectPen (window: Raven.Types.Window) (phase: Raven.Types.PenPhase) (x: float32) (y: float32) (pressure: float32) (tilt_x: float32) (tilt_y: float32) (buttons: Raven.Types.PenButton) (eraser: bool) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_pen(window.Value, enum<R.PenPhase> (int phase), x, y, pressure, tilt_x, tilt_y, uint32 (int buttons), (if eraser then 1 else 0))
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_pen(window.Value, enum<R.PenPhase> (int phase), x, y, pressure, tilt_x, tilt_y, uint32 (int buttons), (if eraser then 1 else 0)))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// A gesture of a trackpad, as the system recognizes it: R_GESTURE_BEGIN,
     /// R_GESTURE_UPDATE..., then R_GESTURE_END. (x, y) is the pointer, `scale_delta`
@@ -1070,7 +1140,12 @@ module Touch =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_trackpad_gesture(window.Value, enum<R.GestureKind> (int kind), enum<R.GesturePhase> (int phase), x, y, scale_delta, rotation_delta, pan_x, pan_y, fingers)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_trackpad_gesture(window.Value, enum<R.GestureKind> (int kind), enum<R.GesturePhase> (int phase), x, y, scale_delta, rotation_delta, pan_x, pan_y, fingers))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Two fingers scrolling on a trackpad: (dx, dy) is how far they moved
     /// (logical units), the content following them. Sent as a precise wheel
@@ -1079,7 +1154,12 @@ module Touch =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_trackpad_scroll(window.Value, dx, dy)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_trackpad_scroll(window.Value, dx, dy))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The fingers that scrolled left the trackpad, on a system that
     /// leaves the inertia to the application (Wayland): flicked content keeps
@@ -1088,7 +1168,12 @@ module Touch =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rwindow_inject_trackpad_scroll_end(window.Value)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rwindow_inject_trackpad_scroll_end(window.Value))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Advances the inertia of flicked content by `seconds` at once,
     /// and fires a long press that is due, without waiting (tests).
@@ -2481,11 +2566,11 @@ module Layout =
     /// then one tab per open asset, as in Unreal): tabs on the left with an
     /// icon and a close button (a middle click closes too), shrinking when
     /// they do not fit, no slide between pages. XML: Documents="true".
-    let tabViewSetDocuments (tab_view: Raven.Types.Widget) (documents: int) : unit =
+    let tabViewSetDocuments (tab_view: Raven.Types.Widget) (documents: bool) : unit =
         if not ((tab_view.IsCurrent)) then
             ()
         else
-            R.Rtab_view_set_documents(tab_view.Value, documents)
+            R.Rtab_view_set_documents(tab_view.Value, (if documents then 1 else 0))
 
     /// Index of the tab of a page, -1 if none.
     let tabViewFindTab (tab_view: Raven.Types.Widget) (content: Raven.Types.Widget) : int =
@@ -3136,18 +3221,18 @@ module Controls =
     /// `Buttons="True"`). A click steps once; holding a button repeats its step.
     /// The platform looks (Windows, GNOME, macOS) always draw their own buttons.
     /// Default: R_FALSE (drag to scrub, arrows / wheel to step).
-    let spinBoxSetButtons (spin_box: Raven.Types.Widget) (buttons: int) : unit =
+    let spinBoxSetButtons (spin_box: Raven.Types.Widget) (buttons: bool) : unit =
         if not ((spin_box.IsCurrent)) then
             ()
         else
-            R.Rspin_box_set_buttons(spin_box.Value, buttons)
+            R.Rspin_box_set_buttons(spin_box.Value, (if buttons then 1 else 0))
 
-    let spinBoxGetButtons (spin_box: Raven.Types.Widget) : int =
+    let spinBoxGetButtons (spin_box: Raven.Types.Widget) : bool =
         if not ((spin_box.IsCurrent)) then
-            0
+            false
         else
             let raw_value = R.Rspin_box_get_buttons(spin_box.Value)
-            raw_value
+            (raw_value <> 0)
 
     /// Returns: The index of the new item.
     let comboBoxAddItem (combo_box: Raven.Types.Widget) (text: string) : int =
@@ -4738,11 +4823,11 @@ module Controls =
             R.Rplot_set_axis_visible(plot.Value, enum<R.PlotAxis> (int axis), visible)
 
     /// Lines across the data at the ticks of an axis (on for R_PLOT_X and R_PLOT_Y).
-    let plotSetAxisGrid (plot: Raven.Types.Widget) (axis: Raven.Types.PlotAxis) (grid: int) : unit =
+    let plotSetAxisGrid (plot: Raven.Types.Widget) (axis: Raven.Types.PlotAxis) (grid: bool) : unit =
         if not ((plot.IsCurrent)) then
             ()
         else
-            R.Rplot_set_axis_grid(plot.Value, enum<R.PlotAxis> (int axis), grid)
+            R.Rplot_set_axis_grid(plot.Value, enum<R.PlotAxis> (int axis), (if grid then 1 else 0))
 
     /// The values grow the other way (to the left, or down).
     let plotSetAxisInverted (plot: Raven.Types.Widget) (axis: Raven.Types.PlotAxis) (inverted: bool) : unit =
@@ -6560,7 +6645,9 @@ module TextEditor =
 
 module Shell =
     let dockAreaClosePanel = ShellImpl.dockAreaClosePanel
+    let dockAreaDockPanel = ShellImpl.dockAreaDockPanel
     let dockAreaFloatPanel = ShellImpl.dockAreaFloatPanel
+    let dockAreaMovePanel = ShellImpl.dockAreaMovePanel
     let windowSetIsland = ShellImpl.windowSetIsland
     let windowClosePopups = ControlsImpl.windowClosePopups
 
@@ -6604,11 +6691,11 @@ module Shell =
 
     /// R_TRUE: the title sits in a dark tab hanging from the top edge of
     /// the bar (slanted sides, round bottom corners). XML: TitleStyle="Notch".
-    let headerBarSetTitleNotch (bar: Raven.Types.Widget) (notch: int) : unit =
+    let headerBarSetTitleNotch (bar: Raven.Types.Widget) (notch: bool) : unit =
         if not ((bar.IsCurrent)) then
             ()
         else
-            R.Rheader_bar_set_title_notch(bar.Value, notch)
+            R.Rheader_bar_set_title_notch(bar.Value, (if notch then 1 else 0))
 
     /// R_FALSE removes the background of the bar: for a header that
     /// floats above the content (in an Overlay) or sits inside a glass panel.
@@ -6637,13 +6724,6 @@ module Shell =
             ()
         else
             R.Rdock_area_add_panel(area.Value, panel.Value, title, enum<R.DockSide> (int side), (match relative with Some value -> value.Value | None -> R.R_INVALID_ID), size)
-
-    /// Moves a panel of the area somewhere else in it.
-    let dockAreaMovePanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) (side: Raven.Types.DockSide) (relative: Raven.Types.Widget option) (size: float32) : unit =
-        if not ((area.IsCurrent) && (panel.IsCurrent) && ((match relative with None -> true | Some value -> value.IsCurrent))) then
-            ()
-        else
-            R.Rdock_area_move_panel(area.Value, panel.Value, enum<R.DockSide> (int side), (match relative with Some value -> value.Value | None -> R.R_INVALID_ID), size)
 
     let dockAreaSetPanelTitle (area: Raven.Types.Widget) (panel: Raven.Types.Widget) (title: string) : unit =
         if not ((area.IsCurrent) && (panel.IsCurrent)) then
@@ -6774,13 +6854,6 @@ module Shell =
         else
             R.Rdock_area_set_float_mode(area.Value, enum<R.DockFloatMode> (int mode))
 
-    /// A floating panel goes back where it was in the area.
-    let dockAreaDockPanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) : unit =
-        if not ((area.IsCurrent) && (panel.IsCurrent)) then
-            ()
-        else
-            R.Rdock_area_dock_panel(area.Value, panel.Value)
-
     /// The window a floating panel is in, R_INVALID_ID when it is docked in the area.
     let dockAreaGetPanelWindow (area: Raven.Types.Widget) (panel: Raven.Types.Widget) : Raven.Types.Window voption =
         if not ((area.IsCurrent) && (panel.IsCurrent)) then
@@ -6834,11 +6907,11 @@ module Shell =
 
     /// R_TRUE gives the island square upper corners: a notch that hangs
     /// from the edge it touches, instead of a capsule that floats under it.
-    let islandSetAttached (island: Raven.Types.Widget) (attached: int) : unit =
+    let islandSetAttached (island: Raven.Types.Widget) (attached: bool) : unit =
         if not ((island.IsCurrent)) then
             ()
         else
-            R.Risland_set_attached(island.Value, attached)
+            R.Risland_set_attached(island.Value, (if attached then 1 else 0))
 
     /// R_TRUE: on a screen with a camera housing at its top (the notch
     /// of a MacBook), the island of a window (Rwindow_set_island) lives in the
@@ -6945,7 +7018,11 @@ module Shell =
             Error (Raven.Error.lastOr "Rtray_create")
         else
             let handle = Raven.Types.Resource.FromRaw raw_value
-            Runtime.registerResourceDestroy handle.Packed (fun () -> R.Rtray_destroy raw_value; R.Rtray_is_valid raw_value = 0)
+            Runtime.registerResourceDestroy handle.Packed (fun () ->
+                if R.Rtray_is_valid raw_value = 0 then true
+                else
+                    R.Rtray_destroy raw_value
+                    R.Rtray_is_valid raw_value = 0)
             Ok handle
 
     let trayDestroy (tray: Raven.Types.Resource) : unit =
@@ -9907,40 +9984,70 @@ module Host =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_mouse_move(window.Value, x, y, uint32 (int modifiers))
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_mouse_move(window.Value, x, y, uint32 (int modifiers)))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     let injectMouseButton (window: Raven.Types.Window) (x: int) (y: int) (button: Raven.Types.MouseButton) (pressed: bool) (modifiers: Raven.Types.Modifier) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_mouse_button(window.Value, x, y, enum<R.MouseButton> (int button), (if pressed then 1 else 0), uint32 (int modifiers))
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_mouse_button(window.Value, x, y, enum<R.MouseButton> (int button), (if pressed then 1 else 0), uint32 (int modifiers)))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     let injectMouseWheel (window: Raven.Types.Window) (wheel_x: float32) (wheel_y: float32) (modifiers: Raven.Types.Modifier) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_mouse_wheel(window.Value, wheel_x, wheel_y, uint32 (int modifiers))
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_mouse_wheel(window.Value, wheel_x, wheel_y, uint32 (int modifiers)))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The pointer left the window: hover states end.
     let injectMouseLeave (window: Raven.Types.Window) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_mouse_leave(window.Value)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_mouse_leave(window.Value))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// repeat R_TRUE for a key held down (auto-repeat).
     let injectKey (window: Raven.Types.Window) (key: Raven.Types.Key) (pressed: bool) (modifiers: Raven.Types.Modifier) (repeat: bool) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_key(window.Value, enum<R.Key> (int key), (if pressed then 1 else 0), uint32 (int modifiers), (if repeat then 1 else 0))
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_key(window.Value, enum<R.Key> (int key), (if pressed then 1 else 0), uint32 (int modifiers), (if repeat then 1 else 0)))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// One typed Unicode code point.
     let injectText (window: Raven.Types.Window) (codepoint: int) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_text(window.Value, uint32 codepoint)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_text(window.Value, uint32 codepoint))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The input method of the application's system composes `text`
     /// (preedit), with its selection in bytes (see Rwindow_inject_composition).
@@ -9951,21 +10058,36 @@ module Host =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_composition(window.Value, Option.toObj text, selection_start, selection_end)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_composition(window.Value, Option.toObj text, selection_start, selection_end))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The window gained or lost the keyboard. Losing it closes popups and drops captures.
     let injectFocus (window: Raven.Types.Window) (focused: bool) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_focus(window.Value, (if focused then 1 else 0))
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_focus(window.Value, (if focused then 1 else 0)))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The user asked to close the window (its close callback decides).
     let injectClose (window: Raven.Types.Window) : unit =
         if not ((window.IsCurrent)) then
             ()
         else
-            R.Rhost_inject_close(window.Value)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rhost_inject_close(window.Value))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The user answered a permission_request (or the status changed
     /// by itself). The waiting Rpermission_request callbacks get it at the
@@ -9980,18 +10102,33 @@ module Testing =
     /// and the carets of the text fields stay lit instead of blinking. R_FALSE
     /// gives the clock back (time step 0).
     let testSetDeterministic (enabled: bool) : unit =
-        R.Rtest_set_deterministic((if enabled then 1 else 0))
+        try
+            Runtime.withNativeDispatch (fun () ->
+                R.Rtest_set_deterministic((if enabled then 1 else 0)))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     let testIsDeterministic () : bool =
-        let raw_value = R.Rtest_is_deterministic()
-        (raw_value <> 0)
+        try
+            Runtime.withNativeDispatch (fun () ->
+                let raw_value = R.Rtest_is_deterministic()
+                (raw_value <> 0))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Returns: What the goldens of this run are made with, "OS-backend":
     /// "macos-metal", "linux-vulkan", "windows-vulkan", "web-webgl"... and
     /// "null" with the null backend.
     let testGetPlatformTag () : string =
-        let raw_value = R.Rtest_get_platform_tag()
-        Runtime.text raw_value
+        try
+            Runtime.withNativeDispatch (fun () ->
+                let raw_value = R.Rtest_get_platform_tag()
+                Runtime.text raw_value)
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Finds a widget by name (Rwidget_set_name, Name="" in XML). The
     /// path may have several names separated by '/': "settings/ok" is the
@@ -10004,33 +10141,53 @@ module Testing =
         if not (((match scope with | Raven.Types.WindowTarget window -> window.IsCurrent | Raven.Types.WidgetTarget widget -> widget.IsCurrent))) then
             ValueNone
         else
-            let raw_value = R.Rtest_find((match scope with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), path)
-            if raw_value = R.R_INVALID_ID then ValueNone
-            else ValueSome (Raven.Types.Widget.FromRaw raw_value)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_find((match scope with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), path)
+                    if raw_value = R.R_INVALID_ID then ValueNone
+                    else ValueSome (Raven.Types.Widget.FromRaw raw_value))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Moves the mouse to the middle of the widget, presses and releases the left button.
     let testClick (widget: Raven.Types.Widget) : int =
         if not ((widget.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_click(widget.Value)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_click(widget.Value)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Two clicks in a row on the middle of the widget, seen as a double click.
     let testDoubleClick (widget: Raven.Types.Widget) : int =
         if not ((widget.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_double_click(widget.Value)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_double_click(widget.Value)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// A click of the right button on the middle of the widget (a context menu).
     let testRightClick (widget: Raven.Types.Widget) : int =
         if not ((widget.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_right_click(widget.Value)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_right_click(widget.Value)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Clicks at a position of a widget or a window.
     /// clicks 1 for a click, 2 for a double click, 3 for a triple click.
@@ -10039,24 +10196,39 @@ module Testing =
         if not (((match target with | Raven.Types.WindowTarget window -> window.IsCurrent | Raven.Types.WidgetTarget widget -> widget.IsCurrent))) then
             0
         else
-            let raw_value = R.Rtest_click_at((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), x, y, enum<R.MouseButton> (int button), clicks, uint32 (int modifiers))
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_click_at((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), x, y, enum<R.MouseButton> (int button), clicks, uint32 (int modifiers))
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Moves the mouse over the middle of the widget, without clicking.
     let testHover (widget: Raven.Types.Widget) : int =
         if not ((widget.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_hover(widget.Value)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_hover(widget.Value)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Moves the mouse to a position of a widget or a window.
     let testHoverAt (target: Raven.Types.Target) (x: float32) (y: float32) : int =
         if not (((match target with | Raven.Types.WindowTarget window -> window.IsCurrent | Raven.Types.WidgetTarget widget -> widget.IsCurrent))) then
             0
         else
-            let raw_value = R.Rtest_hover_at((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), x, y)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_hover_at((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), x, y)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Presses the left button on the middle of the widget, moves by
     /// (dx, dy) in several steps, and releases: a slider, a splitter, a
@@ -10065,16 +10237,26 @@ module Testing =
         if not ((widget.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_drag(widget.Value, dx, dy)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_drag(widget.Value, dx, dy)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Drags from the middle of one widget to the middle of another (drag and drop).
     let testDragTo (from: Raven.Types.Widget) (to_: Raven.Types.Widget) : int =
         if not ((from.IsCurrent) && (to_.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_drag_to(from.Value, to_.Value)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_drag_to(from.Value, to_.Value)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Turns the mouse wheel over the middle of the widget: `wheel_y`
     /// notches (positive: toward the top, as a wheel turned away from the
@@ -10083,8 +10265,13 @@ module Testing =
         if not ((widget.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_scroll(widget.Value, wheel_x, wheel_y)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_scroll(widget.Value, wheel_x, wheel_y)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Presses and releases a key, with RModifier held. A widget
     /// target gets the keyboard focus first; a window sends the key to what
@@ -10093,8 +10280,13 @@ module Testing =
         if not (((match target with | Raven.Types.WindowTarget window -> window.IsCurrent | Raven.Types.WidgetTarget widget -> widget.IsCurrent))) then
             0
         else
-            let raw_value = R.Rtest_key((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), enum<R.Key> (int key), uint32 (int modifiers))
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_key((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), enum<R.Key> (int key), uint32 (int modifiers))
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Types UTF-8 text as a keyboard would. A widget target gets the
     /// keyboard focus first. '\n', '\t' and '\b' are sent as the keys Enter,
@@ -10103,16 +10295,26 @@ module Testing =
         if not (((match target with | Raven.Types.WindowTarget window -> window.IsCurrent | Raven.Types.WidgetTarget widget -> widget.IsCurrent))) then
             0
         else
-            let raw_value = R.Rtest_type_text((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), text)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_type_text((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), text)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// A finger touches the middle of the widget and leaves at once.
     let testTap (widget: Raven.Types.Widget) : int =
         if not ((widget.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_tap(widget.Value)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_tap(widget.Value)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// A finger put on the middle of the widget moves by (dx, dy) in
     /// `seconds`, and leaves: a fast swipe flicks a list, which then coasts
@@ -10121,29 +10323,49 @@ module Testing =
         if not ((widget.IsCurrent)) then
             0
         else
-            let raw_value = R.Rtest_swipe(widget.Value, dx, dy, seconds)
-            raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_swipe(widget.Value, dx, dy, seconds)
+                    raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Produces `frames` frames (Rdraw_frame). Returns: R_FALSE once the application quits.
     let testPump (frames: int) : bool =
-        let raw_value = R.Rtest_pump(frames)
-        (raw_value <> 0)
+        try
+            Runtime.withNativeDispatch (fun () ->
+                let raw_value = R.Rtest_pump(frames)
+                (raw_value <> 0))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Returns: R_TRUE when nothing waits for a frame: no posted task, no layout
     /// to do, nothing to paint, no animation, no layout spring, no inertia.
     /// Windows that redraw all the time (Rwindow_set_continuous_redraw, a
     /// realtime viewport) and the timers are not counted.
     let testIsIdle () : bool =
-        let raw_value = R.Rtest_is_idle()
-        (raw_value <> 0)
+        try
+            Runtime.withNativeDispatch (fun () ->
+                let raw_value = R.Rtest_is_idle()
+                (raw_value <> 0))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Produces frames until Rtest_is_idle, each advancing the
     /// animations by the time step (1/60 s unless Rset_animation_time_step
     /// gives another), for at most `max_seconds` of that time.
     /// Returns: R_FALSE when it was still moving at the end.
     let testSettle (max_seconds: float) : bool =
-        let raw_value = R.Rtest_settle(max_seconds)
-        (raw_value <> 0)
+        try
+            Runtime.withNativeDispatch (fun () ->
+                let raw_value = R.Rtest_settle(max_seconds)
+                (raw_value <> 0))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Returns: What the user reads in the widget: the text of a field, else
     /// its label (as screen readers say it: the text of a Label, a Button, a
@@ -10152,8 +10374,13 @@ module Testing =
         if not ((widget.IsCurrent)) then
             ""
         else
-            let raw_value = R.Rtest_get_text(widget.Value)
-            Runtime.text raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_get_text(widget.Value)
+                    Runtime.text raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Returns: R_TRUE when the widget can be seen: in a window, Visible with
     /// all that holds it, on the page a Switcher or a TabView shows, and laid
@@ -10162,16 +10389,26 @@ module Testing =
         if not ((widget.IsCurrent)) then
             false
         else
-            let raw_value = R.Rtest_is_shown(widget.Value)
-            (raw_value <> 0)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_is_shown(widget.Value)
+                    (raw_value <> 0))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Returns: R_TRUE for a checked Checkbox, Switch, RadioButton, toggle Button or menu item.
     let testIsChecked (widget: Raven.Types.Widget) : bool =
         if not ((widget.IsCurrent)) then
             false
         else
-            let raw_value = R.Rtest_is_checked(widget.Value)
-            (raw_value <> 0)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_is_checked(widget.Value)
+                    (raw_value <> 0))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// The widgets as JSON, what a test, a script or an agent reads of
     /// the interface. Each widget gives its "type" (its XML tag), "name" and
@@ -10189,16 +10426,26 @@ module Testing =
         if not (((match target with | Some (Raven.Types.WindowTarget window) -> window.IsCurrent | Some (Raven.Types.WidgetTarget widget) -> widget.IsCurrent | None -> true))) then
             ""
         else
-            let raw_value = R.Rtest_dump_tree((match target with | Some (Raven.Types.WindowTarget window) -> window.Value | Some (Raven.Types.WidgetTarget widget) -> widget.Value | None -> R.R_INVALID_ID))
-            Runtime.text raw_value
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_dump_tree((match target with | Some (Raven.Types.WindowTarget window) -> window.Value | Some (Raven.Types.WidgetTarget widget) -> widget.Value | None -> R.R_INVALID_ID))
+                    Runtime.text raw_value)
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Rtest_dump_tree written to a file ("-": the standard output).
     let testSaveTree (target: Raven.Types.Target option) (path: string) : bool =
         if not (((match target with | Some (Raven.Types.WindowTarget window) -> window.IsCurrent | Some (Raven.Types.WidgetTarget widget) -> widget.IsCurrent | None -> true))) then
             false
         else
-            let raw_value = R.Rtest_save_tree((match target with | Some (Raven.Types.WindowTarget window) -> window.Value | Some (Raven.Types.WidgetTarget widget) -> widget.Value | None -> R.R_INVALID_ID), path)
-            (raw_value <> 0)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_save_tree((match target with | Some (Raven.Types.WindowTarget window) -> window.Value | Some (Raven.Types.WidgetTarget widget) -> widget.Value | None -> R.R_INVALID_ID), path)
+                    (raw_value <> 0))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Captures a window, or the rectangle of a widget, into a PNG
     /// file. The null backend draws nothing: its picture is the clear color.
@@ -10206,8 +10453,13 @@ module Testing =
         if not (((match target with | Raven.Types.WindowTarget window -> window.IsCurrent | Raven.Types.WidgetTarget widget -> widget.IsCurrent))) then
             false
         else
-            let raw_value = R.Rtest_save_png((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), path)
-            (raw_value <> 0)
+            try
+                Runtime.withNativeDispatch (fun () ->
+                    let raw_value = R.Rtest_save_png((match target with | Raven.Types.WindowTarget window -> window.Value | Raven.Types.WidgetTarget widget -> widget.Value), path)
+                    (raw_value <> 0))
+            finally
+                if Runtime.isUiThread() then
+                    Raven.DestroyImpl.flushPendingPrunes()
 
     /// Runs a script of steps, one per line, as RAVEN_SCRIPT does (see
     /// "Driving any application headlessly" in README.md):
@@ -10226,13 +10478,23 @@ module Testing =
     /// Returns: R_TRUE when every step was done and every check was true;
     /// R_FALSE otherwise, with the reason in Rtest_get_script_error.
     let testRunScript (script: string) (source_name: string option) : bool =
-        let raw_value = R.Rtest_run_script(script, Option.toObj source_name)
-        (raw_value <> 0)
+        try
+            Runtime.withNativeDispatch (fun () ->
+                let raw_value = R.Rtest_run_script(script, Option.toObj source_name)
+                (raw_value <> 0))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
     /// Returns: Why the last Rtest_run_script failed ("login.script:4: expect: ..."), "" when it passed.
     let testGetScriptError () : string =
-        let raw_value = R.Rtest_get_script_error()
-        Runtime.text raw_value
+        try
+            Runtime.withNativeDispatch (fun () ->
+                let raw_value = R.Rtest_get_script_error()
+                Runtime.text raw_value)
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
 
 /// The file dialogs that wait for the user: desktops only. Phones use DeviceFiles.
 module FileDialogs =

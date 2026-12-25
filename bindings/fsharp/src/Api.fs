@@ -231,10 +231,24 @@ module internal DestroyImpl =
     let private ownerGate = obj()
     let private windowOwners = Dictionary<uint64, uint64>()
     let private ownedWindows = Dictionary<uint64, ResizeArray<uint64>>()
+    [<Sealed>]
+    type private FloatingDock(areaPacked: uint64, areaRaw: uint32,
+            windowPacked: uint64, windowRaw: uint32) =
+        member _.AreaPacked = areaPacked
+        member _.AreaRaw = areaRaw
+        member _.WindowPacked = windowPacked
+        member _.WindowRaw = windowRaw
+        override _.ToString() = "FloatingDock"
+    let private floatingDocks = Dictionary<uint64, ResizeArray<FloatingDock>>()
     let private closeGate = obj()
     let private defaultCloseCallbacks = Dictionary<uint64, R.WindowCloseCallback>()
     let private pendingGate = obj()
     let private pendingPrunes = ResizeArray<uint64[]>()
+    // One-shot snapshots taken by native close callbacks before Raven
+    // destroys the object. They contain handles that may still be live
+    // (application-owned popups): once flushed after native destruction,
+    // gone handles are pruned and live ones are simply dropped.
+    let private pendingClosePrunes = ResizeArray<uint64[]>()
 
     let private packCurrent (raw: uint32) : uint64 =
         let epoch = uint64 (Runtime.currentSessionEpoch())
@@ -259,7 +273,8 @@ module internal DestroyImpl =
         | _ -> true
 
     let rec private collectTreeItemInto (set: HashSet<uint64>) (raw: uint32) =
-        if raw <> R.R_INVALID_ID then
+        if raw <> R.R_INVALID_ID
+           && R.Rtree_item_is_valid raw <> 0 then
             let packed = packCurrent raw
             if set.Add packed then
                 let count = R.Rtree_item_get_child_count raw
@@ -272,6 +287,7 @@ module internal DestroyImpl =
 
     let private collectTreeViewItemsInto (set: HashSet<uint64>) (rawTreeView: uint32) =
         if rawTreeView <> R.R_INVALID_ID
+           && R.Rwidget_is_valid rawTreeView <> 0
            && R.Rwidget_get_type rawTreeView = R.WidgetType.TreeView then
             let topCount = R.Rtree_view_get_item_count rawTreeView
             let mutable index = 0
@@ -283,7 +299,8 @@ module internal DestroyImpl =
 
     let rec private collectWidgetTreeInto (set: HashSet<uint64>) (excludeRaw: uint32)
             (raw: uint32) =
-        if raw <> R.R_INVALID_ID && raw <> excludeRaw then
+        if raw <> R.R_INVALID_ID && raw <> excludeRaw
+           && R.Rwidget_is_valid raw <> 0 then
             let packed = packCurrent raw
             if set.Add packed then
                 collectTreeViewItemsInto set raw
@@ -297,7 +314,9 @@ module internal DestroyImpl =
 
     let rec private collectWindowTreeInto (set: HashSet<uint64>)
             (visited: HashSet<uint32>) (includeSelf: bool) (rawWindow: uint32) =
-        if rawWindow <> R.R_INVALID_ID && visited.Add rawWindow then
+        if rawWindow <> R.R_INVALID_ID
+           && R.Rwindow_is_valid rawWindow <> 0
+           && visited.Add rawWindow then
             if includeSelf then
                 set.Add(packCurrent rawWindow) |> ignore
             let content = R.Rwindow_get_content rawWindow
@@ -341,7 +360,20 @@ module internal DestroyImpl =
                     | true, owner when owner = packed ->
                         windowOwners.Remove child |> ignore
                     | _ -> ()
-            | _ -> ())
+            | _ -> ()
+            // Drop the destroyed handle from dock-float families (as home,
+            // floating area or floating window).
+            floatingDocks.Remove packed |> ignore
+            for KeyValue(home, entries) in Seq.toArray floatingDocks do
+                let remaining =
+                    entries |> Seq.filter (fun entry ->
+                        entry.AreaPacked <> packed && entry.WindowPacked <> packed)
+                    |> Seq.toArray
+                if remaining.Length = 0 then
+                    floatingDocks.Remove home |> ignore
+                elif remaining.Length <> entries.Count then
+                    entries.Clear()
+                    entries.AddRange remaining)
 
     let internal setWindowOwner (child: Raven.Types.Window)
             (owner: Raven.Types.Window option) =
@@ -370,9 +402,12 @@ module internal DestroyImpl =
     let internal reset () =
         lock ownerGate (fun () ->
             windowOwners.Clear()
-            ownedWindows.Clear())
+            ownedWindows.Clear()
+            floatingDocks.Clear())
         lock closeGate (fun () -> defaultCloseCallbacks.Clear())
-        lock pendingGate (fun () -> pendingPrunes.Clear())
+        lock pendingGate (fun () ->
+            pendingPrunes.Clear()
+            pendingClosePrunes.Clear())
 
     /// Test hook: (owner/owned window entries, default close hooks).
     let internal stateCounts () =
@@ -382,6 +417,40 @@ module internal DestroyImpl =
         let closeHooks =
             lock closeGate (fun () -> defaultCloseCallbacks.Count)
         owners, closeHooks
+
+    /// Expands a collected handle set with the floating dock areas/windows
+    /// registered under any home DockArea in it. Destroying a home area (or
+    /// its window) destroys its floating family natively, so their handles
+    /// and subscriptions must be snapshotted with the home tree.
+    let internal floatingDockStateCounts () : int * int =
+        lock ownerGate (fun () ->
+            floatingDocks.Count,
+            (floatingDocks.Values |> Seq.sumBy (fun entries -> entries.Count)))
+
+    let private expandFloatingDocks (set: HashSet<uint64>) =
+        let expanded = HashSet<uint64>()
+        let mutable progress = true
+        while progress do
+            progress <- false
+            let snapshot = set |> Seq.toArray
+            for packed in snapshot do
+                if expanded.Add packed then
+                    let entries =
+                        lock ownerGate (fun () ->
+                            match floatingDocks.TryGetValue packed with
+                            | true, list -> list.ToArray()
+                            | _ -> [||])
+                    for entry in entries do
+                        if entry.AreaRaw <> R.R_INVALID_ID
+                           && R.Rwidget_is_valid entry.AreaRaw <> 0 then
+                            let before = set.Count
+                            collectWidgetTreeInto set R.R_INVALID_ID entry.AreaRaw
+                            if set.Count <> before then progress <- true
+                        if entry.WindowRaw <> R.R_INVALID_ID
+                           && R.Rwindow_is_valid entry.WindowRaw <> 0 then
+                            let before = set.Count
+                            collectWindowTreeInto set (HashSet<uint32>()) true entry.WindowRaw
+                            if set.Count <> before then progress <- true
 
     let private collectTreeItemDescendants (raw: uint32) : uint64[] =
         let set = HashSet<uint64>()
@@ -396,51 +465,112 @@ module internal DestroyImpl =
 
     let private widgetDescendants (raw: uint32) : uint64[] =
         let set = HashSet<uint64>()
-        collectTreeViewItemsInto set raw
-        let count = R.Rwidget_get_child_count raw
-        let mutable index = 0
-        while index < count do
-            let child = R.Rwidget_get_child(raw, index)
-            if child <> R.R_INVALID_ID then
-                collectWidgetTreeInto set R.R_INVALID_ID child
-            index <- index + 1
+        if raw <> R.R_INVALID_ID && R.Rwidget_is_valid raw <> 0 then
+            collectTreeViewItemsInto set raw
+            let count = R.Rwidget_get_child_count raw
+            let mutable index = 0
+            while index < count do
+                let child = R.Rwidget_get_child(raw, index)
+                if child <> R.R_INVALID_ID then
+                    collectWidgetTreeInto set R.R_INVALID_ID child
+                index <- index + 1
+            let rootPacked =
+                if R.Rwidget_get_type raw = R.WidgetType.DockArea then
+                    let packed = packCurrent raw
+                    set.Add packed |> ignore
+                    Some packed
+                else None
+            expandFloatingDocks set
+            match rootPacked with
+            | Some packed -> set.Remove packed |> ignore
+            | None -> ()
         Seq.toArray set
 
     let private collectWindowTree (includeSelf: bool) (rawWindow: uint32) : uint64[] =
         let set = HashSet<uint64>()
-        let visited = HashSet<uint32>()
-        collectWindowTreeInto set visited includeSelf rawWindow
+        if rawWindow <> R.R_INVALID_ID && R.Rwindow_is_valid rawWindow <> 0 then
+            let visited = HashSet<uint32>()
+            collectWindowTreeInto set visited includeSelf rawWindow
+            expandFloatingDocks set
         Seq.toArray set
 
     let private windowDescendants (raw: uint32) : uint64[] =
         collectWindowTree false raw
 
+    /// Registers a floating dock area/window created for [homeArea]. Typed
+    /// Shell.dockAreaFloatPanel calls this so closing/destroying the home
+    /// window later prunes the whole floating family. Floats made by native
+    /// tearing without the typed API are not discovered here.
+    let internal registerDockFloat (homeArea: Raven.Types.Widget)
+            (floatingAreaRaw: uint32) (floatingWindowRaw: uint32) =
+        if homeArea.IsCurrent
+           && floatingAreaRaw <> R.R_INVALID_ID
+           && floatingWindowRaw <> R.R_INVALID_ID then
+            let entry =
+                FloatingDock(packCurrent floatingAreaRaw, floatingAreaRaw,
+                    packCurrent floatingWindowRaw, floatingWindowRaw)
+            lock ownerGate (fun () ->
+                match floatingDocks.TryGetValue homeArea.Packed with
+                | true, entries ->
+                    if not (entries.Exists(fun current ->
+                                current.AreaPacked = entry.AreaPacked
+                                && current.WindowPacked = entry.WindowPacked)) then
+                        entries.Add entry
+                | _ ->
+                    let entries = ResizeArray<FloatingDock>()
+                    entries.Add entry
+                    floatingDocks[homeArea.Packed] <- entries)
+
+    /// Finds the registered home area of a floating area/window. Used when
+    /// Shell.dockAreaFloatPanel is called with the floating area itself, so
+    /// the family stays keyed by its real home area.
+    let internal findDockFloatHome (floatingArea: Raven.Types.Widget)
+            (floatingWindowRaw: uint32) : Raven.Types.Widget voption =
+        lock ownerGate (fun () ->
+            let matches (entry: FloatingDock) =
+                (floatingArea.IsCurrent
+                 && entry.AreaPacked = floatingArea.Packed)
+                || (floatingWindowRaw <> R.R_INVALID_ID
+                    && entry.WindowRaw = floatingWindowRaw)
+            let mutable homePacked = None
+            for KeyValue(home, entries) in floatingDocks do
+                if homePacked.IsNone && entries |> Seq.exists matches then
+                    homePacked <- Some home
+            match homePacked with
+            | Some home -> ValueSome (Raven.Types.Widget.FromRaw (uint32 home))
+            | None -> ValueNone)
+
     let internal collectWidgetSubtree (excludeRaw: uint32) (raw: uint32) : uint64[] =
         let set = HashSet<uint64>()
         collectWidgetTreeInto set excludeRaw raw
+        expandFloatingDocks set
         Seq.toArray set
 
     let internal collectChildrenSubtrees (parentRaw: uint32) : uint64[] =
         let set = HashSet<uint64>()
-        let count = R.Rwidget_get_child_count parentRaw
-        let mutable index = 0
-        while index < count do
-            let child = R.Rwidget_get_child(parentRaw, index)
-            if child <> R.R_INVALID_ID then
-                collectWidgetTreeInto set R.R_INVALID_ID child
-            index <- index + 1
+        if parentRaw <> R.R_INVALID_ID && R.Rwidget_is_valid parentRaw <> 0 then
+            let count = R.Rwidget_get_child_count parentRaw
+            let mutable index = 0
+            while index < count do
+                let child = R.Rwidget_get_child(parentRaw, index)
+                if child <> R.R_INVALID_ID then
+                    collectWidgetTreeInto set R.R_INVALID_ID child
+                index <- index + 1
+            expandFloatingDocks set
         Seq.toArray set
 
     let internal collectReplacedChildren (parentRaw: uint32)
             (replacementRaw: uint32) : uint64[] =
         let set = HashSet<uint64>()
-        let count = R.Rwidget_get_child_count parentRaw
-        let mutable index = 0
-        while index < count do
-            let child = R.Rwidget_get_child(parentRaw, index)
-            if child <> R.R_INVALID_ID && child <> replacementRaw then
-                collectWidgetTreeInto set replacementRaw child
-            index <- index + 1
+        if parentRaw <> R.R_INVALID_ID && R.Rwidget_is_valid parentRaw <> 0 then
+            let count = R.Rwidget_get_child_count parentRaw
+            let mutable index = 0
+            while index < count do
+                let child = R.Rwidget_get_child(parentRaw, index)
+                if child <> R.R_INVALID_ID && child <> replacementRaw then
+                    collectWidgetTreeInto set replacementRaw child
+                index <- index + 1
+            expandFloatingDocks set
         Seq.toArray set
 
     let internal collectTreeItems (treeViewRaw: uint32) : uint64[] =
@@ -454,17 +584,20 @@ module internal DestroyImpl =
     /// as a limitation.
     let internal collectDocumentNodes (documentRaw: uint32) : uint64[] =
         let set = HashSet<uint64>()
-        let root = R.Rxml_document_get_root documentRaw
-        let rec visit (raw: uint32) =
-            if raw <> R.R_INVALID_ID then
-                let packed = packCurrent raw
-                if set.Add packed then
-                    let count = R.Rxml_node_get_child_count raw
-                    let mutable index = 0
-                    while index < count do
-                        visit (R.Rxml_node_get_child(raw, index))
-                        index <- index + 1
-        if root <> R.R_INVALID_ID then visit root
+        if documentRaw <> R.R_INVALID_ID
+           && R.Rxml_document_is_valid documentRaw <> 0 then
+            let root = R.Rxml_document_get_root documentRaw
+            let rec visit (raw: uint32) =
+                if raw <> R.R_INVALID_ID
+                   && R.Rxml_node_is_valid raw <> 0 then
+                    let packed = packCurrent raw
+                    if set.Add packed then
+                        let count = R.Rxml_node_get_child_count raw
+                        let mutable index = 0
+                        while index < count do
+                            visit (R.Rxml_node_get_child(raw, index))
+                            index <- index + 1
+            if root <> R.R_INVALID_ID then visit root
         Seq.toArray set
 
     let internal pruneCollected (handles: seq<uint64>) =
@@ -491,26 +624,74 @@ module internal DestroyImpl =
         if remaining.Length > 0 then
             lock pendingGate (fun () -> pendingPrunes.Add remaining)
 
+    /// Defers a one-shot snapshot taken by a close callback before Raven
+    /// destroys the native object. The callback's return value lets native
+    /// destruction proceed synchronously; the next safe-point flush prunes
+    /// only confirmed-gone handles and drops still-live ones (for example
+    /// application-owned popups detached by a window close) instead of
+    /// retaining them forever.
+    let private deferClosePrune (handles: uint64[]) =
+        // Queue handles whose managed state is still live even if their
+        // native object is already gone (for example a close handler that
+        // destroyed the page/window before the callback returned): the flush
+        // prunes only what native confirms gone, so nothing stale is lost.
+        let live =
+            handles |> Array.filter (fun handle ->
+                not (Runtime.isHandleDestroyed handle))
+        if live.Length > 0 then
+            lock pendingGate (fun () -> pendingClosePrunes.Add live)
+
+    /// Merges snapshots taken before and after a user close handler so
+    /// children/objects destroyed or added by the handler are not missed.
+    let internal mergeCloseSnapshots (snapshots: uint64[] seq) : uint64[] =
+        let set = HashSet<uint64>()
+        for snapshot in snapshots do
+            for handle in snapshot do
+                set.Add handle |> ignore
+        Seq.toArray set
+
+    let internal deferCloseSnapshot (handles: uint64[]) =
+        deferClosePrune handles
+
     /// Prunes deferred snapshots whose native objects have since gone. The
     /// pending list is swapped out under the lock so listener callbacks can
     /// safely re-enter or destroy handles; still-live handles stay queued.
+    /// One-shot close snapshots are pruned once and never retained. While a
+    /// native dispatch/destruction is active nothing is finalized: snapshots
+    /// and deferred handle notifications stay queued for the next safe point.
     let internal flushPendingPrunes () =
-        let batch =
-            lock pendingGate (fun () ->
-                if pendingPrunes.Count = 0 then [||]
-                else
-                    let value = pendingPrunes.ToArray()
-                    pendingPrunes.Clear()
-                    value)
-        if batch.Length > 0 then
-            let stillPending = ResizeArray<uint64[]>()
-            for handles in batch do
+        if not (Runtime.isUiThread()) then ()
+        elif Runtime.isNativeDispatchActive() then ()
+        else
+            Runtime.drainDeferredHandleDestroyed()
+            if Runtime.isNativeDispatchActive() then () else
+            let batch, closeBatch =
+                lock pendingGate (fun () ->
+                    let current =
+                        if pendingPrunes.Count = 0 then [||]
+                        else
+                            let value = pendingPrunes.ToArray()
+                            pendingPrunes.Clear()
+                            value
+                    let close =
+                        if pendingClosePrunes.Count = 0 then [||]
+                        else
+                            let value = pendingClosePrunes.ToArray()
+                            pendingClosePrunes.Clear()
+                            value
+                    current, close)
+            if batch.Length > 0 then
+                let stillPending = ResizeArray<uint64[]>()
+                for handles in batch do
+                    pruneGoneCollected handles
+                    let remaining =
+                        handles |> Array.filter (fun handle -> not (handleGoneOrDestroyed handle))
+                    if remaining.Length > 0 then stillPending.Add remaining
+                if stillPending.Count > 0 then
+                    lock pendingGate (fun () -> pendingPrunes.AddRange stillPending)
+            for handles in closeBatch do
                 pruneGoneCollected handles
-                let remaining =
-                    handles |> Array.filter (fun handle -> not (handleGoneOrDestroyed handle))
-                if remaining.Length > 0 then stillPending.Add remaining
-            if stillPending.Count > 0 then
-                lock pendingGate (fun () -> pendingPrunes.AddRange stillPending)
+            Runtime.drainDeferredHandleDestroyed()
 
     let internal snapshotPopups (windowRaw: uint32) : (uint32 * uint64[])[] =
         let result = ResizeArray<uint32 * uint64[]>()
@@ -533,13 +714,80 @@ module internal DestroyImpl =
         for (_root, handles) in snapshot do
             pruneGoneCollected handles
 
-    let private pruneWindowSubtreeNow (windowRaw: uint32) =
-        let handles = collectWindowTree true windowRaw
-        for handle in handles do Runtime.notifyHandleDestroyed handle
+    /// Snapshots the managed tree of a window while it is still native-valid.
+    /// Returns empty if the window was already destroyed by a handler.
+    let internal collectWindowCloseSnapshot (windowRaw: uint32) : uint64[] =
+        if windowRaw <> R.R_INVALID_ID && R.Rwindow_is_valid windowRaw <> 0 then
+            collectWindowTree true windowRaw
+        else [||]
 
-    let internal pruneWindowTree (window: Raven.Types.Window) =
-        if window.IsCurrent then
-            pruneWindowSubtreeNow window.Value
+    /// Snapshots a widget subtree while it is still native-valid.
+    let internal collectWidgetCloseSnapshot (widgetRaw: uint32) : uint64[] =
+        if widgetRaw <> R.R_INVALID_ID && R.Rwidget_is_valid widgetRaw <> 0 then
+            collectWidgetSubtree R.R_INVALID_ID widgetRaw
+        else [||]
+
+    /// Queues close snapshots regardless of whether the handler allowed,
+    /// refused or raised; the flush prunes only handles confirmed gone.
+    let internal deferCloseSnapshots (snapshots: uint64[] seq) =
+        deferClosePrune (mergeCloseSnapshots snapshots)
+
+    /// Snapshots the managed tree of a window that a native close callback
+    /// is about to let Raven destroy. Raven invokes the close callback before
+    /// destroying the window, so pruning must wait for a safe point after the
+    /// native destruction; the snapshot is discarded from the one-shot queue
+    /// once pruned. Application-owned popups that stay valid are left intact.
+    let internal deferWindowClosePrune (windowRaw: uint32) =
+        deferClosePrune (collectWindowCloseSnapshot windowRaw)
+
+    /// Snapshots a widget subtree that a native close callback is about to
+    /// let Raven destroy (for example a TabView page). Pruned at the next
+    /// safe point only for handles confirmed gone.
+    let internal deferWidgetClosePrune (widgetRaw: uint32) =
+        deferClosePrune (collectWidgetCloseSnapshot widgetRaw)
+
+    /// Handles that closing [panelRaw] in [areaRaw] can destroy: the panel
+    /// subtree, plus its floating area/window when the panel is the last one
+    /// in a floating area (real or in-window). The containing area is derived
+    /// from the panel's parent (not by comparing it with [areaRaw]), because
+    /// callers may pass the floating area itself and native close always acts
+    /// on the panel's actual containing area. Returning to the home area is
+    /// not a destroy.
+    let internal collectDockPanelCloseHandles (_areaRaw: uint32) (panelRaw: uint32) : uint64[] =
+        let set = HashSet<uint64>()
+        if panelRaw <> R.R_INVALID_ID && R.Rwidget_is_valid panelRaw <> 0 then
+            for handle in collectWidgetSubtree R.R_INVALID_ID panelRaw do
+                set.Add handle |> ignore
+            let panelParent = R.Rwidget_get_parent panelRaw
+            if panelParent <> R.R_INVALID_ID && R.Rwidget_is_valid panelParent <> 0
+               && R.Rwidget_get_type panelParent = R.WidgetType.DockArea
+               && R.Rwidget_get_child_count panelParent = 1 then
+                // Ask native whether the parent area is a floating area (it
+                // has a home and answers with its floating window).
+                let floatingWindow =
+                    R.Rdock_area_get_panel_window(panelParent, panelRaw)
+                let parentIsFloating = floatingWindow <> R.R_INVALID_ID
+                if parentIsFloating then
+                    for handle in collectWidgetSubtree R.R_INVALID_ID panelParent do
+                        set.Add handle |> ignore
+                    // An in-window floating area is a child of its home area
+                    // in the same window; a native float has its own window.
+                    let parentParent = R.Rwidget_get_parent panelParent
+                    let parentIsLocal =
+                        parentParent <> R.R_INVALID_ID
+                        && R.Rwidget_is_valid parentParent <> 0
+                        && R.Rwidget_get_type parentParent = R.WidgetType.DockArea
+                    if not parentIsLocal
+                       && R.Rwindow_is_valid floatingWindow <> 0 then
+                        for handle in collectWindowTree true floatingWindow do
+                            set.Add handle |> ignore
+        Seq.toArray set
+
+    let internal deferDockPanelClosePrune (areaRaw: uint32) (panelRaw: uint32) =
+        deferClosePrune (collectDockPanelCloseHandles areaRaw panelRaw)
+
+    let internal deferDockPanelCloseSnapshots (snapshots: uint64[] seq) =
+        deferClosePrune (mergeCloseSnapshots snapshots)
 
     let internal collectWindowSubtreeForClose (window: Raven.Types.Window) : uint64[] =
         collectWindowTree true window.Value
@@ -555,7 +803,7 @@ module internal DestroyImpl =
                     else
                         let value =
                             R.WindowCloseCallback(fun rawWindow _user ->
-                                pruneWindowSubtreeNow rawWindow
+                                deferWindowClosePrune rawWindow
                                 1)
                         defaultCloseCallbacks[window.Packed] <- value
                         Some value)
@@ -575,21 +823,76 @@ module internal DestroyImpl =
             else
                 R.Rwindow_set_close_callback(window.Value, callback, 0n)
 
+    /// Installs the managed close hook of a typed dock floating window. It
+    /// snapshots the window tree, returns its panels home like Raven's native
+    /// rvn_dock_float_closing callback, and lets native destruction proceed.
+    /// Replacing the native callback with this rooted delegate means raw
+    /// Rwindow_close, host close events and OS closes queue managed pruning.
+    let internal installDockFloatCloseHook (homeArea: Raven.Types.Widget)
+            (window: Raven.Types.Window) (floatingAreaRaw: uint32) =
+        if window.IsCurrent && homeArea.IsCurrent
+           && floatingAreaRaw <> R.R_INVALID_ID then
+            let callback =
+                lock closeGate (fun () ->
+                    if defaultCloseCallbacks.ContainsKey window.Packed then None
+                    else
+                        let value =
+                            R.WindowCloseCallback(fun rawWindow _user ->
+                                Runtime.protectRet 1 "dock float close" (fun () ->
+                                    deferWindowClosePrune rawWindow
+                                    let homeRaw = homeArea.Value
+                                    let areaId = floatingAreaRaw
+                                    let mutable guard = 0
+                                    while guard < 65536
+                                          && R.Rwidget_is_valid areaId <> 0
+                                          && R.Rwindow_is_valid rawWindow <> 0
+                                          && R.Rwidget_is_valid homeRaw <> 0
+                                          && R.Rwidget_get_child_count areaId > 0 do
+                                        let panelRaw = R.Rwidget_get_child(areaId, 0)
+                                        if panelRaw = R.R_INVALID_ID then
+                                            guard <- 65536
+                                        else
+                                            R.Rdock_area_dock_panel(homeRaw, panelRaw)
+                                            guard <- guard + 1
+                                    1))
+                        defaultCloseCallbacks[window.Packed] <- value
+                        Some value)
+            match callback with
+            | Some value -> R.Rwindow_set_close_callback(window.Value, value, 0n)
+            | None -> ()
+
     let private destroyTreeItemNow (raw: uint32) : bool =
-        let descendants = collectTreeItemDescendants raw
-        R.Rtree_item_destroy raw
-        if R.Rtree_item_is_valid raw = 0 then
-            pruneGoneCollected descendants
+        if raw = R.R_INVALID_ID || R.Rtree_item_is_valid raw = 0 then
             true
-        else false
+        else
+            let descendants = collectTreeItemDescendants raw
+            R.Rtree_item_destroy raw
+            if R.Rtree_item_is_valid raw = 0 then
+                pruneGoneCollected descendants
+                true
+            else false
 
     let private destroyWidgetNow (raw: uint32) : bool =
-        let descendants = widgetDescendants raw
-        R.Rwidget_destroy raw
-        if R.Rwidget_is_valid raw = 0 then
-            pruneGoneCollected descendants
+        if raw = R.R_INVALID_ID || R.Rwidget_is_valid raw = 0 then
             true
-        else false
+        else
+            let descendants = widgetDescendants raw
+            R.Rwidget_destroy raw
+            if R.Rwidget_is_valid raw = 0 then
+                pruneGoneCollected descendants
+                true
+            else false
+
+    let private destroyWindowNow (raw: uint32) : bool =
+        if raw = R.R_INVALID_ID || R.Rwindow_is_valid raw = 0 then
+            true
+        else
+            let descendants = windowDescendants raw
+            R.Rwindow_destroy raw
+            if R.Rwindow_is_valid raw = 0 then
+                pruneGoneCollected descendants
+                true
+            else false
 
     let register () =
         if not registered.Value then
@@ -600,33 +903,127 @@ module internal DestroyImpl =
                 lock closeGate (fun () ->
                     defaultCloseCallbacks.Remove packed |> ignore))
             Runtime.registerDestroy Runtime.HandleKind.Window (fun _ packedRaw ->
-                let raw = uint32 packedRaw
-                let descendants = windowDescendants raw
-                R.Rwindow_destroy raw
-                if R.Rwindow_is_valid raw = 0 then
-                    pruneGoneCollected descendants
-                    true
-                else false)
+                destroyWindowNow (uint32 packedRaw))
             Runtime.registerDestroy Runtime.HandleKind.Widget (fun _ packedRaw ->
                 let raw = uint32 packedRaw
                 if Runtime.isTreeItemRaw raw then destroyTreeItemNow raw
                 else destroyWidgetNow raw)
             Runtime.registerDestroy Runtime.HandleKind.Font (fun _ raw ->
-                R.Rfont_destroy raw
-                R.Rfont_is_valid raw = 0)
+                if R.Rfont_is_valid raw = 0 then true
+                else
+                    R.Rfont_destroy raw
+                    R.Rfont_is_valid raw = 0)
             Runtime.registerDestroy Runtime.HandleKind.Texture (fun _ raw ->
-                R.Rtexture_destroy raw
-                R.Rtexture_is_valid raw = 0)
+                if R.Rtexture_is_valid raw = 0 then true
+                else
+                    R.Rtexture_destroy raw
+                    R.Rtexture_is_valid raw = 0)
             Runtime.registerDestroy Runtime.HandleKind.Document (fun _ raw ->
-                let nodes = collectDocumentNodes raw
-                R.Rxml_document_destroy raw
-                if R.Rxml_document_is_valid raw = 0 then
-                    pruneGoneCollected nodes
-                    true
-                else false)
+                if R.Rxml_document_is_valid raw = 0 then true
+                else
+                    let nodes = collectDocumentNodes raw
+                    R.Rxml_document_destroy raw
+                    if R.Rxml_document_is_valid raw = 0 then
+                        pruneGoneCollected nodes
+                        true
+                    else false)
             Runtime.registerDestroy Runtime.HandleKind.Shader (fun _ raw ->
-                R.Rshader_destroy raw
-                R.Rshader_is_valid raw = 0)
+                if R.Rshader_is_valid raw = 0 then true
+                else
+                    R.Rshader_destroy raw
+                    R.Rshader_is_valid raw = 0)
+
+/// Stable dispatcher for DockArea.onClose. Raven copies an area's close
+/// callback and user_data to every floating/local area of its family; those
+/// native copies outlive a managed subscription. A single module-level
+/// rooted delegate plus a per-home-area key keeps all copies safe: they call
+/// the dispatcher, which looks up the current handler for that area (so a
+/// rebound handler works on existing floats, and a disposed one allows the
+/// close without touching a freed delegate).
+module internal DockCloseImpl =
+    open System.Collections.Generic
+
+    let private gate = obj()
+    let mutable private nextId = 0L
+    let private areaIds = Dictionary<uint64, nativeint>()
+    let private handlers = Dictionary<nativeint, Raven.Types.Widget -> bool>()
+    let private registrations = Dictionary<nativeint, obj>()
+
+    let private dispatcher =
+        R.DockCloseCallback(fun area panel userData ->
+            let handler =
+                lock gate (fun () ->
+                    match handlers.TryGetValue userData with
+                    | true, value -> Some value
+                    | _ -> None)
+            match handler with
+            | None ->
+                let before = DestroyImpl.collectDockPanelCloseHandles area panel
+                DestroyImpl.deferDockPanelCloseSnapshots [ before ]
+                1
+            | Some handler ->
+                let before = DestroyImpl.collectDockPanelCloseHandles area panel
+                let allowed =
+                    Runtime.protectRet false "dockarea close" (fun () ->
+                        handler (Raven.Types.Widget.FromRaw panel))
+                let after = DestroyImpl.collectDockPanelCloseHandles area panel
+                // Queue merged before/after snapshots even when the handler
+                // refuses or raises after mutating (for example docking the
+                // panel home, which already destroyed an emptied float).
+                DestroyImpl.deferDockPanelCloseSnapshots [ before; after ]
+                if allowed then 1 else 0)
+
+    let reset () =
+        lock gate (fun () ->
+            nextId <- 0L
+            areaIds.Clear()
+            handlers.Clear()
+            registrations.Clear())
+
+    do Runtime.addHandleDestroyListener (fun packed ->
+        lock gate (fun () ->
+            match areaIds.TryGetValue packed with
+            | true, id ->
+                areaIds.Remove packed |> ignore
+                handlers.Remove id |> ignore
+                registrations.Remove id |> ignore
+            | _ -> ()))
+
+    /// Installs [handler] on [area]'s stable close callback slot and returns
+    /// the registration token. Replacing the handler reuses the same key so
+    /// native floating copies pick up the new handler.
+    let register (area: Raven.Types.Widget) (handler: Raven.Types.Widget -> bool) : obj =
+        let token = obj ()
+        let id =
+            lock gate (fun () ->
+                let id =
+                    match areaIds.TryGetValue area.Packed with
+                    | true, existing -> existing
+                    | _ ->
+                        nextId <- nextId + 1L
+                        let value = nativeint nextId
+                        areaIds[area.Packed] <- value
+                        value
+                handlers[id] <- handler
+                registrations[id] <- token
+                id)
+        R.Rdock_area_set_close_callback(area.Value, dispatcher, id)
+        token
+
+    /// Stops invoking the handler for [area] if [token] is still its current
+    /// registration. The native callback stays in place (with the rooted
+    /// dispatcher) so native floating copies safely default to allowing the
+    /// close and pruning their destroyed handles.
+    let uninstall (area: Raven.Types.Widget) (token: obj) =
+        lock gate (fun () ->
+            match areaIds.TryGetValue area.Packed with
+            | true, id ->
+                match registrations.TryGetValue id with
+                | true, current when obj.ReferenceEquals(current, token) ->
+                    registrations.Remove id |> ignore
+                    handlers.Remove id |> ignore
+                | _ -> ()
+            | _ -> ())
 
 module internal CoreImpl =
     let defaultInitDesc : Raven.Types.InitDesc = {
@@ -661,6 +1058,7 @@ module internal CoreImpl =
             Runtime.bindUiThread ()
             Runtime.beginSession ()
             DestroyImpl.reset ()
+            DockCloseImpl.reset ()
             timers.Clear()
             Ok ()
         end else Error (Error.lastOr "Core.init")
@@ -668,10 +1066,10 @@ module internal CoreImpl =
     let isInitialized () = R.Ris_initialized() <> 0
     let isRunning () = R.Ris_running() <> 0
     let drawFrame () =
-        try R.Rdraw_frame() <> 0
+        try Runtime.withNativeDispatch (fun () -> R.Rdraw_frame() <> 0)
         finally DestroyImpl.flushPendingPrunes()
     let waitFrame (seconds: float) =
-        try R.Rwait_frame seconds <> 0
+        try Runtime.withNativeDispatch (fun () -> R.Rwait_frame seconds <> 0)
         finally DestroyImpl.flushPendingPrunes()
     let quit (code: int) = R.Rquit code
     let getVersion () = Runtime.text (R.Rget_version())
@@ -711,6 +1109,7 @@ module internal CoreImpl =
                 Runtime.endSession ()
                 timers.Clear()
                 DestroyImpl.reset ()
+                DockCloseImpl.reset ()
                 Runtime.runCleanups ()
             end else
                 Runtime.abortShutdown ()
@@ -864,12 +1263,19 @@ module internal WindowImpl =
     let close (window: Raven.Types.Window) =
         if window.IsCurrent then
             Runtime.assertUiThread "Window.close"
-            let collected = DestroyImpl.collectWindowSubtreeForClose window
-            R.Rwindow_close window.Value
+            let nativeValid = R.Rwindow_is_valid window.Value <> 0
+            let collected =
+                if nativeValid then DestroyImpl.collectWindowSubtreeForClose window
+                else [||]
+            if nativeValid then
+                Runtime.withNativeDispatch (fun () -> R.Rwindow_close window.Value)
             if Runtime.isHandleDestroyed window.Packed
+               || not nativeValid
                || R.Rwindow_is_valid window.Value = 0 then
                 DestroyImpl.pruneGoneCollected collected
-                DestroyImpl.flushPendingPrunes()
+                if not (Runtime.isHandleDestroyed window.Packed) then
+                    Runtime.notifyHandleDestroyed window.Packed
+            DestroyImpl.flushPendingPrunes()
 
     let frameStats (window: Raven.Types.Window) : Raven.Types.FrameStats =
         if window.IsCurrent then
@@ -1889,7 +2295,8 @@ module Action =
 
     /// Binds [name] to [handler], which receives the first argument of the
     /// action as a number. Missing or mistyped arguments are reported by
-    /// Raven and the handler is not called. Dispose the result to unbind it.
+    /// Raven and leave the handler's value at the C default (0). Dispose the
+    /// result to unbind it.
     let bindNumber (name: string) (handler: float -> unit)
             : Result<IDisposable, RavenError> =
         bindParameters "Action.bindNumber" name "(value: number)" (fun context ->
@@ -1897,7 +2304,8 @@ module Action =
 
     /// Binds [name] to [handler], which receives the first argument of the
     /// action as text. Missing or mistyped arguments are reported by Raven
-    /// and the handler is not called. Dispose the result to unbind it.
+    /// and leave the handler's value at the C default (""). Dispose the
+    /// result to unbind it.
     let bindText (name: string) (handler: string -> unit)
             : Result<IDisposable, RavenError> =
         bindParameters "Action.bindText" name "(value: string)" (fun context ->
@@ -1905,7 +2313,8 @@ module Action =
 
     /// Binds [name] to [handler], which receives the first argument of the
     /// action as a boolean. Missing or mistyped arguments are reported by
-    /// Raven and the handler is not called. Dispose the result to unbind it.
+    /// Raven and leave the handler's value at the C default (false). Dispose
+    /// the result to unbind it.
     let bindFlag (name: string) (handler: bool -> unit)
             : Result<IDisposable, RavenError> =
         bindParameters "Action.bindFlag" name "(value: bool)" (fun context ->
@@ -2075,12 +2484,49 @@ module internal ShellImpl =
     let dockAreaClosePanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) =
         if area.IsCurrent && panel.IsCurrent then
             Runtime.assertUiThread "Shell.dockAreaClosePanel"
-            let stale = DestroyImpl.collectWidgetSubtree R.R_INVALID_ID panel.Value
-            R.Rdock_area_close_panel(area.Value, panel.Value)
-            // Rdock_area_close_panel can refuse (wrong panel, close hook): only
-            // invalidate the panel subtree if the native panel is really gone.
-            if R.Rwidget_is_valid panel.Value = 0 then
-                DestroyImpl.pruneGoneCollected stale
+            let before = DestroyImpl.collectDockPanelCloseHandles area.Value panel.Value
+            Runtime.withNativeDispatch (fun () ->
+                R.Rdock_area_close_panel(area.Value, panel.Value))
+            let after = DestroyImpl.collectDockPanelCloseHandles area.Value panel.Value
+            let stale = DestroyImpl.mergeCloseSnapshots [ before; after ]
+            // Rdock_area_close_panel is synchronous and can refuse (wrong
+            // panel/area): invalidate only handles whose native objects are
+            // confirmed gone, including a floating window/area emptied by the
+            // last panel's close.
+            DestroyImpl.pruneGoneCollected stale
+            DestroyImpl.flushPendingPrunes()
+
+    let private withDockPanelMutation (what: string)
+            (area: Raven.Types.Widget) (panel: Raven.Types.Widget)
+            (mutate: unit -> unit) =
+        Runtime.assertUiThread what
+        let before = DestroyImpl.collectDockPanelCloseHandles area.Value panel.Value
+        Runtime.withNativeDispatch mutate
+        let after = DestroyImpl.collectDockPanelCloseHandles area.Value panel.Value
+        let stale = DestroyImpl.mergeCloseSnapshots [ before; after ]
+        // A dock/move can return a floating panel home and destroy an emptied
+        // floating area/window synchronously. Prune only confirmed-gone handles.
+        DestroyImpl.pruneGoneCollected stale
+        DestroyImpl.flushPendingPrunes()
+
+    let dockAreaDockPanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget) =
+        if area.IsCurrent && panel.IsCurrent then
+            withDockPanelMutation "Shell.dockAreaDockPanel" area panel (fun () ->
+                R.Rdock_area_dock_panel(area.Value, panel.Value))
+
+    let dockAreaMovePanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget)
+            (side: Raven.Types.DockSide)
+            (relative: Raven.Types.Widget option) (size: float32) =
+        if area.IsCurrent && panel.IsCurrent
+           && (match relative with None -> true | Some value -> value.IsCurrent) then
+            let relativeRaw =
+                match relative with
+                | Some value -> value.Value
+                | None -> R.R_INVALID_ID
+            withDockPanelMutation "Shell.dockAreaMovePanel" area panel (fun () ->
+                R.Rdock_area_move_panel(
+                    area.Value, panel.Value,
+                    enum<R.DockSide> (int side), relativeRaw, size))
 
     let dockAreaFloatPanel (area: Raven.Types.Widget) (panel: Raven.Types.Widget)
             (x: int) (y: int) : Result<Raven.Types.Window, RavenError> =
@@ -2088,12 +2534,56 @@ module internal ShellImpl =
             Error (Error.invalidHandle "Rdock_area_float_panel")
         else begin
             Runtime.assertUiThread "Shell.dockAreaFloatPanel"
-            let raw_value = R.Rdock_area_float_panel(area.Value, panel.Value, x, y)
+            let raw_value =
+                Runtime.withNativeDispatch (fun () ->
+                    R.Rdock_area_float_panel(area.Value, panel.Value, x, y))
             if raw_value = R.R_INVALID_ID then
                 Error (Error.lastOr "Rdock_area_float_panel")
             else
                 let window = Raven.Types.Window.FromRaw raw_value
-                DestroyImpl.installWindowCloseHook window
+                let floatingAreaRaw =
+                    if R.Rwidget_is_valid panel.Value <> 0 then
+                        R.Rwidget_get_parent panel.Value
+                    else R.R_INVALID_ID
+                let floatingAreaIsDock =
+                    floatingAreaRaw <> R.R_INVALID_ID
+                    && R.Rwidget_is_valid floatingAreaRaw <> 0
+                    && R.Rwidget_get_type floatingAreaRaw = R.WidgetType.DockArea
+                // An in-window/local float is an area child of the home area
+                // in the same window. The home tree already covers it, and
+                // registering it would walk the home window as a float.
+                let isLocal =
+                    floatingAreaIsDock && (
+                        let parentParent = R.Rwidget_get_parent floatingAreaRaw
+                        parentParent <> R.R_INVALID_ID
+                        && R.Rwidget_is_valid parentParent <> 0
+                        && R.Rwidget_get_type parentParent = R.WidgetType.DockArea
+                        && area.IsCurrent
+                        && R.Rwidget_is_valid area.Value <> 0
+                        && R.Rwidget_get_window area.Value = window.Value)
+                if floatingAreaIsDock && not isLocal then
+                    let areaIsFloating =
+                        area.IsCurrent
+                        && R.Rwidget_is_valid area.Value <> 0
+                        && (let count = R.Rwidget_get_child_count area.Value
+                            count > 0
+                            && (let child = R.Rwidget_get_child(area.Value, 0)
+                                child <> R.R_INVALID_ID
+                                && R.Rwidget_get_parent child = area.Value
+                                && R.Rdock_area_get_panel_window(area.Value, child) <> R.R_INVALID_ID))
+                    let homeArea =
+                        if areaIsFloating then
+                            match DestroyImpl.findDockFloatHome area window.Value with
+                            | ValueSome home -> Some home
+                            | ValueNone -> None
+                        else Some area
+                    match homeArea with
+                    | Some home when home.IsCurrent
+                                    && R.Rwidget_is_valid home.Value <> 0 ->
+                        DestroyImpl.registerDockFloat home floatingAreaRaw window.Value
+                        DestroyImpl.installDockFloatCloseHook home window floatingAreaRaw
+                    | _ -> ()
+                DestroyImpl.flushPendingPrunes()
                 Ok window
         end
 

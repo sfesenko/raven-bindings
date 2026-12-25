@@ -85,6 +85,7 @@ function M.init(options)
 		_raw = raw,
 		_classes = app_classes(raw),
 		_callbacks = {},
+		_seen_popups = {},
 		_actions = {},
 		_to_free = {},
 		_wrappers = setmetatable({}, { __mode = "v" }),
@@ -92,6 +93,7 @@ function M.init(options)
 		_closed = false,
 		_pending_drain = false,
 		_pending_shutdown = false,
+		_prune_counter = 0,
 		_epoch = 0,
 	}, App)
 
@@ -195,6 +197,7 @@ function App:_finish_pending_shutdown()
 	local frame = self._frame
 	self._callbacks = {}
 	self._actions = {}
+	self._seen_popups = {}
 	self._wrappers = setmetatable({}, { __mode = "v" })
 	self._frame = nil
 	self._epoch = 0
@@ -235,7 +238,11 @@ function App:step(timeout)
 		self:_drain_callbacks()
 		return false
 	end
-	runtime.prune_dead(self)
+	self._prune_counter = (self._prune_counter or 0) + 1
+	if self._prune_counter >= 60 then
+		self._prune_counter = 0
+		runtime.prune_dead(self)
+	end
 	self:_drain_callbacks()
 	if not self._closed and not self._pending_shutdown then self:_drain_error() end
 	return running
@@ -350,11 +357,17 @@ local function action_context(app, raw, raw_context, state)
 		end
 	end
 	local function to_index(value)
-		local index = tonumber(value)
-		if not index or index ~= math.floor(index) or index < 1 then
+		local index = value
+		if type(index) ~= "number" or index ~= index
+				or index == math.huge or index == -math.huge
+				or index % 1 ~= 0 or index < 1 then
 			error("argument index must be a positive integer (1-based)", 2)
 		end
 		return index - 1
+	end
+	local function describe(value)
+		if type(value) == "table" then return "table" end
+		return tostring(value) .. " (" .. type(value) .. ")"
 	end
 	context.sender = app:wrap(raw.Raction_get_sender(raw_context))
 	context.name = values.text(raw.Raction_get_name(raw_context))
@@ -373,9 +386,11 @@ local function action_context(app, raw, raw_context, state)
 	end)
 	context.return_number = method("return_number", function(value)
 		check("return_number")
-		local number = tonumber(value)
-		if not number then error("return_number expects a number", 2) end
-		raw.Raction_return_number(raw_context, number)
+		if type(value) ~= "number" or value ~= value
+				or value == math.huge or value == -math.huge then
+			error(("return_number expects a finite number, got %s"):format(describe(value)), 2)
+		end
+		raw.Raction_return_number(raw_context, value)
 	end)
 	context.return_text = method("return_text", function(value)
 		check("return_text")
@@ -384,7 +399,16 @@ local function action_context(app, raw, raw_context, state)
 	end)
 	context.return_flag = method("return_flag", function(value)
 		check("return_flag")
-		raw.Raction_return_bool(raw_context, values.bool(value) and 1 or 0)
+		local value_type = type(value)
+		local flag
+		if value_type == "boolean" then
+			flag = value and 1 or 0
+		elseif value == nil or (value_type == "number" and (value == 0 or value == 1)) then
+			flag = value == 1 and 1 or 0
+		else
+			error(("return_flag expects a boolean or 0/1, got %s"):format(describe(value)), 2)
+		end
+		raw.Raction_return_bool(raw_context, flag)
 	end)
 	context.fail = method("fail", function(message)
 		check("fail")

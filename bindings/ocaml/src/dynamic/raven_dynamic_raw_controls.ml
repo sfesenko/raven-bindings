@@ -99,8 +99,8 @@ module Raw = struct
   let rspin_box_get_range = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspin_box_get_range" (rid @-> ptr double @-> ptr double @-> ptr double @-> returning (void))
   let rspin_box_set_step = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspin_box_set_step" (rid @-> double @-> returning (void))
   let rspin_box_set_decimals = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspin_box_set_decimals" (rid @-> int @-> returning (void))
-  let rspin_box_set_buttons = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspin_box_set_buttons" (rid @-> int @-> returning (void))
-  let rspin_box_get_buttons = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspin_box_get_buttons" (rid @-> returning (int))
+  let rspin_box_set_buttons = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspin_box_set_buttons" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rspin_box_get_buttons = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspin_box_get_buttons" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rspin_box_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rspin_box_set_changed_callback" (rid @-> r_spin_box_changed_callback @-> ptr void @-> returning (void))
   let rcombo_box_add_item = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_add_item" (rid @-> string @-> returning (int))
   let rcombo_box_clear_items = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rcombo_box_clear_items" (rid @-> returning (void))
@@ -365,7 +365,7 @@ module Raw = struct
   let rplot_is_axis_auto_fit = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_is_axis_auto_fit" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rplot_set_axis_format = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_format" (rid @-> int @-> string_opt @-> returning (void))
   let rplot_set_axis_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_visible" (rid @-> int @-> int @-> returning (void))
-  let rplot_set_axis_grid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_grid" (rid @-> int @-> int @-> returning (void))
+  let rplot_set_axis_grid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_grid" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_set_axis_inverted = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_inverted" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_set_axis_locked = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_set_axis_locked" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_fit = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rplot_fit" (rid @-> returning (void))
@@ -835,9 +835,6 @@ let rplot_get_axis_range plot axis =
 
 let rplot_set_axis_visible plot ~axis ~visible =
   Raw.rplot_set_axis_visible plot axis visible
-
-let rplot_set_axis_grid plot ~axis ~grid =
-  Raw.rplot_set_axis_grid plot axis grid
 
 let rplot_get_mouse_position plot =
   let x_out = allocate double (0.0) in

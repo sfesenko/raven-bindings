@@ -23,7 +23,7 @@ val header_bar_set_title_align : Types.widget -> Types.Rh_align.t -> unit
 (** R_TRUE: the title sits in a dark tab hanging from the top edge of
     the bar (slanted sides, round bottom corners). XML: TitleStyle="Notch".
 *)
-val header_bar_set_title_notch : Types.widget -> int -> unit
+val header_bar_set_title_notch : Types.widget -> bool -> unit
 
 (** R_FALSE removes the background of the bar: for a header that
     floats above the content (in an Overlay) or sits inside a glass panel.
@@ -149,7 +149,7 @@ val island_set_expand_on_click : Types.widget -> bool -> unit
 (** R_TRUE gives the island square upper corners: a notch that hangs
     from the edge it touches, instead of a capsule that floats under it.
 *)
-val island_set_attached : Types.widget -> int -> unit
+val island_set_attached : Types.widget -> bool -> unit
 
 (** R_TRUE: on a screen with a camera housing at its top (the notch
     of a MacBook), the island of a window (Rwindow_set_island) lives in the

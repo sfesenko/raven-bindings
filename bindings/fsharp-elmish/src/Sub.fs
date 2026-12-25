@@ -130,13 +130,18 @@ module Sub =
 
     [<Sealed>]
     type private TimerSubscription(timer: Timer) =
+        let gate = obj()
         let mutable disposed = false
 
         interface IDisposable with
             member _.Dispose() =
-                if not disposed then
-                    disposed <- true
-                    Raven.Core.timerStop timer
+                // Stop first: an off-thread/refused timerStop raises without
+                // changing disposed, so a later UI-thread retry still stops
+                // the timer instead of becoming a no-op.
+                lock gate (fun () ->
+                    if not disposed then
+                        Raven.Core.timerStop timer
+                        disposed <- true)
 
     /// Test support: a live subscription over a caller-supplied binder.
     module internal TestHooks =

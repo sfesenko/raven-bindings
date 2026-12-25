@@ -4,17 +4,23 @@
 let dialog_close widget result =
   if not ((Internal.is_valid_widget widget)) then ()
   else
-    Raw_dialogs.rdialog_close (Internal.widget_raw_rid widget) (result)
+    Internal.dialog_close widget result
 
 let dialog_run ~window ~content =
   if not ((Internal.is_valid_window window) && (Internal.is_valid_widget content)) then 0
   else
-    Raw_dialogs.rdialog_run ~window:(Internal.window_raw_rid window) ~content:(Internal.widget_raw_rid content)
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
+    let __popup_snapshots = Internal.snapshot_known_popups_with_window window in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_dialogs.rdialog_run ~window:(Internal.window_raw_rid window) ~content:(Internal.widget_raw_rid content)
+    )
 
 let popup_close widget result =
   if not ((Internal.is_valid_widget widget)) then ()
   else
-    Raw_dialogs.rpopup_close (Internal.widget_raw_rid widget) (result)
+    Internal.popup_close widget result
 
 let popup_is_open content =
   if not ((Internal.is_valid_widget content)) then false
@@ -24,13 +30,20 @@ let popup_is_open content =
 let window_has_dialog window =
   if not ((Internal.is_valid_window window)) then false
   else
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
     Raw_dialogs.rwindow_has_dialog (Internal.window_raw_rid window)
 
 let message_box window title text buttons =
   if not (((match window with None -> true | Some value -> Internal.is_valid_window value))) then Types.Message_result.of_int 0
   else
-    let raw_value = Raw_dialogs.rmessage_box ((match window with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.window_raw_rid value)) (title) (text) (Types.Message_buttons.to_int buttons) in
-    Types.Message_result.of_int raw_value
+    let () = match window with None -> () | Some value -> Internal.note_window_raw (Internal.window_raw_rid value) in
+    let __popup_snapshots = Internal.snapshot_known_popups_with_window_opt window in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        let raw_value = Raw_dialogs.rmessage_box ((match window with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.window_raw_rid value)) (title) (text) (Types.Message_buttons.to_int buttons) in
+        Types.Message_result.of_int raw_value
+    )
 
 let file_dialog_get_result_count () =
   Raw_dialogs.rfile_dialog_get_result_count ()

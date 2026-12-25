@@ -305,9 +305,9 @@ class OcamlDirectAndBooleanTest(unittest.TestCase):
     def test_no_boolean_cache_or_heuristics_remain(self):
         self.assertFalse(hasattr(gen_ocaml, "_BOOLEAN_RETURNS"))
         self.assertFalse(hasattr(gen_ocaml, "boolean_return_name"))
-        self.assertEqual(len(shared.BOOLEAN_RETURN_FUNCTIONS), 234)
-        self.assertEqual(len(shared.BOOLEAN_PARAMS), 153)
-        self.assertEqual(len(shared.BOOLEAN_PROPERTIES), 46)
+        self.assertEqual(len(shared.BOOLEAN_RETURN_FUNCTIONS), 235)
+        self.assertEqual(len(shared.BOOLEAN_PARAMS), 158)
+        self.assertEqual(len(shared.BOOLEAN_PROPERTIES), 47)
         shared.validate_boolean_metadata(self.api)
         gen_ocaml.check_api_tables(self.api)
 
@@ -431,6 +431,37 @@ class OcamlDirectAndBooleanTest(unittest.TestCase):
                     block = self._handwritten_block(target_name)
                     self.assertRegex(block, r"<>\s*0")
 
+    def test_documented_boolean_setters_and_getter_agree_across_targets(self):
+        expected = {
+            "Rspin_box_set_buttons": "buttons",
+            "Rtab_view_set_documents": "documents",
+            "Rheader_bar_set_title_notch": "notch",
+            "Risland_set_attached": "attached",
+            "Rplot_set_axis_grid": "grid",
+        }
+        self.assertIn(
+            ("Rspin_box_set_buttons", "buttons", "Rspin_box_get_buttons"),
+            shared.BOOLEAN_PROPERTIES)
+        for function, parameter in expected.items():
+            with self.subTest(function=function):
+                self.assertIn((function, parameter), shared.BOOLEAN_PARAMS)
+                wrapper = gen_ocaml.idiomatic_function(
+                    self.api, self._file_for(function), self.by_name[function])
+                self.assertIsNotNone(wrapper)
+                self.assertIn("bool", [p[1] for p in wrapper["params"]])
+                module, name = self._fsharp_name(function)
+                self.assertRegex(
+                    self.fsharp_modules[module][name],
+                    r"\([^()]*%s[^()]*: bool\)" % re.escape(parameter))
+        getter = "Rspin_box_get_buttons"
+        self.assertIn(getter, shared.BOOLEAN_RETURN_FUNCTIONS)
+        getter_wrapper = gen_ocaml.idiomatic_function(
+            self.api, self._file_for(getter), self.by_name[getter])
+        self.assertIsNotNone(getter_wrapper)
+        self.assertEqual(getter_wrapper["result"], "bool")
+        module, name = self._fsharp_name(getter)
+        self.assertRegex(self.fsharp_modules[module][name], r":\s*bool\s*=$")
+
     def test_no_unintended_setter_getter_boolean_disagreement(self):
         returns = shared.boolean_returns(self.api)
         functions = {f.name: f for f in self.api.functions}
@@ -491,7 +522,7 @@ class OcamlDirectAndBooleanTest(unittest.TestCase):
         self.assertEqual(
             lua.arg_kind(
                 cparse.Param("int", "enabled"), self.api,
-                "Rfuture_set_enabled"), "number")
+                "Rfuture_set_enabled"), "int")
         self.assertEqual(
             lua.arg_kind(
                 cparse.Param("int", "loop"), self.api,
@@ -503,7 +534,7 @@ class OcamlDirectAndBooleanTest(unittest.TestCase):
         self.assertEqual(
             lua.prop_kind(
                 cparse.Param("int", "enabled"), self.api,
-                "Rfuture_set_enabled"), "number")
+                "Rfuture_set_enabled"), "int")
         text = lua.generate(self.api)["luajit/raven/generated_classes.lua"]
         self.assertIn(
             '["loop"] = { get = { fn = "Rcarousel_get_loop" }, '

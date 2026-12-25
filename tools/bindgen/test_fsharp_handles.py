@@ -58,12 +58,16 @@ class FsharpHandleTest(unittest.TestCase):
         self.assertIn("let remove (widget: Raven.Types.Widget)", text)
         self.assertIn("lock gate", text)
         self.assertIn("Raven.Runtime.assertUiThread", text)
-        self.assertIn("Raven.DestroyImpl.pruneWindowTree window", text)
+        self.assertIn(
+            "Raven.DestroyImpl.collectWindowCloseSnapshot window.Value", text)
+        self.assertIn(
+            "Raven.DestroyImpl.deferCloseSnapshots [ before; after ]", text)
         self.assertIn("Raven.DestroyImpl.restoreWindowCloseCallback window", text)
         native = text.index("Raven.Raw.Rbutton_set_clicked_callback(button.Value, callback")
-        rebind = text.index("EventTokens.rebind button \"clicked\" token")
-        current = text.index("EventTokens.isCurrent button \"clicked\" token")
-        remove = text.index("EventTokens.remove button \"clicked\" token")
+        slot = "clicked|Rbutton_set_clicked_callback"
+        rebind = text.index('EventTokens.rebind button "%s" token' % slot)
+        current = text.index('EventTokens.isCurrent button "%s" token' % slot)
+        remove = text.index('EventTokens.remove button "%s" token' % slot)
         self.assertLess(native, rebind)
         self.assertLess(current, remove)
 
@@ -117,6 +121,8 @@ class FsharpHandleTest(unittest.TestCase):
         self.assertIn("windowClosePopups", gen_fsharp.FS_OVERRIDES["controls"])
         self.assertNotIn("windowClosePopups", gen_fsharp.FS_OVERRIDES["shell"])
         self.assertIn("dockAreaClosePanel", gen_fsharp.FS_OVERRIDES["shell"])
+        self.assertIn("dockAreaDockPanel", gen_fsharp.FS_OVERRIDES["shell"])
+        self.assertIn("dockAreaMovePanel", gen_fsharp.FS_OVERRIDES["shell"])
         self.assertIn("dockAreaFloatPanel", gen_fsharp.FS_OVERRIDES["shell"])
         self.assertIn("documentCreateWindow", gen_fsharp.FS_OVERRIDES["xml"])
         self.assertIn("documentDestroy", gen_fsharp.FS_OVERRIDES["xml"])
@@ -152,8 +158,29 @@ class FsharpHandleTest(unittest.TestCase):
 
     def test_resource_destroyer_checks_tray_validity(self):
         text = gen_fsharp.emit_idiomatic(self.api)
-        self.assertIn("R.Rtray_destroy raw_value; R.Rtray_is_valid raw_value = 0", text)
+        self.assertIn("if R.Rtray_is_valid raw_value = 0 then true", text)
+        self.assertIn("R.Rtray_destroy raw_value", text)
+        self.assertIn("R.Rtray_is_valid raw_value = 0)", text)
         self.assertIn("R.Rpdf_document_delete raw_value; true", text)
+
+    def test_generate_validates_shared_nullable_tables(self):
+        returns = gen_fsharp.shared.NULLABLE_CSTR_RETURNS
+        self.assertIn("Rdrag_get_data", returns)
+        with mock.patch.object(
+                gen_fsharp.shared, "NULLABLE_CSTR_RETURNS",
+                set(returns) - {"Rdrag_get_data"}):
+            with self.assertRaisesRegex(
+                    ValueError, "Rdrag_get_data.*NULLABLE_CSTR_RETURNS"):
+                gen_fsharp.generate(self.api)
+
+    def test_generate_validates_shared_api_tables(self):
+        returns = gen_fsharp.shared.BITS_RETURNS
+        with mock.patch.object(
+                gen_fsharp.shared, "BITS_RETURNS",
+                set(returns) | {"Rno_such_function"}):
+            with self.assertRaisesRegex(
+                    ValueError, "Rno_such_function: in BITS_RETURNS"):
+                gen_fsharp.generate(self.api)
 
 
 if __name__ == "__main__":

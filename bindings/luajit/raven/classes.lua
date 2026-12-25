@@ -180,6 +180,7 @@ return {
 			set_grid = { unsupported = true },
 			set_anchors = { unsupported = true },
 			close = { fn = "Rwindow_close" },
+			close_popups = { fn = "Rwindow_close_popups" },
 			center = { fn = "Rwindow_center" },
 			maximize = { fn = "Rwindow_maximize" },
 			minimize = { fn = "Rwindow_minimize" },
@@ -369,6 +370,11 @@ return {
 			selected = {
 				get = { special = "combo_selected" },
 				set = { special = "combo_selected" },
+			},
+			open = {
+				get = { fn = "Rcombo_box_is_open" },
+				set = { fn = "Rcombo_box_set_open" },
+				kind = "bool",
 			},
 		},
 		methods = {

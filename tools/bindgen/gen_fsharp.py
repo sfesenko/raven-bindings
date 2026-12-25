@@ -316,7 +316,7 @@ def emit_raw(api):
     for name, kind, value in api.defines:
         if kind == "str":
             w("[<Literal>]")
-            w('let %s = "%s"' % (safe(name), value.replace("\\", "\\\\").replace('"', '\\"')))
+            w("let %s = %s" % (safe(name), shared.quote_fsharp_string(value)))
         elif kind == "id":
             w("[<Literal>]")
             w("let %s = 0x%08Xu" % (safe(name), value))
@@ -821,7 +821,8 @@ FS_OVERRIDES = {
         "documentCreateWindow", "documentDestroy",
     },
     "shell": {
-        "windowSetIsland", "dockAreaClosePanel", "dockAreaFloatPanel",
+        "windowSetIsland", "dockAreaClosePanel", "dockAreaDockPanel",
+        "dockAreaMovePanel", "dockAreaFloatPanel",
     },
 }
 
@@ -2841,7 +2842,7 @@ def fs_default_expr(type_name, what, api):
     if text.endswith(" option"):
         return "None"
     if text.startswith("Result<"):
-        return "Error (Raven.Error.invalidHandle %s)" % shared.quote(what)
+        return "Error (Raven.Error.invalidHandle %s)" % shared.quote_fsharp_string(what)
     if text == "byte[]":
         return "[||]"
     if text in ("Raven.Types.ErrorCode", "Raven.Types.ErrorSeverity"):
@@ -2991,6 +2992,22 @@ def fs_wrapper(api, file, f):
     }
 
 
+FS_SAFE_POINT_PREFIXES = (
+    "Rhost_inject_", "Rwindow_inject_", "Rtest_",
+)
+FS_SAFE_POINT_FUNCTIONS = {
+    "Rpoll_events", "Rwait_events", "Rinject_app_event",
+}
+
+
+def fs_wraps_safe_point(raw_name):
+    """Public wrappers that pump/deliver events or synthetic input and thus
+    can close windows synchronously: they run inside a native-dispatch scope
+    and flush deferred close pruning in a finally block."""
+    return (raw_name in FS_SAFE_POINT_FUNCTIONS
+            or raw_name.startswith(FS_SAFE_POINT_PREFIXES))
+
+
 def emit_wrapper(out, api, f, wrapper):
     doc(out, FS_DOC_OVERRIDES.get(f.name, f.doc), "    ")
     params = wrapper["params"]
@@ -3029,15 +3046,18 @@ def emit_wrapper(out, api, f, wrapper):
     if wrapper["create"]:
         line("let raw_value = %s" % call)
         line("if raw_value = R.R_INVALID_ID then")
-        line("    Error (Raven.Error.lastOr %s)" % shared.quote(wrapper["raw_name"]))
+        line("    Error (Raven.Error.lastOr %s)" % shared.quote_fsharp_string(wrapper["raw_name"]))
         if (wrapper["handle"] == "resource"
                 and wrapper["raw_name"] in FS_RESOURCE_DESTROYERS):
             destroy, validity = FS_RESOURCE_DESTROYERS[wrapper["raw_name"]]
             line("else")
             line("    let handle = %s.FromRaw raw_value" % handle_type(wrapper["handle"]))
             if validity is not None:
-                line("    Runtime.registerResourceDestroy handle.Packed (fun () -> R.%s raw_value; R.%s raw_value = 0)"
-                     % (destroy, validity))
+                line("    Runtime.registerResourceDestroy handle.Packed (fun () ->")
+                line("        if R.%s raw_value = 0 then true" % validity)
+                line("        else")
+                line("            R.%s raw_value" % destroy)
+                line("            R.%s raw_value = 0)" % validity)
             else:
                 line("    Runtime.registerResourceDestroy handle.Packed (fun () -> R.%s raw_value; true)"
                      % destroy)
@@ -3095,6 +3115,18 @@ def emit_wrapper(out, api, f, wrapper):
         lines.append(prefix + ")")
     else:
         lines.extend(body)
+    if fs_wraps_safe_point(wrapper["raw_name"]) and lines:
+        wrapped = [
+            prefix + "try",
+            prefix + "    Runtime.withNativeDispatch (fun () ->",
+        ]
+        for index, text in enumerate(lines):
+            suffix = ")" if index == len(lines) - 1 else ""
+            wrapped.append("        " + text + suffix)
+        wrapped.append(prefix + "finally")
+        wrapped.append(prefix + "    if Runtime.isUiThread() then")
+        wrapped.append(prefix + "        Raven.DestroyImpl.flushPendingPrunes()")
+        lines = wrapped
     guards = wrapper["guards"]
     if guards:
         condition = " && ".join("(%s)" % guard for guard in guards)
@@ -3150,7 +3182,7 @@ def emit_idiomatic(api):
             obsolete = FS_OBSOLETE_OVERRIDES.get((file, name))
             if obsolete is not None:
                 w('    #nowarn "44"')
-                w('    [<System.Obsolete("%s")>]' % obsolete)
+                w("    [<System.Obsolete(%s)>]" % shared.quote_fsharp_string(obsolete))
             w("    let %s = %s.%s" % (safe(name), IMPL_MODULE[file], safe(name)))
             if obsolete is not None:
                 w('    #warnon "44"')
@@ -3191,6 +3223,18 @@ def emit_idiomatic(api):
             w("    let %s = %s.%s" % (name, impl, name))
         w("")
     return "\n".join(out).rstrip() + "\n"
+
+
+def fs_event_slot(entry):
+    """The generated key of one native callback slot.
+
+    The raw setter identifies the C callback field: two modules may subscribe
+    to different callbacks of the same object under the same logical event
+    name (SystemWebView.onEvent and WidgetEvents.onEvent both use "event").
+    Keeping the setter in the key ensures a stale subscription only releases
+    its own native slot.
+    """
+    return entry["key"] + "|" + entry["setter"]
 
 
 def fs_event_argument(conversion, expression):
@@ -3245,8 +3289,369 @@ def event_setters(api):
     )
 
 
+def _strip_fsharp_comments(text):
+    """Blank out F# comments and string/char literals, keeping newlines.
+
+    Handles nested ``(* ... *)`` block comments, ``//`` line comments, normal
+    and verbatim/triple-quoted strings and char literals. The result has the
+    same line layout but no code hidden in comments or strings can satisfy the
+    validator regexes.
+    """
+    out = []
+    i = 0
+    n = len(text)
+    depth = 0
+
+    def space(count):
+        out.extend(" " * count)
+
+    def blank_char(ch):
+        out.append("\n" if ch == "\n" else " ")
+
+    def char_literal_end(start):
+        j = start
+        if j >= n:
+            return None
+        if text[j] == "\\":
+            k = j + 1
+            if k >= n:
+                return None
+            if text[k] in "uUxX":
+                k += 1
+                while k < n and text[k] not in "'\n" and k < start + 12:
+                    k += 1
+            else:
+                k += 1
+            if k < n and text[k] == "'":
+                return k + 1
+            return None
+        if text[j] not in "'\n" and j + 1 < n and text[j + 1] == "'":
+            return j + 2
+        return None
+
+    while i < n:
+        if depth > 0:
+            if text.startswith("(*", i):
+                depth += 1
+                space(2)
+                i += 2
+            elif text.startswith("*)", i):
+                depth -= 1
+                space(2)
+                i += 2
+            else:
+                blank_char(text[i])
+                i += 1
+            continue
+        if text.startswith("(*", i):
+            depth = 1
+            space(2)
+            i += 2
+        elif text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                space(1)
+                i += 1
+        elif text.startswith('"""', i):
+            space(3)
+            i += 3
+            while i < n:
+                if text.startswith('"""', i):
+                    space(3)
+                    i += 3
+                    break
+                blank_char(text[i])
+                i += 1
+        elif text.startswith('@"', i):
+            space(2)
+            i += 2
+            while i < n:
+                if text[i] == '"':
+                    if i + 1 < n and text[i + 1] == '"':
+                        space(2)
+                        i += 2
+                    else:
+                        space(1)
+                        i += 1
+                        break
+                else:
+                    blank_char(text[i])
+                    i += 1
+        elif text[i] == '"':
+            space(1)
+            i += 1
+            while i < n:
+                ch = text[i]
+                if ch == "\\":
+                    space(1)
+                    i += 1
+                    if i < n:
+                        blank_char(text[i])
+                        i += 1
+                elif ch == '"':
+                    space(1)
+                    i += 1
+                    break
+                elif ch == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                else:
+                    blank_char(ch)
+                    i += 1
+        elif text[i] == "'":
+            previous = text[i - 1] if i > 0 else ""
+            if not (previous.isalnum() or previous in "_'"):
+                finish = char_literal_end(i + 1)
+                if finish is not None:
+                    for k in range(i, finish):
+                        blank_char(text[k])
+                    i = finish
+                    continue
+            out.append(text[i])
+            i += 1
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+_FS_LET_RE = re.compile(
+    r"^(\s*)let\s+(?:(?:internal|private|inline|rec|mutable|static)\s+)*"
+    r"([A-Za-z_][A-Za-z0-9_']*)\b")
+_FS_MODULE_RE = re.compile(
+    r"^(\s*)module\s+(?:(?:internal|private|rec)\s+)*"
+    r"([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)\s*=")
+_FS_FILE_MODULE_RE = re.compile(
+    r"^(\s*)module\s+(?:(?:internal|private)\s+)*"
+    r"([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)\s*$")
+
+
+def _fsharp_definitions(text):
+    """Parse F# function definitions with their module path and body.
+
+    The text must already have comments and literals blanked. A definition's
+    body is every following line more indented than its ``let`` line.
+    """
+    lines = text.splitlines()
+    definitions = []
+    modules = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        stripped = line.strip()
+        if not stripped:
+            index += 1
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        module = _FS_MODULE_RE.match(line)
+        if module:
+            while modules and (modules[-1][0] < 0
+                               or indent <= modules[-1][0]):
+                modules.pop()
+            for part in module.group(2).split("."):
+                modules.append((indent, part))
+            index += 1
+            continue
+        file_module = _FS_FILE_MODULE_RE.match(line)
+        if file_module:
+            while modules and (modules[-1][0] < 0
+                               or indent <= modules[-1][0]):
+                modules.pop()
+            # File-level `module Foo` has no `=` and contains unindented code.
+            for part in file_module.group(2).split("."):
+                modules.append((-1, part))
+            index += 1
+            continue
+        while modules and indent <= modules[-1][0]:
+            modules.pop()
+        let = _FS_LET_RE.match(line)
+        if let:
+            decl_indent = len(let.group(1))
+            end = index + 1
+            while end < len(lines):
+                following = lines[end]
+                if not following.strip():
+                    end += 1
+                    continue
+                following_indent = len(following) - len(following.lstrip(" \t"))
+                if following_indent <= decl_indent:
+                    break
+                end += 1
+            body = "\n".join(lines[index:end])
+            definitions.append({
+                "name": let.group(2),
+                "module_path": tuple(name for _indent, name in modules),
+                "indent": decl_indent,
+                "body": body,
+            })
+            index = end
+            continue
+        index += 1
+    return definitions
+
+
+def _raw_call_pattern(name):
+    return re.compile(r"\b(?:Raven\.)?(?:Raw|R)\." + re.escape(name) + r"\b")
+
+
+def _fsharp_shadowed_names(body):
+    """Basic parameter/local bindings that shadow same-module helpers.
+
+    The scanner only follows top-level helpers. Parameters, local ``let``
+    bindings and lambda parameters shadow those helpers inside a definition;
+    ignoring the shadowed names prevents a wrapper that merely accepts a
+    function parameter named like a helper from being considered to reach
+    the helper's raw call.
+    """
+    shadowed = set()
+    # Parameters on the definition header (up to the first top-level '=').
+    header = []
+    for line in body.splitlines():
+        if "=" in line:
+            header.append(line.split("=", 1)[0])
+            break
+        header.append(line)
+    header_text = "\n".join(header)
+    # Drop the leading `let` and the definition's own name.
+    header_text = re.sub(
+        r"^\s*let\s+(?:(?:internal|private|inline|rec|mutable|static)\s+)*"
+        r"[A-Za-z_][A-Za-z0-9_']*", "", header_text, count=1)
+    for identifier in re.findall(
+            r"\b([a-z_][A-Za-z0-9_']*)\b", header_text):
+        shadowed.add(identifier)
+    # Local let bindings anywhere in the body (including the declaration).
+    for identifier in re.findall(
+            r"(?:^|\n)\s*let\s+(?:(?:mutable|rec|inline|private)\s+)*"
+            r"([a-z_][A-Za-z0-9_']*)\b", body):
+        shadowed.add(identifier)
+    # Lambda parameters: `fun x y -> ...`.
+    for params in re.findall(r"\bfun\s+([^->\n]+)->", body):
+        for identifier in re.findall(
+                r"\b([a-z_][A-Za-z0-9_']*)\b", params):
+            shadowed.add(identifier)
+    return shadowed
+
+
+def _definitions_reach_raw(definitions, definition, raw_pattern, visited=None):
+    if visited is None:
+        visited = set()
+    key = id(definition)
+    if key in visited:
+        return False
+    visited.add(key)
+    body = definition["body"]
+    if raw_pattern.search(body):
+        return True
+    shadowed = _fsharp_shadowed_names(body)
+    # Follow helpers declared in the same file/module (for example
+    # Action.bindWithParameters -> bindParameters), excluding identifiers
+    # shadowed by a parameter or local binding.
+    for identifier in set(re.findall(r"\b([A-Za-z_][A-Za-z0-9_']*)\b", body)):
+        if identifier in shadowed:
+            continue
+        for candidate in definitions:
+            if (candidate is not definition
+                    and candidate["name"] == identifier
+                    and candidate["module_path"] == definition["module_path"]):
+                if _definitions_reach_raw(
+                        definitions, candidate, raw_pattern, visited):
+                    return True
+    return False
+
+
+def validate_typed_elsewhere(source_root=None):
+    """Check that each typed-elsewhere entry names a hand-written F# wrapper.
+
+    The location string is documentation for the callback inventory. The
+    referenced `.fs` source must exist, declare the named wrapper function in
+    the named module and actually reach the raw C function call (directly or
+    through a helper it calls). Comments and string literals are ignored so
+    commented-out or quoted code cannot satisfy the check. Preprocessor
+    directives (`#if`/`#else`) are not evaluated: every branch is scanned.
+    """
+    if source_root is None:
+        source_root = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__)))),
+            "bindings", "fsharp")
+    roots = [source_root]
+    if os.path.basename(os.path.normpath(source_root)) == "fsharp":
+        roots.append(os.path.join(os.path.dirname(os.path.normpath(source_root)),
+                                  "fsharp-elmish"))
+    extra_aliases = {}
+    for public, impl, _names, _summary in FS_EXTRA_MODULES:
+        extra_aliases[public] = impl
+    for name, location in sorted(FS_TYPED_ELSEWHERE.items()):
+        if not isinstance(location, str) or not location.strip():
+            raise ValueError(
+                "F#: typed-elsewhere entry %s has no handwritten wrapper "
+                "location" % name)
+        refs = re.findall(r"[A-Za-z0-9_./]+\.fs\b", location)
+        if not refs:
+            raise ValueError(
+                "F#: typed-elsewhere entry %s must name a handwritten .fs "
+                "wrapper" % name)
+        named = location.split(" in ", 1)[0].strip()
+        if "." in named:
+            module_name, wrapper = named.rsplit(".", 1)
+        else:
+            module_name, wrapper = "", named
+        if not wrapper:
+            raise ValueError(
+                "F#: typed-elsewhere entry %s names no wrapper function" % name)
+        module_parts = tuple(part for part in module_name.split(".") if part)
+        allowed_paths = set()
+        if module_parts:
+            allowed_paths.add(module_parts)
+            if len(module_parts) == 1 and module_parts[0] in extra_aliases:
+                allowed_paths.add((extra_aliases[module_parts[0]],))
+        raw_pattern = _raw_call_pattern(name)
+        found_wrapper = False
+        found_raw = False
+        parsed_files = []
+        for ref in refs:
+            candidates = []
+            for root in roots:
+                if "/" in ref:
+                    candidates.append(os.path.join(root, ref))
+                else:
+                    candidates.extend([
+                        os.path.join(root, "src", ref),
+                        os.path.join(root, ref),
+                    ])
+            path = next((candidate for candidate in candidates
+                         if os.path.isfile(candidate)), None)
+            if path is None:
+                raise ValueError(
+                    "F#: typed-elsewhere entry %s references missing "
+                    "handwritten source %s" % (name, ref))
+            with open(path, encoding="utf-8") as handle:
+                text = _strip_fsharp_comments(handle.read())
+            parsed_files.append(_fsharp_definitions(text))
+        for definitions in parsed_files:
+            for definition in definitions:
+                if definition["name"] != wrapper:
+                    continue
+                if allowed_paths and definition["module_path"] not in allowed_paths:
+                    continue
+                found_wrapper = True
+                if _definitions_reach_raw(definitions, definition, raw_pattern):
+                    found_raw = True
+        if not found_wrapper:
+            where = (" in module %s" % module_name) if module_name else ""
+            raise ValueError(
+                "F#: typed-elsewhere entry %s names missing handwritten "
+                "wrapper %s%s in %s"
+                % (name, wrapper, where, ", ".join(refs)))
+        if not found_raw:
+            raise ValueError(
+                "F#: typed-elsewhere entry %s does not call raw %s in %s"
+                % (name, name, ", ".join(refs)))
+
+
 def validate_event_inventory(api):
     """Fail when a raw callback setter has no typed story or is misdeclared."""
+    validate_typed_elsewhere()
     setters = set(event_setters(api))
     events = [entry["setter"] for entry in FS_EVENTS]
     accounted = set(events) | set(FS_RAW_ONLY) | set(FS_TYPED_ELSEWHERE)
@@ -3396,12 +3801,36 @@ def emit_events(api):
         w("            | _ -> false)")
         w("")
         if has_find:
-            w("    let find (%s: Raven.Types.%s) (event: string) : obj option ="
+            w("    let find (%s: Raven.Types.%s) (slot: string) : obj option ="
               % (handle_param, handle_type))
             w("        lock gate (fun () ->")
-            w("            match tokens.TryGetValue(struct (%s.Packed, event)) with" % handle_param)
+            w("            match tokens.TryGetValue(struct (%s.Packed, slot)) with" % handle_param)
             w("            | true, token -> Some token")
             w("            | _ -> None)")
+            w("")
+            w("    let findEvent (%s: Raven.Types.%s) (event: string) : obj option ="
+              % (handle_param, handle_type))
+            w("        lock gate (fun () ->")
+            w("            let prefix = event + \"|\"")
+            w("            let mutable found = None")
+            w("            for entry in tokens do")
+            w("                let struct (packed, slot) = entry.Key")
+            w("                if found.IsNone && packed = %s.Packed" % handle_param)
+            w("                   && slot.StartsWith(prefix, StringComparison.Ordinal) then")
+            w("                    found <- Some entry.Value")
+            w("            found)")
+            w("")
+            w("    let findSetter (%s: Raven.Types.%s) (setter: string) : obj option ="
+              % (handle_param, handle_type))
+            w("        lock gate (fun () ->")
+            w("            let suffix = \"|\" + setter")
+            w("            let mutable found = None")
+            w("            for entry in tokens do")
+            w("                let struct (packed, slot) = entry.Key")
+            w("                if found.IsNone && packed = %s.Packed" % handle_param)
+            w("                   && slot.EndsWith(suffix, StringComparison.Ordinal) then")
+            w("                    found <- Some entry.Value")
+            w("            found)")
             w("")
         w("    let prune (packed: uint64) =")
         w("        let stale = ResizeArray<IDisposable>()")
@@ -3426,7 +3855,7 @@ def emit_events(api):
         w("")
         w("    do Raven.Runtime.addHandleDestroyListener (fun packed -> prune packed)")
         w("    do Raven.Runtime.addCleanupOnce %s (fun () -> lock gate (fun () -> tokens.Clear(); subscriptions.Clear(); handleKeys.Clear()))"
-          % shared.quote(cleanup_key))
+          % shared.quote_fsharp_string(cleanup_key))
         w("")
 
     emit_token_module("EventTokens", "widget", "Widget", "widget",
@@ -3490,11 +3919,29 @@ def emit_events(api):
     w("                true")
     w("            | _ -> false)")
     w("")
-    w("    let find (event: string) : obj option =")
+    w("    let find (slot: string) : obj option =")
     w("        lock gate (fun () ->")
-    w("            match tokens.TryGetValue event with")
+    w("            match tokens.TryGetValue slot with")
     w("            | true, token -> Some token")
     w("            | _ -> None)")
+    w("")
+    w("    let findEvent (event: string) : obj option =")
+    w("        lock gate (fun () ->")
+    w("            let prefix = event + \"|\"")
+    w("            let mutable found = None")
+    w("            for entry in tokens do")
+    w("                if found.IsNone && entry.Key.StartsWith(prefix, StringComparison.Ordinal) then")
+    w("                    found <- Some entry.Value")
+    w("            found)")
+    w("")
+    w("    let findSetter (setter: string) : obj option =")
+    w("        lock gate (fun () ->")
+    w("            let suffix = \"|\" + setter")
+    w("            let mutable found = None")
+    w("            for entry in tokens do")
+    w("                if found.IsNone && entry.Key.EndsWith(suffix, StringComparison.Ordinal) then")
+    w("                    found <- Some entry.Value")
+    w("            found)")
     w("")
     w("    let count () = lock gate (fun () -> tokens.Count)")
     w("")
@@ -3507,16 +3954,28 @@ def emit_events(api):
     w("/// the null backend cannot produce (device loss, a tray click, a")
     w("/// notification). Cast it to the raw delegate and invoke it.")
     w("module internal EventTestHooks =")
-    w("    let core (event: string) : obj option = CoreEventTokens.find event")
+    w("    let core (event: string) : obj option = CoreEventTokens.findEvent event")
+    w("")
+    w("    let coreSetter (setter: string) : obj option =")
+    w("        CoreEventTokens.findSetter setter")
     w("")
     w("    let resource (resource: Raven.Types.Resource) (event: string) : obj option =")
-    w("        ResourceEventTokens.find resource event")
+    w("        ResourceEventTokens.findEvent resource event")
+    w("")
+    w("    let resourceSetter (resource: Raven.Types.Resource) (setter: string) : obj option =")
+    w("        ResourceEventTokens.findSetter resource setter")
     w("")
     w("    let widget (widget: Raven.Types.Widget) (event: string) : obj option =")
-    w("        EventTokens.find widget event")
+    w("        EventTokens.findEvent widget event")
+    w("")
+    w("    let widgetSetter (widget: Raven.Types.Widget) (setter: string) : obj option =")
+    w("        EventTokens.findSetter widget setter")
     w("")
     w("    let window (window: Raven.Types.Window) (event: string) : obj option =")
-    w("        WindowEventTokens.find window event")
+    w("        WindowEventTokens.findEvent window event")
+    w("")
+    w("    let windowSetter (window: Raven.Types.Window) (setter: string) : obj option =")
+    w("        WindowEventTokens.findSetter window setter")
     w("")
     w("    let coreCount () = CoreEventTokens.count ()")
     w("    let resourceCount () = ResourceEventTokens.count ()")
@@ -3675,7 +4134,7 @@ def emit_events(api):
                 "Text = Runtime.text %s" % names[5],
             ]
             body = ("Runtime.protect %s (fun () -> handler ({ %s }))"
-                    % (shared.quote(what), "; ".join(values)))
+                    % (shared.quote_fsharp_string(what), "; ".join(values)))
             add_wrapper(entry, names, [body])
             continue
         if special == "color":
@@ -3713,7 +4172,7 @@ def emit_events(api):
             call = handler_call(handler_arguments(entry, names))
             body = [
                 "Runtime.protectRet %s %s (fun () ->" % (
-                    entry.get("fallback", 0), shared.quote(what)),
+                    entry.get("fallback", 0), shared.quote_fsharp_string(what)),
                 "    match %s with" % call,
                 "    | ValueSome color ->",
             ]
@@ -3744,7 +4203,7 @@ def emit_events(api):
                                  % (entry["setter"], entry["sender"]))
             call = handler_call(handler_arguments(entry, names))
             body = [
-                "Runtime.protectRet 0n %s (fun () ->" % shared.quote(what),
+                "Runtime.protectRet 0n %s (fun () ->" % shared.quote_fsharp_string(what),
                 "    let previous = buffer",
                 "    buffer <- 0n",
                 "    try",
@@ -3779,22 +4238,53 @@ def emit_events(api):
         call = handler_call(handler_arguments(entry, names))
         if entry["setter"] == "Rwindow_set_close_callback":
             add_wrapper(entry, names, [
-                "Runtime.protectRet 0 %s (fun () ->" % shared.quote(what),
-                "    if handler () then",
-                "        Raven.DestroyImpl.pruneWindowTree window",
-                "        1",
-                "    else 0)",
+                "Runtime.protectRet 0 %s (fun () ->" % shared.quote_fsharp_string(what),
+                "    let before = Raven.DestroyImpl.collectWindowCloseSnapshot window.Value",
+                "    let mutable allowed = false",
+                "    try",
+                "        allowed <- handler ()",
+                "    finally",
+                "        let after = Raven.DestroyImpl.collectWindowCloseSnapshot window.Value",
+                "        Raven.DestroyImpl.deferCloseSnapshots [ before; after ]",
+                "    if allowed then 1 else 0)",
+            ])
+            continue
+        if entry["setter"] == "Rtab_view_set_close_callback":
+            add_wrapper(entry, names, [
+                "Runtime.protectRet 0 %s (fun () ->" % shared.quote_fsharp_string(what),
+                "    let before = Raven.DestroyImpl.collectWidgetCloseSnapshot content",
+                "    let mutable allowed = false",
+                "    try",
+                "        allowed <- %s" % call,
+                "    finally",
+                "        let after = Raven.DestroyImpl.collectWidgetCloseSnapshot content",
+                "        Raven.DestroyImpl.deferCloseSnapshots [ before; after ]",
+                "    if allowed then 1 else 0)",
+            ])
+            continue
+        if entry["setter"] == "Rdock_area_set_close_callback":
+            param = entry["param"]
+            add_wrapper(entry, names, [
+                "Runtime.protectRet 0 %s (fun () ->" % shared.quote_fsharp_string(what),
+                "    let before = Raven.DestroyImpl.collectDockPanelCloseHandles %s.Value panel" % param,
+                "    let mutable allowed = false",
+                "    try",
+                "        allowed <- %s" % call,
+                "    finally",
+                "        let after = Raven.DestroyImpl.collectDockPanelCloseHandles %s.Value panel" % param,
+                "        Raven.DestroyImpl.deferDockPanelCloseSnapshots [ before; after ]",
+                "    if allowed then 1 else 0)",
             ])
             continue
         if entry["return"] == "void":
-            body = "Runtime.protect %s (fun () -> %s)" % (shared.quote(what), call)
+            body = "Runtime.protect %s (fun () -> %s)" % (shared.quote_fsharp_string(what), call)
         elif entry["return"] == "int":
             if entry.get("boolReturn"):
                 body = "Runtime.protectRet %s %s (fun () -> if %s then 1 else 0)" % (
-                    entry["fallback"], shared.quote(what), call)
+                    entry["fallback"], shared.quote_fsharp_string(what), call)
             else:
                 body = "Runtime.protectRet %s %s (fun () -> %s)" % (
-                    entry["fallback"], shared.quote(what), call)
+                    entry["fallback"], shared.quote_fsharp_string(what), call)
         else:
             raise ValueError("%s: unknown return %s" % (entry["setter"], entry["return"]))
         add_wrapper(entry, names, [body])
@@ -3848,57 +4338,65 @@ def emit_events(api):
                 w("    let %s (%s: Raven.Types.Widget) (handler: %s) : IDisposable ="
                   % (entry["name"], entry["param"], entry["handler"]))
             w("        Raven.Runtime.assertUiThread %s"
-              % shared.quote(entry["module"] + "." + entry["name"]))
+              % shared.quote_fsharp_string(entry["module"] + "." + entry["name"]))
             lines = []
             for line in wrapper["setup"]:
                 lines.append("        %s" % line)
-            lines.append("        let callback =")
-            lines.append("            Raven.Raw.%s(fun %s ->"
-                         % (entry["delegate"], " ".join(names)))
-            for line in body[:-1]:
-                lines.append("                %s" % line)
-            lines.append("                %s)" % body[-1])
-            lines.append("        let token = callback :> obj")
+            dock_close = (scope == "widget"
+                          and entry["setter"] == "Rdock_area_set_close_callback")
+            slot = fs_event_slot(entry)
+            if dock_close:
+                lines.append("        let token = Raven.DockCloseImpl.register %s handler"
+                             % entry["param"])
+            else:
+                lines.append("        let callback =")
+                lines.append("            Raven.Raw.%s(fun %s ->"
+                             % (entry["delegate"], " ".join(names)))
+                for line in body[:-1]:
+                    lines.append("                %s" % line)
+                lines.append("                %s)" % body[-1])
+                lines.append("        let token = callback :> obj")
             if scope == "core":
                 lines.append("        Raven.Raw.%s(callback, 0n)" % entry["setter"])
                 lines.append("        CoreEventTokens.rebind %s token"
-                             % shared.quote(entry["key"]))
+                             % shared.quote_fsharp_string(slot))
             elif scope == "window":
                 lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
                              % (entry["setter"], entry["param"]))
                 lines.append("        WindowEventTokens.rebind %s %s token"
-                             % (entry["param"], shared.quote(entry["key"])))
+                             % (entry["param"], shared.quote_fsharp_string(slot)))
             elif scope == "resource":
                 lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
                              % (entry["setter"], entry["param"]))
                 lines.append("        ResourceEventTokens.rebind %s %s token"
-                             % (entry["param"], shared.quote(entry["key"])))
+                             % (entry["param"], shared.quote_fsharp_string(slot)))
             else:
-                lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
-                             % (entry["setter"], entry["param"]))
+                if not dock_close:
+                    lines.append("        Raven.Raw.%s(%s.Value, callback, 0n)"
+                                 % (entry["setter"], entry["param"]))
                 lines.append("        EventTokens.rebind %s %s token"
-                             % (entry["param"], shared.quote(entry["key"])))
+                             % (entry["param"], shared.quote_fsharp_string(slot)))
             if scope == "core":
                 lines.append("        let subscription = Subscription.Create(token, fun () ->")
                 tokens = "CoreEventTokens"
-                unbind_key = shared.quote(entry["key"])
+                unbind_key = shared.quote_fsharp_string(slot)
                 setter = "Raven.Raw.%s(null, 0n)" % entry["setter"]
             elif scope == "window":
                 lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "WindowEventTokens"
-                unbind_key = "%s %s" % (entry["param"], shared.quote(entry["key"]))
+                unbind_key = "%s %s" % (entry["param"], shared.quote_fsharp_string(slot))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             elif scope == "resource":
                 lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "ResourceEventTokens"
-                unbind_key = "%s %s" % (entry["param"], shared.quote(entry["key"]))
+                unbind_key = "%s %s" % (entry["param"], shared.quote_fsharp_string(slot))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             else:
                 lines.append("        let subscription = Subscription.CreateForHandle(%s.Packed, token, fun () ->" % entry["param"])
                 tokens = "EventTokens"
-                unbind_key = "%s %s" % (entry["param"], shared.quote(entry["key"]))
+                unbind_key = "%s %s" % (entry["param"], shared.quote_fsharp_string(slot))
                 setter = "Raven.Raw.%s(%s.Value, null, 0n)" % (
                     entry["setter"], entry["param"])
             lines.append("            if %s.isCurrent %s token then" % (tokens, unbind_key))
@@ -3909,6 +4407,9 @@ def emit_events(api):
             elif scope == "window" and entry["setter"] == "Rwindow_set_close_callback":
                 lines.append("                if %s.IsCurrent then" % entry["param"])
                 lines.append("                    Raven.DestroyImpl.restoreWindowCloseCallback %s" % entry["param"])
+                lines.append("                %s.remove %s token |> ignore" % (tokens, unbind_key))
+            elif dock_close:
+                lines.append("                Raven.DockCloseImpl.uninstall %s token" % entry["param"])
                 lines.append("                %s.remove %s token |> ignore" % (tokens, unbind_key))
             else:
                 lines.append("                if %s.IsCurrent then" % entry["param"])
@@ -3921,10 +4422,10 @@ def emit_events(api):
             else:
                 lines[-1] += ")"
             if scope == "core":
-                lines.append("        CoreEventTokens.attach %s token subscription" % shared.quote(entry["key"]))
+                lines.append("        CoreEventTokens.attach %s token subscription" % shared.quote_fsharp_string(slot))
             else:
                 lines.append("        %s.attach %s %s token subscription"
-                             % (tokens, entry["param"], shared.quote(entry["key"])))
+                             % (tokens, entry["param"], shared.quote_fsharp_string(slot)))
             lines.append("        subscription :> IDisposable")
             if scope != "core":
                 w("        if not %s.IsCurrent then" % entry["param"])
@@ -3938,9 +4439,96 @@ def emit_events(api):
     return "\n".join(out).rstrip() + "\n"
 
 
+def check_api_tables(api):
+    """Fail when shared metadata tables name a missing function or parameter."""
+    functions = {f.name: f for f in api.functions}
+    uint32s = {(f.name, p.name) for f in api.functions for p in f.params
+               if classify(p.ctype, api) == ("scalar", "uint32")}
+    for entry in sorted(shared.BITS_PARAMS - uint32s):
+        raise ValueError(
+            "%s: in BITS_PARAMS, but there is no such Ruint parameter" % (entry,))
+    returns = {f.name: f for f in api.functions}
+    for name in sorted(shared.BITS_RETURNS):
+        if name not in returns:
+            raise ValueError(
+                "%s: in BITS_RETURNS, but there is no such function" % name)
+        if classify(returns[name].ret, api) != ("scalar", "uint32"):
+            raise ValueError(
+                "%s: in BITS_RETURNS, but it does not return Ruint" % name)
+    for function, data in sorted(shared.SIZE_PAIRS.items()):
+        if function not in returns:
+            raise ValueError(
+                "%s: in SIZE_PAIRS, but there is no such function" % function)
+        params = returns[function].params
+        names = [p.name for p in params]
+        if data not in names:
+            raise ValueError(
+                "%s: in SIZE_PAIRS, but it has no %s parameter"
+                % (function, data))
+        position = names.index(data)
+        if position + 1 >= len(params) or params[position + 1].ctype != "size_t":
+            raise ValueError(
+                "%s(%s): in SIZE_PAIRS, but no size_t follows it"
+                % (function, data))
+        if params[position].ctype not in ("const char*", "const void*"):
+            raise ValueError(
+                "%s(%s): in SIZE_PAIRS, but it is not a text or a buffer"
+                % (function, data))
+    for function, names in sorted(shared.OUT_STRUCTS.items()):
+        if function not in returns:
+            raise ValueError(
+                "%s: in OUT_STRUCTS, but there is no such function" % function)
+        for name in sorted(names):
+            matches = [p for p in returns[function].params if p.name == name]
+            if not matches or classify(matches[0].ctype, api)[0] != "struct_ptr":
+                raise ValueError(
+                    "%s(%s): in OUT_STRUCTS, but it is not a structure pointer"
+                    % (function, name))
+    enums = {e.name: e for e in api.enums}
+    for (function, parameter), enum in sorted(shared.BITS_DOMAINS.items()):
+        if function not in returns:
+            raise ValueError(
+                "%s: in BITS_DOMAINS, but there is no such function" % function)
+        if parameter not in [p.name for p in returns[function].params]:
+            raise ValueError(
+                "%s(%s): in BITS_DOMAINS, but there is no such parameter"
+                % (function, parameter))
+        if enum not in enums or not enums[enum].flags:
+            raise ValueError(
+                "%s: in BITS_DOMAINS, but it is not a flags enum" % enum)
+    for function, enum in sorted(shared.BITS_RETURN_DOMAINS.items()):
+        if function not in returns:
+            raise ValueError(
+                "%s: in BITS_RETURN_DOMAINS, but there is no such function"
+                % function)
+        if enum not in enums or not enums[enum].flags:
+            raise ValueError(
+                "%s: in BITS_RETURN_DOMAINS, but it is not a flags enum" % enum)
+    rid_params = {(f.name, p.name) for f in api.functions for p in f.params
+                  if p.ctype == "Rid"}
+    for function, parameter in sorted(shared.OPTION_PARAMS):
+        if (function, parameter) not in rid_params:
+            raise ValueError(
+                "%s(%s): in OPTION_PARAMS, but it is not a Rid parameter"
+                % (function, parameter))
+    rid_returns = {f.name for f in api.functions if f.ret == "Rid"}
+    for name, table in (("OPTION_RETURNS", shared.OPTION_RETURNS),
+                        ("RESULT_RETURNS", shared.RESULT_RETURNS)):
+        for function in sorted(table):
+            if function not in returns:
+                raise ValueError(
+                    "%s: in %s, but there is no such function"
+                    % (function, name))
+            if function not in rid_returns:
+                raise ValueError(
+                    "%s: in %s, but it does not return Rid" % (function, name))
+
+
 def generate(api):
     core.validate_handle_tables(api)
     shared.validate_boolean_metadata(api)
+    shared.check_nullable_tables(api)
+    check_api_tables(api)
     return {
         "fsharp/src/Generated/Raw.fs": emit_raw(api),
         "fsharp/src/Generated/Api.fs": emit_types(api),

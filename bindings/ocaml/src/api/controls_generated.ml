@@ -420,7 +420,7 @@ let spin_box_set_buttons spin_box buttons =
     Raw_controls.rspin_box_set_buttons (Internal.widget_raw_rid spin_box) (buttons)
 
 let spin_box_get_buttons spin_box =
-  if not ((Internal.is_valid_widget spin_box)) then 0
+  if not ((Internal.is_valid_widget spin_box)) then false
   else
     Raw_controls.rspin_box_get_buttons (Internal.widget_raw_rid spin_box)
 
@@ -432,7 +432,12 @@ let combo_box_add_item combo_box text =
 let combo_box_clear_items combo_box =
   if not ((Internal.is_valid_widget combo_box)) then ()
   else
-    Raw_controls.rcombo_box_clear_items (Internal.widget_raw_rid combo_box)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget combo_box in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_controls.rcombo_box_clear_items (Internal.widget_raw_rid combo_box)
+    )
 
 let combo_box_get_item_count combo_box =
   if not ((Internal.is_valid_widget combo_box)) then 0
@@ -457,7 +462,12 @@ let combo_box_get_selected combo_box =
 let combo_box_set_editable combo_box editable =
   if not ((Internal.is_valid_widget combo_box)) then ()
   else
-    Raw_controls.rcombo_box_set_editable (Internal.widget_raw_rid combo_box) (editable)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget combo_box in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_controls.rcombo_box_set_editable (Internal.widget_raw_rid combo_box) (editable)
+    )
 
 let combo_box_is_editable combo_box =
   if not ((Internal.is_valid_widget combo_box)) then false
@@ -467,7 +477,12 @@ let combo_box_is_editable combo_box =
 let combo_box_set_searchable combo_box searchable =
   if not ((Internal.is_valid_widget combo_box)) then ()
   else
-    Raw_controls.rcombo_box_set_searchable (Internal.widget_raw_rid combo_box) (searchable)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget combo_box in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_controls.rcombo_box_set_searchable (Internal.widget_raw_rid combo_box) (searchable)
+    )
 
 let combo_box_is_searchable combo_box =
   if not ((Internal.is_valid_widget combo_box)) then false
@@ -487,7 +502,12 @@ let combo_box_set_text combo_box text =
 let combo_box_set_open combo_box open_ =
   if not ((Internal.is_valid_widget combo_box)) then ()
   else
-    Raw_controls.rcombo_box_set_open (Internal.widget_raw_rid combo_box) (open_)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget combo_box in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_controls.rcombo_box_set_open (Internal.widget_raw_rid combo_box) (open_)
+    )
 
 let combo_box_is_open combo_box =
   if not ((Internal.is_valid_widget combo_box)) then false
@@ -703,7 +723,12 @@ let tree_view_set_drop_highlight ~tree_view ~item whole_tree =
 let menu_bar_set_native menu_bar native =
   if not ((Internal.is_valid_widget menu_bar)) then ()
   else
-    Raw_controls.rmenu_bar_set_native (Internal.widget_raw_rid menu_bar) (native)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget menu_bar in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_controls.rmenu_bar_set_native (Internal.widget_raw_rid menu_bar) (native)
+    )
 
 let menu_bar_is_native menu_bar =
   if not ((Internal.is_valid_widget menu_bar)) then false
@@ -803,12 +828,19 @@ let menu_item_is_checked item =
 let menu_open ~menu ~window ~x ~y =
   if not ((Internal.is_valid_widget menu) && (Internal.is_valid_window window)) then ()
   else
-    Raw_controls.rmenu_open ~menu:(Internal.widget_raw_rid menu) ~window:(Internal.window_raw_rid window) ~x:(x) ~y:(y)
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
+    let __popup_snapshots = Internal.snapshot_popups_of_window window in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_controls.rmenu_open ~menu:(Internal.widget_raw_rid menu) ~window:(Internal.window_raw_rid window) ~x:(x) ~y:(y)
+    )
 
 let window_close_popups window =
   if not ((Internal.is_valid_window window)) then ()
   else
-    Raw_controls.rwindow_close_popups (Internal.window_raw_rid window)
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
+    Internal.close_window_popups window
 
 let tile_view_refresh tile_view =
   if not ((Internal.is_valid_widget tile_view)) then ()
@@ -1200,7 +1232,12 @@ let date_picker_get_text date_picker =
 let date_picker_set_open date_picker open_ =
   if not ((Internal.is_valid_widget date_picker)) then ()
   else
-    Raw_controls.rdate_picker_set_open (Internal.widget_raw_rid date_picker) (open_)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget date_picker in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_controls.rdate_picker_set_open (Internal.widget_raw_rid date_picker) (open_)
+    )
 
 let date_picker_is_open date_picker =
   if not ((Internal.is_valid_widget date_picker)) then false
@@ -1610,10 +1647,10 @@ let plot_set_axis_visible plot ~axis ~visible =
   else
     Raw_controls.rplot_set_axis_visible (Internal.widget_raw_rid plot) ~axis:(Types.Plot_axis.to_int axis) ~visible:(visible)
 
-let plot_set_axis_grid plot ~axis ~grid =
+let plot_set_axis_grid plot axis grid =
   if not ((Internal.is_valid_widget plot)) then ()
   else
-    Raw_controls.rplot_set_axis_grid (Internal.widget_raw_rid plot) ~axis:(Types.Plot_axis.to_int axis) ~grid:(grid)
+    Raw_controls.rplot_set_axis_grid (Internal.widget_raw_rid plot) (Types.Plot_axis.to_int axis) (grid)
 
 let plot_set_axis_inverted plot axis inverted =
   if not ((Internal.is_valid_widget plot)) then ()
@@ -2401,6 +2438,7 @@ let pdf_document_draw_paragraph document ~x ~y ~width text align =
 let pdf_document_draw_window ~document ~window ~x ~y ~width ~height =
   if not ((Internal.is_valid_resource document) && (Internal.is_valid_window window)) then false
   else
+    let () = Internal.note_window_raw (Internal.window_raw_rid window) in
     Raw_controls.rpdf_document_draw_window ~document:(Internal.resource_raw_rid document) ~window:(Internal.window_raw_rid window) ~x:(x) ~y:(y) ~width:(width) ~height:(height)
 
 let pdf_document_save document path =

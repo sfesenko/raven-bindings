@@ -35,7 +35,26 @@ let test_event_reload path ok =
 
 let test_event_count () = Event_registry.count ()
 
-let test_event_prune () = Event_registry.prune ()
+let test_pending_ghost_count () = Internal.pending_ghost_count ()
+
+(* The typed pump helpers produce frames like Core.draw_frame, so run the
+   pending close/ghost sweep after them too. Raw.Testing.rtest_pump and the
+   Raw.Core frame loops still bypass it by design. *)
+let test_pump frames =
+  let running = Testing_generated.test_pump frames in
+  Internal.prune_pending_handles ();
+  Internal.flush_window_close_hooks ();
+  running
+
+let test_settle max_seconds =
+  let idle = Testing_generated.test_settle max_seconds in
+  Internal.prune_pending_handles ();
+  Internal.flush_window_close_hooks ();
+  idle
+
+let test_event_prune () =
+  Internal.prune_pending_handles ();
+  Event_registry.prune ()
 
 (* Rebind a window-close key with a distinct descriptor that has the same
    event name. Used by tests to check descriptor identity validation on a

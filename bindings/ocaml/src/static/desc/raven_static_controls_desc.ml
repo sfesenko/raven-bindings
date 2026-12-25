@@ -119,8 +119,8 @@ module Chunk6 (F : Ctypes.FOREIGN) = struct
   let rspin_box_get_range = foreign "Rspin_box_get_range" (rid @-> ptr double @-> ptr double @-> ptr double @-> returning (void))
   let rspin_box_set_step = foreign "Rspin_box_set_step" (rid @-> double @-> returning (void))
   let rspin_box_set_decimals = foreign "Rspin_box_set_decimals" (rid @-> int @-> returning (void))
-  let rspin_box_set_buttons = foreign "Rspin_box_set_buttons" (rid @-> int @-> returning (void))
-  let rspin_box_get_buttons = foreign "Rspin_box_get_buttons" (rid @-> returning (int))
+  let rspin_box_set_buttons = foreign "Rspin_box_set_buttons" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rspin_box_get_buttons = foreign "Rspin_box_get_buttons" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rspin_box_set_changed_callback = foreign "Rspin_box_set_changed_callback" (rid @-> r_spin_box_changed_callback @-> ptr void @-> returning (void))
 end
 
@@ -453,7 +453,7 @@ module Chunk23 (F : Ctypes.FOREIGN) = struct
   let rplot_is_axis_auto_fit = foreign "Rplot_is_axis_auto_fit" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rplot_set_axis_format = foreign "Rplot_set_axis_format" (rid @-> int @-> string_opt @-> returning (void))
   let rplot_set_axis_visible = foreign "Rplot_set_axis_visible" (rid @-> int @-> int @-> returning (void))
-  let rplot_set_axis_grid = foreign "Rplot_set_axis_grid" (rid @-> int @-> int @-> returning (void))
+  let rplot_set_axis_grid = foreign "Rplot_set_axis_grid" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_set_axis_inverted = foreign "Rplot_set_axis_inverted" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_set_axis_locked = foreign "Rplot_set_axis_locked" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_fit = foreign "Rplot_fit" (rid @-> returning (void))

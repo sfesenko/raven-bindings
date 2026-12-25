@@ -274,9 +274,9 @@ val spin_box_set_decimals : Types.widget -> int -> unit
     The platform looks (Windows, GNOME, macOS) always draw their own buttons.
     Default: R_FALSE (drag to scrub, arrows / wheel to step).
 *)
-val spin_box_set_buttons : Types.widget -> int -> unit
+val spin_box_set_buttons : Types.widget -> bool -> unit
 
-val spin_box_get_buttons : Types.widget -> int
+val spin_box_get_buttons : Types.widget -> bool
 
 (** Returns: The index of the new item. *)
 val combo_box_add_item : Types.widget -> string -> int
@@ -953,7 +953,7 @@ val plot_set_axis_format : Types.widget -> Types.Plot_axis.t -> string option ->
 val plot_set_axis_visible : Types.widget -> axis:Types.Plot_axis.t -> visible:int -> unit
 
 (** Lines across the data at the ticks of an axis (on for R_PLOT_X and R_PLOT_Y). *)
-val plot_set_axis_grid : Types.widget -> axis:Types.Plot_axis.t -> grid:int -> unit
+val plot_set_axis_grid : Types.widget -> Types.Plot_axis.t -> bool -> unit
 
 (** The values grow the other way (to the left, or down). *)
 val plot_set_axis_inverted : Types.widget -> Types.Plot_axis.t -> bool -> unit

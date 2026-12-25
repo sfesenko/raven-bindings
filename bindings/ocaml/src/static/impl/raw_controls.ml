@@ -295,9 +295,6 @@ let rplot_get_axis_range plot axis =
 let rplot_set_axis_visible plot ~axis ~visible =
   Raw.rplot_set_axis_visible plot axis visible
 
-let rplot_set_axis_grid plot ~axis ~grid =
-  Raw.rplot_set_axis_grid plot axis grid
-
 let rplot_get_mouse_position plot =
   let x_out = allocate double (0.0) in
   let y_out = allocate double (0.0) in

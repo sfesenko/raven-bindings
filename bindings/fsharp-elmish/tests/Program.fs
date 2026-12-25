@@ -894,6 +894,48 @@ let main _ =
                         check "disposing a repeating timer stops further fires"
                             (repeatingMessages.Count = afterRepeating))))
 
+            runTest "Sub.timer off-thread dispose fails without poisoning retry" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let messages = ResizeArray<Msg>()
+                        let dispatch : Dispatch<Msg> = fun message -> messages.Add message
+                        let timer =
+                            match Sub.tryTimer dispatch 0.005 true Increment with
+                            | Ok subscription -> subscription
+                            | Error error -> failwith (Error.toString error)
+                        let deadline = DateTime.UtcNow.AddSeconds 2.0
+                        while messages.Count < 2 && DateTime.UtcNow < deadline do
+                            Core.waitFrame 0.01 |> ignore
+                        check "repeating timer fires before failed dispose"
+                            (messages.Count >= 2)
+                        let mutable offThreadError : exn = null
+                        let worker =
+                            Thread(ThreadStart(fun () ->
+                                try timer.Dispose()
+                                with error -> offThreadError <- error))
+                        worker.Start()
+                        worker.Join()
+                        check "off-thread timer dispose fails on the UI-thread guard"
+                            (match offThreadError with
+                             | :? InvalidOperationException -> true
+                             | _ -> false)
+                        let afterFail = messages.Count
+                        let resumeDeadline = DateTime.UtcNow.AddSeconds 2.0
+                        while messages.Count = afterFail
+                              && DateTime.UtcNow < resumeDeadline do
+                            Core.waitFrame 0.01 |> ignore
+                        check "failed off-thread dispose leaves the timer running"
+                            (messages.Count > afterFail)
+                        timer.Dispose()
+                        timer.Dispose()
+                        let stoppedAt = messages.Count
+                        let stopUntil = DateTime.UtcNow.AddMilliseconds 60.0
+                        while DateTime.UtcNow < stopUntil do
+                            Thread.Sleep 2
+                            Core.waitFrame 0.005 |> ignore
+                        check "UI-thread retry stops timer after failed off-thread dispose"
+                            (messages.Count = stoppedAt))))
+
             runTest "live subscription keeps the old binding until resubscribe succeeds" (fun () ->
                 withTestWindow (fun window ->
                     withRoot window (fun root ->

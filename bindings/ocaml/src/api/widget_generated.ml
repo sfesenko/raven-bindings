@@ -29,10 +29,13 @@ let add_child ~parent ~child =
     begin
       Internal.require_ui_thread "Rwidget_add_child";
       let stale = Internal.collect_replaced_children (Internal.widget_raw_rid parent) (Internal.widget_raw_rid child) in
+      let popups = Internal.snapshot_popups_of_widget parent @ Internal.snapshot_popups_of_widget child in
+      Internal.clear_last_error ();
       let rid = Raw_widget.rwidget_add_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) in
+      let result = Internal.add_child_result "Rwidget_add_child" rid in
       Internal.prune_destroyed_widgets stale;
-      if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)
-      else Error (Error.last_or "Rwidget_add_child")
+      Internal.finish_popup_snapshots popups;
+      result
     end
 
 let insert_child ~parent ~child index =
@@ -41,10 +44,13 @@ let insert_child ~parent ~child index =
     begin
       Internal.require_ui_thread "Rwidget_insert_child";
       let stale = Internal.collect_replaced_children (Internal.widget_raw_rid parent) (Internal.widget_raw_rid child) in
+      let popups = Internal.snapshot_popups_of_widget parent @ Internal.snapshot_popups_of_widget child in
+      Internal.clear_last_error ();
       let rid = Raw_widget.rwidget_insert_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) (index) in
+      let result = Internal.add_child_result "Rwidget_insert_child" rid in
       Internal.prune_destroyed_widgets stale;
-      if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)
-      else Error (Error.last_or "Rwidget_insert_child")
+      Internal.finish_popup_snapshots popups;
+      result
     end
 
 let remove_child ~parent ~child =
@@ -83,7 +89,7 @@ let get_window widget =
   else
     let rid = Raw_widget.rwidget_get_window (Internal.widget_raw_rid widget) in
     if Internal.is_valid_rid rid then
-      Some (Internal.window_of_rid rid)
+      Some (Internal.window_of_rid (Internal.track_window_rid rid))
     else None
 
 let set_name widget name =

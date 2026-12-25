@@ -164,6 +164,16 @@ return function(h)
 			h.raises(function() win.topmost = "yes" end, "boolean or 0/1")
 			h.raises(function() win.size = 5 end, "size expects")
 			h.raises(function() win.position = 5 end, "position expects")
+			h.raises(function() win.size = { width = "x", height = 10 } end, "size width")
+			h.raises(function() win.position = { x = "x", y = 10 } end, "position x")
+			h.raises(function() win:find() end, "expects 1 argument")
+			h.raises(function() win:find(5) end, "expects a string")
+			h.raises(function() win:find("x", 2) end, "expects 1 argument")
+			h.raises(function() win:is_valid(1) end, "expects 0 arguments")
+			h.raises(function() label:set_grid() end, "expects 2 to 4 arguments")
+			h.raises(function() label:set_grid(0, 0, 1, 1, 2) end, "expects 2 to 4 arguments")
+			h.raises(function() label:set_grid(0, "row") end, "row")
+			h.raises(function() label:set_grid(0, 0, 0) end, "positive integer")
 			h.raises(function() win.opacity = "x" end, "opacity expects")
 			h.raises(function() win.theme = 5 end, "theme expects")
 
@@ -211,6 +221,7 @@ return function(h)
 			h.eq(raw.Rtable_get_row_count(table_widget.id), 1, "Table.remove_row removed raw row 0")
 
 			-- TreeView
+			local label = app:wrap(raw.Rlabel_create("x"))
 			local tree = app:wrap(raw.Rwidget_create(raw.R_WIDGET_TREE_VIEW))
 			local item1 = assert(tree:add_item(raw.R_INVALID_ID, "one"))
 			local item2 = assert(tree:add_item(raw.R_INVALID_ID, "two"))
@@ -218,9 +229,23 @@ return function(h)
 			h.eq(tree:get_item(2) == item2, true, "TreeView.get_item(2)")
 			h.eq(tree:get_item(3), nil, "TreeView.get_item missing nil")
 			raw.Rtree_view_set_selected_item(tree.id, item2._id)
+			h.eq(tree.selected_item == item2, true, "TreeView.selected_item getter wraps TreeItem")
+			h.eq(tree.selected_item._class.name, "TreeItem", "TreeView.selected_item class")
 			h.eq(tree:get_selection(1) == item2, true, "TreeView.get_selection(1)")
 			h.eq(tree:get_selection(2), nil, "TreeView.get_selection missing nil")
+			tree.selected_item = item1
+			h.eq(tree.selected_item == item1, true, "TreeView.selected_item setter accepts TreeItem")
+			h.eq(tree:get_selection(1) == item1, true, "TreeView.selected_item updates selection")
+			tree.selected_item = item2._id
+			h.eq(tree.selected_item == item2, true, "TreeView.selected_item setter accepts raw id")
+			h.raises(function() tree.selected_item = 0 end, "raw tree item id")
+			h.eq(tree.selected_item == item2, true, "rejected zero raw id keeps selection")
+			tree.selected_item = nil
+			h.eq(tree.selected_item, nil, "TreeView.selected_item nil clears selection")
+			h.raises(function() tree.selected_item = label end, "TreeItem")
+			h.raises(function() tree.selected_item = 1.5 end, "raw tree item id")
 			h.raises(function() tree:get_item(0) end, "positive integer")
+			h.raises(function() tree:scroll_to_item(0) end, "raw tree item id")
 
 			-- Chart (pie slices + heatmap cells)
 			local chart = app:wrap(raw.Rwidget_create(raw.R_WIDGET_CHART))
@@ -354,6 +379,59 @@ return function(h)
 			local pdf = app:wrap(raw.Rwidget_create(raw.R_WIDGET_PDF_VIEW))
 			h.eq(pdf.page_count, 0, "fresh pdf empty")
 			h.eq(pdf.page, nil, "empty pdf page is nil")
+		end)
+	end)
+
+	h.test("documented boolean properties and int validation", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local spin = app:wrap(raw.Rwidget_create(raw.R_WIDGET_SPIN_BOX))
+			h.eq(spin.buttons, false, "SpinBox.buttons default false")
+			spin.buttons = true
+			h.eq(spin.buttons, true, "SpinBox.buttons true")
+			spin.buttons = 0
+			h.eq(spin.buttons, false, "SpinBox.buttons 0")
+			spin.buttons = 1
+			h.eq(spin.buttons, true, "SpinBox.buttons 1")
+			h.raises(function() spin.buttons = 2 end, "boolean or 0/1")
+			h.raises(function() spin.buttons = "yes" end, "boolean or 0/1")
+
+			local tabs = app:wrap(raw.Rwidget_create(raw.R_WIDGET_TAB_VIEW))
+			tabs.documents = true
+			tabs.documents = 0
+			h.raises(function() tabs.documents = "yes" end, "boolean or 0/1")
+
+			local header = app:wrap(raw.Rheader_bar_create("Title"))
+			header.title_notch = true
+			header.title_notch = 0
+			h.raises(function() header.title_notch = 2 end, "boolean or 0/1")
+
+			local island = app:wrap(raw.Risland_create())
+			island.attached = true
+			island.attached = 0
+			h.raises(function() island.attached = "no" end, "boolean or 0/1")
+
+			local plot = app:wrap(raw.Rwidget_create(raw.R_WIDGET_PLOT))
+			plot:set_axis_grid("x", true)
+			plot:set_axis_grid("y", 0)
+			h.raises(function() plot:set_axis_grid("x", 2) end, "boolean or 0/1")
+			h.raises(function() plot:set_axis_grid("x", "yes") end, "boolean or 0/1")
+
+			local date = app:wrap(raw.Rwidget_create(raw.R_WIDGET_DATE_PICKER))
+			date:set_date(2024, 2, 29)
+			local value = date.date
+			h.eq(value.year, 2024, "DatePicker.set_date year")
+			h.eq(value.month, 2, "DatePicker.set_date month")
+			h.eq(value.day, 29, "DatePicker.set_date day")
+			date:set_date(2024.0, 2.0, 29.0)
+			h.eq(date.date.year, 2024, "integer-valued floats accepted")
+			h.raises(function() date:set_date(2024.5, 2, 29) end, "finite integer")
+			date.first_day_of_week = 1.0
+			h.raises(function() date.first_day_of_week = 1.5 end, "finite integer")
+			local uniform = app:wrap(raw.Rwidget_create(raw.R_WIDGET_UNIFORM_GRID))
+			uniform.columns = 3.0
+			h.raises(function() uniform.columns = 3.5 end, "finite integer")
+			h.eq(uniform:is_valid(), true, "int properties stay usable")
 		end)
 	end)
 
@@ -925,6 +1003,46 @@ return function(h)
 			h.raises(function() tabs:add_tab("S", stale) end, "current App session")
 			h.eq(tabs:add_tab("OK", app:wrap(raw.Rlabel_create("ok"))), 2,
 				"valid widget still accepted after rejections")
+		end)
+	end)
+
+	h.test("property tree_item_or_zero kind converts setters and wraps getters", function()
+		local raw = require("raven.raw")
+		local runtime = require("raven.runtime")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local tree = app:wrap(raw.Rwidget_create(raw.R_WIDGET_TREE_VIEW))
+			local item = assert(tree:add_item(raw.R_INVALID_ID, "one"))
+			local current, last_set = item._id, "unset"
+			local fake_raw = setmetatable({
+				Rfake_item_get = function() return current end,
+				Rfake_item_set = function(_, value) last_set = value end,
+			}, { __index = raw })
+			local classes = runtime.build({
+				Test = {
+					properties = {
+						item = {
+							get = { fn = "Rfake_item_get" },
+							set = { fn = "Rfake_item_set" },
+							kind = "tree_item_or_zero",
+						},
+					},
+				},
+			}, fake_raw)
+			local object = runtime.new_object(app, tree._id, classes.Test)
+			h.eq(object.item, item, "getter wraps a TreeItem for tree_item_or_zero")
+			object.item = item
+			h.eq(last_set, item._id, "setter accepts a TreeItem wrapper")
+			object.item = 0
+			h.eq(last_set, 0, "setter accepts the documented 0 sentinel")
+			object.item = nil
+			h.eq(last_set, raw.R_INVALID_ID, "nil setter clears to R_INVALID_ID")
+			object.item = item._id
+			h.eq(last_set, item._id, "setter accepts a raw tree item id")
+			h.raises(function() object.item = false end, "raw tree item id")
+			current = 0
+			h.eq(object.item, nil, "zero getter result becomes nil")
+			current = raw.R_INVALID_ID
+			h.eq(object.item, nil, "R_INVALID_ID getter result becomes nil")
 		end)
 	end)
 

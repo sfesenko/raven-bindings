@@ -211,9 +211,10 @@ Destroying a widget, window, tree item or resource prunes its event tokens,
 descendant handles (including tree items under TreeView widgets) and the
 subscriptions kept for it. Replacing a window's content or island, clearing
 children, replacing a single-child widget, clearing tree items (only when the
-native item count becomes zero), closing a dock panel (only when the native
-panel is gone), `Xml.documentDestroy` (the document plus root/descendant nodes
-reachable through `Rxml_document_get_root`/`Rxml_node_get_child`; prolog
+native item count becomes zero), closing a dock panel (including the floating
+area/window destroyed with its last panel, but only handles whose native
+objects are gone), `Xml.documentDestroy` (the document plus root/descendant
+nodes reachable through `Rxml_document_get_root`/`Rxml_node_get_child`; prolog
 comments have no public traversal API and are not tracked) and destroying an
 owner window all collect their subtrees before the native call and prune only
 after the native object is confirmed gone. Destroy read-back uses the native
@@ -222,8 +223,52 @@ validity query where one exists (`Rwindow_is_valid`, `Rwidget_is_valid`,
 `Rxml_document_is_valid`, `Rtimer_is_valid`, `Rtray_is_valid`); PDF documents
 have no `Rpdf_document_is_valid` API, so `Rpdf_document_delete` is accepted
 after its guarded call. Window close hooks are installed for
-windows created directly and from XML, and for dock-area floating windows;
-re-installing a hook is idempotent and preserves an existing callback.
+windows created directly and from XML. Typed dock-area floating windows
+(`Shell.dockAreaFloatPanel`) install a rooted managed close hook instead of
+keeping Raven's native callback directly: it snapshots the window tree,
+returns the panels home like the native callback, and lets native destruction
+proceed, so raw closes and host closes also queue managed pruning. Floats
+created by native tearing without the typed API are not registered, so their
+home-window close/destroy and raw close are not observed by the binding (the
+native callback still returns their panels home). In-window/local floats stay
+inside the home area's tree and are not registered as external float families;
+external floats are keyed by their actual home area, even when
+`Shell.dockAreaFloatPanel` is called with the floating area itself.
+`Shell.dockAreaDockPanel` and `Shell.dockAreaMovePanel` snapshot the panel and
+its floating family before the native call too, so returning a floating panel
+home outside `DockArea.onClose` still prunes an emptied float. `Window.close`
+prunes only handles whose native objects are confirmed gone.
+Because Raven calls a window's close callback before destroying it, the
+default hook and `WindowEvents.onClose` snapshot the window tree before the
+user handler and merge a post-handler snapshot, deferring pruning until after
+native destruction even when the handler returns false, raises or destroys
+the window through raw FFI. `Window.close` flushes immediately after the
+native call, `Core.pollEvents`, `Core.waitEvents`, the `Window`/`Host`
+injection APIs and `Host.injectClose` flush in a `finally` after the native
+call, and a raw `Rwindow_close` flushes at the next such call or
+`Core.drawFrame`/`Core.waitFrame`/window destroy. The same deferred one-shot
+before/after snapshot is used when `TabView.onClose` lets Raven delete a page
+and when `DockArea.onClose` lets Raven close a panel (including a floating
+area/window), regardless of whether the close handler allows, refuses or
+raises. After a raw close/destroy before the next safe point, typed
+close/destroy/dispose paths check native validity, skip dead native calls and
+finalize the managed registrations without recording invalid-id errors.
+`DockArea.onClose` uses one rooted module dispatcher and a per-home-area key
+that Raven copies to floating/local areas when they are created, so disposing
+or rebinding the subscription on the home area safely defaults to allowing
+the close or updates the handler for floating/local areas created after the
+callback was installed, without dangling native pointers. Floats/local areas
+created before any `DockArea.onClose` callback was installed keep the native
+NULL copy and never call the dispatcher (they follow Raven's native default
+close behavior).
+Manually disposing a subscription alone still clears its normal native slot
+immediately; only native close paths defer and DockArea's stable dispatcher
+stays installed. Re-installing the default close hook is idempotent and
+preserves an existing managed callback. Explicitly installing
+`WindowEvents.onClose` on a typed dock-area floating window replaces the
+managed dock close hook while active; disposing that subscription restores
+the managed dock hook (unlike the old native callback, which could not be
+restored), so closing still returns the panel home.
 `Controls.windowClosePopups` (also aliased as `Shell.windowClosePopups`),
 `Dialogs.dialogClose` and `Dialogs.popupClose` snapshot the popup subtrees
 before the native call and prune each handle whose native object is confirmed
@@ -232,6 +277,8 @@ gone, independently of live siblings. Raven leaves the top dialog open on
 with `Rpopup_open` are not destroyed on close: `Rpopup_close`,
 `windowClosePopups` and a dialog close detach them while keeping the widget
 valid and reopenable, so their handles and subscriptions are preserved.
+The window-close snapshot also keeps live application-owned popups valid and
+drops them from the pending one-shot queue instead of retaining them forever.
 `Dialogs.dialogClose` destroys the dialog-owned subtree (including popups
 stacked above it only if they are native-destroyed) without invalidating
 application popups stacked above it. On a shown window with animations enabled,
@@ -244,7 +291,7 @@ confirm the ghost and its descendants are gone. Re-binding an event releases
 the subscription it replaces, so repeated
 subscriptions do not accumulate. `Core.shutdown` also completes or fails pending `DeviceFiles`
 requests and releases their pins, clears `DestroyImpl`'s owner/close-hook state,
-pending deferred dialog prunes and all retained callbacks. A `DeviceFiles` request must be started on the UI
+pending deferred dialog/close prunes and all retained callbacks. A `DeviceFiles` request must be started on the UI
 thread while Raven is initialized; `DeviceFiles.exportFileAsync` validates a
 blank path locally with `ArgumentException` before the initialization/thread
 guards (and before any request or pin), while native failures complete the task
@@ -306,6 +353,11 @@ Payloads follow the C callbacks: indices, date/time parts, floats, event
 records or copied text. Callbacks whose C return decides whether Raven consumes
 the event return `bool`; managed failures become “do not consume”, and a
 window-close exception keeps the window open.
+
+Event subscription records are keyed by the target handle and the native
+callback slot (event name plus raw setter), so different callbacks with the
+same logical event name on one object (for example `SystemWebView.onEvent` and
+`WidgetEvents.onEvent`) coexist, stay rooted and dispose independently.
 
 The generated event table covers the common widget/window callbacks. Other
 callback-taking functions have typed wrappers elsewhere: `Action.bind`,
@@ -446,7 +498,10 @@ App.run initDesc (fun () ->
   negative or NaN interval, before `Core.init`, off the UI thread, or when
   Raven rejects the timer. `Sub.tryTimer` returns
   `Result<IDisposable, RavenError>` with the local invalid-value /
-  not-initialized / wrong-thread error or Raven's native error.
+  not-initialized / wrong-thread error or Raven's native error. Disposing a
+  timer subscription sets its disposed state only after `timerStop`
+  succeeds: an off-thread `Dispose` raises `InvalidOperationException` and
+  leaves the timer running, so a later UI-thread retry still stops it.
 - `Raven.Elmish.Command.ofAsync work arg onSuccess onError` passes the async
   fault `exn` to `onError`, so thread-pool exceptions do not escape. `Elmish.Cmd`
   remains available from Elmish; the binding exposes no colliding
@@ -626,3 +681,10 @@ let callback =
     ButtonClickedCallback(fun widget userData ->
         protect "clicked" (fun () -> (* ... *) ()))
 ```
+
+The dispatch depth that holds back deferred pruning/finalization is
+thread-local and safe-point pruning/flushing only runs on the UI thread. A raw
+worker-thread callback wrapped with `protect` still catches and reports its
+exceptions without blocking or racing UI-thread close pruning; handle
+notifications raised off the UI thread are finalized at the next UI safe
+point.

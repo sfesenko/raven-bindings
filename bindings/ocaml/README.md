@@ -171,12 +171,60 @@ Semantics:
   the handle destroyed without a native read-back. `Window.set_content`
   excludes the new widget subtree from the old-content snapshot, so replacing
   content with one of its own descendants keeps that descendant alive.
-  `Window.destroy` also prunes its content, island, popups and tracked owned
-  windows recursively, and `Events.Window.on_close` prunes the window tree
-  while still pinned in the event registry before returning an allowed close.
-  This post-call check is a documented low-frequency exception to the
-  no-per-call-validation rule; hot-path wrappers remain client-side checks
-  only.
+  `Window.destroy` prunes its content, island, dialogs and tracked owned
+  windows recursively after a native validity check, so application-owned
+  popups that Raven keeps alive stay valid. A window close callback runs
+  before Raven destroys the window: it snapshots the tree to prune, and
+  handles, event entries and callbacks are only invalidated once native
+  validity confirms the destruction (immediately after `Window.close` returns
+  from native close, otherwise at the next lifecycle barrier or frame).
+  `Window.destroy` and `Window.close` always run the pending close/ghost sweep
+  after the native call, even if a close handler destroyed the window itself,
+  so dialog ghosts owned by the window are invalidated and pruned immediately.
+  Visible-window dialog ghosts are tracked by snapshotting every open popup
+  root and subtree before typed close paths: `Dialogs.dialog_close` (a lower
+  dialog closes every popup above it, including stacked dialogs),
+  `Dialogs.popup_close`, `Controls.window_close_popups`,
+  `Window.set_picture_in_picture`, `Core.set_ui_scale`, dialogs that pump
+  frames (`Dialogs.dialog_run`, `Dialogs.message_box`), menu/combo/date-picker
+  and text-editor typed wrappers that close internal popups (including
+  `Text_editor.set_syntax`, `Text_editor.set_zoom`, and
+  `Controls.combo_box_set_editable`/`set_searchable`), and typed event
+  injection (`Window`/`Host`/`Touch` inject calls and `Testing` event
+  helpers). After the native call the binding prunes destroyed candidates and
+  collects the closed roots' current subtrees (including tree-view items and
+  children added by a closed callback) for roots that are still native-valid
+  but no longer open; these are registered as pending ghosts with their ghost
+  root. Candidates leave the pending set when a native validity check
+  confirms the candidate or ghost root was destroyed (the dialog ghost
+  removed during a paint), when a widget is reparented outside its recorded
+  ghost root or its popup root is open again or detached from its window, and,
+  for tree items that cannot be reparented, when their ghost root becomes
+  invalid, is open again, or is detached from its window. Application-owned
+  popups keep their handles, and tree items inside them stay valid; a root
+  detached after its ghost ends drops its tree items from the pending set
+  even though the root remains native-valid. Tree items are checked with the
+  tree-item validity query and never sent through widget-only calls. Typed event-loop entry points
+  (`Core.draw_frame`, `Core.wait_frame`, `Core.poll_events`,
+  `Core.wait_events`) snapshot open popups of typed-known windows before the
+  native call, so Escape/Back/click or resize handlers run inside C are
+  covered too. Those popup snapshots are UI-thread guarded after init and
+  check native window validity before querying popups; off-thread calls skip
+  the snapshot layer entirely.
+  `Widget.add_child` and `Widget.insert_child`
+  discard any stale Raven error before the native call and read the fresh
+  error immediately after it, before pruning; a failure where Raven records
+  no error reports an invalid handle.
+  Destroy/clear/content post-call validity checks remain documented
+  low-frequency exceptions to the no-per-call-validation rule. Ordinary
+  generated wrappers still do only client-side handle checks before calling C,
+  but generated typed window wrappers record their window in the known-window
+  registry (a mutex-protected membership check), popup-sensitive wrappers and
+  event-loop entry points take popup snapshots around their native calls, and
+  `Core.draw_frame`/`poll_events`/`wait_frame`/`wait_events` query popup counts
+  of known windows on each frame so they can track event-driven popup closes.
+  Handwritten `Window.frame_stats` only reads frame statistics and does not
+  register the window or snapshot popups.
 - **Programmer errors are not hidden.** Passing an invalid handle is a bug;
   the binding does not validate every handle at the boundary. Constructors and
   loaders return `result`, and `Window.is_valid`, `Widget.is_valid`,
@@ -251,29 +299,33 @@ handwritten wrappers elsewhere (`OCAML_TYPED_ELSEWHERE`: `Action`, `Error`,
 `Raven.Raw`, including their raw function-pointer callbacks.
 
 The generated `destroy`/`dispose` wrappers for widgets and windows prune the
-registry entries of the destroyed object (and its descendants) immediately;
-`Widget.destroy`, `Window.destroy`, `Widget.dispose`, `Window.dispose`,
-`Window.clear_content`, tree item/clear calls and resource `*_dispose` helpers
-all return `unit` and are safe to call again on an already-destroyed handle
-(the call is inert, even off-thread). `Resources.font_destroy` and
+registry entries of the destroyed object (and its descendants) after Raven
+confirms the destruction; `Widget.destroy`, `Window.destroy`,
+`Widget.dispose`, `Window.dispose`, `Window.clear_content`, tree item/clear
+calls and resource `*_dispose` helpers all return `unit` and are safe to call
+again on an already-destroyed handle (the call is inert, even off-thread).
+`Resources.font_destroy` and
 `font_dispose` follow the same client-side idempotence only for a handle that
 is already destroyed; on a built-in, monospace or derived font Raven refuses
 the delete and the handle remains valid, so calling `font_dispose` again
 simply reaches the same refusal. `Window.destroy` prunes content, island,
-popups and owned windows tracked by `Window.set_owner` (recorded only after
-the native read-back confirms the relation). Windows created by
+dialogs and owned windows tracked by `Window.set_owner` (recorded only after
+the native read-back confirms the relation); application-owned popups
+(`Rpopup_open`, `Rmenu_open` and context menus) stay valid and can be reopened
+in another window. Windows created by
 `Window.create`, `Window.create_from_xml`, `Window.create_from_xml_file`,
 `Xml.window_from_xml`, `Xml.window_from_xml_file` and
 `Xml.document_create_window`
 install a single per-window default close hook, so closing through `Window.close`
-or the close callback prunes the window tree; the tracked callback is released
-once the window is known destroyed (at the next lifecycle call or frame
-barrier). `Events.Window.on_close` overrides it with the wrapper callback,
-which prunes while pinned before returning `true` (allowed), and false or a
-raising handler keeps the window open without pruning. Disposing
-`Window.on_close` leaves that wrapper's allow-and-prune callback installed (it
-cannot restore Raven's original native callback): the window is allowed to
-close and its typed tree is pruned. Windows obtained
+or the close callback prunes the window tree once the native destruction is
+confirmed; the tracked callback is released once the window is known destroyed
+(at the next lifecycle call or frame barrier). `Events.Window.on_close`
+overrides it with the wrapper callback, which snapshots the window tree before
+returning `true` (allowed) and defers pruning until native validity confirms
+the window is gone; false or a raising handler keeps the window open without
+pruning. Disposing `Window.on_close` leaves that wrapper's allow callback
+installed (it cannot restore Raven's original native callback): the window is
+allowed to close and its typed tree is pruned after confirmation. Windows obtained
 from `Window.get_inspector`, `Shell.dock_area_float_panel` and
 `Shell.dock_area_get_panel_window` are owned by Raven's inspector/dock-float
 code: obtaining the handle installs no default hook and does not overwrite
@@ -289,14 +341,37 @@ close callback. This is a documented limitation; `Window.is_valid` still
 reports native validity, and the periodic event sweep removes stale
 subscriptions.
 The 60-frame sweep remains a
-backstop for objects destroyed through the raw API: it runs while
-`Core.draw_frame`, `Core.wait_frame`, `Core.poll_events` or `Core.wait_events`
-runs. A loop that drives frames through the raw API (`Raw.Core.rdraw_frame`,
-`Raw.Core.rwait_frame`, `Raw.Core.rpoll_events`, `Raw.Core.rwait_events`,
-`Testing.test_pump`) skips that sweep; the entries then stay until
-`Core.shutdown`. They are inert: within a session a Rid carries a generation,
-so a reused slot never matches the old key, but handles must not cross a
-shutdown/init boundary.
+backstop for objects destroyed through the raw API: pending close/ghost
+candidates are checked on each lifecycle barrier (`Core.draw_frame`,
+`Core.wait_frame`, `Core.poll_events`, `Core.wait_events`), and event entries
+are pruned every 60 frames. A loop that drives frames through the raw API
+(`Raw.Core.rdraw_frame`, `Raw.Core.rwait_frame`, `Raw.Core.rpoll_events`,
+`Raw.Core.rwait_events`, `Raw.Testing.rtest_pump`) skips that sweep: pending
+close/ghost state grows and destroyed handles are not marked until a typed
+lifecycle call runs or `Core.shutdown` clears the session. The typed
+`Testing.test_pump` and `Testing.test_settle` wrappers do run the pending
+sweep after returning. Entries are inert
+in the meantime: within a session a Rid carries a generation, so a reused
+slot never matches the old key, but handles must not cross a shutdown/init
+boundary.
+Ghost tracking is limited to paths the binding can observe before the native
+call. Raw-only entry points bypass it: `Raw.Dialogs.rdialog_open` /
+`rpopup_open` with closed callbacks, raw widget/menu/picker setters that close
+popups, raw event injection, and raw frame/event loops do not register ghosts
+they create. For such raw-only ghosts the periodic 60-frame event prune still
+drops stale subscriptions once native validity says the widget is gone, but
+the typed destroyed-handle set is not updated for them (the pending sweep only
+knows candidates registered through typed paths). `Core.*` event-loop
+snapshots cover windows known to the typed API (created by typed constructors,
+including `Window.create`/`create_from_xml`/`create_from_xml_file` and the
+`Xml.window_from_xml`/`window_from_xml_file`/`document_create_window`
+helpers, or passed to a typed window wrapper); a window created and driven
+only through `Raw` is not in that set, so its event-loop ghosts are not
+tracked until a typed close wrapper targets it (typed
+`Testing.test_key`/`test_click` etc. snapshot their target's window directly). Dialog ghosts closed through typed
+wrappers are invalidated immediately by `Window.destroy`/`Window.close`;
+ghosts created only through raw calls rely on native validity and the event
+sweep as described above.
 After a live reload, widgets that had to be built again have new handles: a
 subscription to an old handle becomes inert once its entry is pruned. Re-find
 the widget through a `Widget_ref` and subscribe to the new handle.

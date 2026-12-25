@@ -1915,7 +1915,7 @@ let main args =
             okay.Dispose())
 
         withMountedWidget WidgetType.TabView "tabs.close" (fun tabs ->
-            Layout.tabViewSetDocuments tabs 1
+            Layout.tabViewSetDocuments tabs true
             let addPage title =
                 match Widget.create WidgetType.Label with
                 | Error error ->
@@ -1933,6 +1933,11 @@ let main args =
             | Some page ->
                 Core.drawFrame() |> ignore
                 Core.waitFrame 0.0 |> ignore
+                let activeBefore = Subscription.ActiveCount ()
+                let mutable pageDestroyed = 0
+                let pageSub =
+                    WidgetEvents.onDestroy page (fun () ->
+                        pageDestroyed <- pageDestroyed + 1)
                 let mutable closed = []
                 let sub =
                     TabView.onClose tabs (fun index content ->
@@ -1941,11 +1946,18 @@ let main args =
                 GC.Collect()
                 GC.WaitForPendingFinalizers()
                 closeTab ()
+                Core.drawFrame() |> ignore
                 check "tab close callback receives the index and the page"
                     (closed = [(0, page)])
-                check "tab close callback true deletes the page"
-                    (Layout.tabViewGetTabCount tabs = 0)
+                check "tab close callback true deletes and prunes the page"
+                    (Layout.tabViewGetTabCount tabs = 0
+                     && not (Widget.isValid page)
+                     && pageDestroyed = 1
+                     && (EventTestHooks.widget page "destroy").IsNone)
+                check "tab close releases page subscriptions"
+                    (Subscription.ActiveCount () = activeBefore + 1)
                 sub.Dispose()
+                pageSub.Dispose()
 
                 match addPage "two" with
                 | None -> ()
@@ -1976,6 +1988,45 @@ let main args =
                         check "tab close callback exception does not break later events"
                             (afterThrow = 1 && Layout.tabViewGetTabCount tabs = 0)
                         okay.Dispose())
+
+        // A TabView.onClose handler that raw-destroys the page and returns
+        // true, false or raises still queues the pre-handler snapshot.
+        withMountedWidget WidgetType.TabView "tabs.close.raw" (fun tabs ->
+            Layout.tabViewSetDocuments tabs true
+            let addPage title =
+                match Widget.create WidgetType.Label with
+                | Error _ -> None
+                | Ok page ->
+                    Layout.tabViewAddTab tabs title page |> ignore
+                    Some page
+            let closeTab () =
+                Testing.testClickAt (WidgetTarget tabs) 10.0f 5.0f MouseButton.Middle 1
+                    (enum<Modifier> 0) |> ignore
+            for mode in [ 1; 2; 3 ] do
+                match addPage ("raw-" + string mode) with
+                | None -> check ("tab raw close mode " + string mode + " setup") false
+                | Some page ->
+                    Core.drawFrame() |> ignore
+                    Core.waitFrame 0.0 |> ignore
+                    let activeBefore = Subscription.ActiveCount ()
+                    let pageSub = WidgetEvents.onDestroy page (fun () -> ())
+                    let closeSub =
+                        TabView.onClose tabs (fun _ content ->
+                            Raven.Raw.Rwidget_destroy content.Value
+                            match mode with
+                            | 1 -> true
+                            | 2 -> false
+                            | _ -> failwith "raw tab close failure")
+                    closeTab ()
+                    Core.pollEvents()
+                    check ("TabView.onClose raw-destroy mode " + string mode + " prunes page")
+                        (not (Widget.isValid page)
+                         && Runtime.isHandleDestroyed page.Packed
+                         && Layout.tabViewGetTabCount tabs = 0
+                         && (EventTestHooks.widget page "destroy").IsNone
+                         && Subscription.ActiveCount () = activeBefore + 1)
+                    closeSub.Dispose()
+                    pageSub.Dispose())
 
         withMountedWidget WidgetType.Vbox "link" (fun box ->
             match Widget.create WidgetType.Label with
@@ -3267,6 +3318,7 @@ let main args =
                     let childSub = Label.onLink child (fun _ -> ())
                     let closeSub = WindowEvents.onClose window (fun () -> true)
                     Raven.Raw.Rwindow_close window.Value
+                    Core.drawFrame() |> ignore
                     check "native close callback true prunes window and child"
                         (not (Window.isValid window) && not (Widget.isValid child)
                          && (EventTestHooks.widget child "link").IsNone
@@ -3289,9 +3341,46 @@ let main args =
                      && Subscription.ActiveCount () = activeBefore + 1)
                 closeSub.Dispose()
                 Raven.Raw.Rwindow_close window.Value
+                Core.drawFrame() |> ignore
                 check "disposing onClose restores default close pruning"
                     (not (Window.isValid window)
                      && (EventTestHooks.window window "close").IsNone)
+
+            // A WindowEvents.onClose handler that raw-destroys the window and
+            // returns true, false or raises still queues the pre-handler snapshot.
+            for mode in [ 1; 2; 3 ] do
+                match Window.create ("close.raw.handler." + string mode) 120 90 WindowFlags.Hidden,
+                      Widget.create WidgetType.Label with
+                | Ok window, Ok child ->
+                    Window.setContent window child
+                    let activeBefore = Subscription.ActiveCount ()
+                    let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                    let childSub = Label.onLink child (fun _ -> ())
+                    let mutable closeCalls = 0
+                    let closeSub =
+                        WindowEvents.onClose window (fun () ->
+                            closeCalls <- closeCalls + 1
+                            Raven.Raw.Rwindow_destroy window.Value
+                            match mode with
+                            | 1 -> true
+                            | 2 -> false
+                            | _ -> failwith "raw window close failure")
+                    Raven.Raw.Rwindow_close window.Value
+                    Core.pollEvents()
+                    check ("WindowEvents.onClose raw-destroy mode " + string mode + " prunes window")
+                        (closeCalls = 1
+                         && Runtime.isHandleDestroyed window.Packed
+                         && Runtime.isHandleDestroyed child.Packed
+                         && not (Window.isValid window)
+                         && not (Widget.isValid child)
+                         && (EventTestHooks.window window "resize").IsNone
+                         && (EventTestHooks.widget child "link").IsNone
+                         && Subscription.ActiveCount () = activeBefore)
+                    closeSub.Dispose()
+                    windowSub.Dispose()
+                    childSub.Dispose()
+                | _ ->
+                    check ("WindowEvents.onClose raw-destroy mode " + string mode + " setup") false
 
             // Owned windows and their widgets are pruned when the owner goes.
             match Window.create "implicit.owner" 120 90 WindowFlags.Hidden,
@@ -3321,6 +3410,81 @@ let main args =
                 | Error _ -> check "owned child setup" false; Window.destroy owner
             | _ -> check "owned window setup" false
 
+            // Native close callbacks snapshot before Raven destroys the window;
+            // managed callbacks stay rooted until destruction completes, and the
+            // deferred prune runs after native confirmation under GC pressure.
+            let gcStop = new ManualResetEventSlim(false)
+            let gcThread =
+                Thread(ThreadStart(fun () ->
+                    while not gcStop.IsSet do
+                        GC.Collect()
+                        GC.WaitForPendingFinalizers()))
+            gcThread.IsBackground <- true
+            gcThread.Start()
+            let mutable gcCloseFailures = 0
+            let mutable gcDestroyed = 0
+            try
+                for index in 1..12 do
+                    match Window.create ("gc.close." + index.ToString()) 120 90 WindowFlags.Hidden,
+                          Widget.create WidgetType.Label with
+                    | Ok window, Ok child ->
+                        Window.setContent window child
+                        let sub =
+                            WidgetEvents.onDestroy child (fun () ->
+                                if (EventTestHooks.widget child "destroy").IsNone then
+                                    gcCloseFailures <- gcCloseFailures + 1
+                                gcDestroyed <- gcDestroyed + 1)
+                        Window.close window
+                        if Widget.isValid child
+                           || (EventTestHooks.widget child "destroy").IsSome then
+                            gcCloseFailures <- gcCloseFailures + 1
+                        sub.Dispose()
+                    | _ -> gcCloseFailures <- gcCloseFailures + 1
+            finally
+                gcStop.Set()
+                gcThread.Join()
+            check "Window.close keeps destroy callbacks rooted and prunes under GC"
+                (gcCloseFailures = 0 && gcDestroyed = 12)
+
+            // Window.close destroys the window/content subtree but preserves an
+            // application-owned popup detached by Raven, with its subscription.
+            match Window.create "close.popup.valid" 240 160 WindowFlags.Hidden,
+                  Widget.create WidgetType.Vbox, Widget.create WidgetType.Vbox with
+            | Ok window, Ok content, Ok popup ->
+                Window.setContent window content
+                let noClose : Raven.Raw.DialogClosedCallback = null
+                Raven.Raw.Rpopup_open(window.Value, popup.Value, 10.0f, 10.0f, noClose, 0n)
+                let activeBefore = Subscription.ActiveCount ()
+                let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                let contentSub = WidgetEvents.onDestroy content (fun () -> ())
+                let popupSub = WidgetEvents.onDestroy popup (fun () -> ())
+                Window.close window
+                check "Window.close prunes destroyed window and content"
+                    (not (Window.isValid window) && not (Widget.isValid content)
+                     && (EventTestHooks.window window "resize").IsNone
+                     && (EventTestHooks.widget content "destroy").IsNone)
+                check "Window.close preserves an application-owned live popup"
+                    (Widget.isValid popup
+                     && (EventTestHooks.widget popup "destroy").IsSome)
+                check "Window.close releases destroyed subscriptions only"
+                    (Subscription.ActiveCount () = activeBefore + 1)
+                match Window.create "close.popup.reopen" 160 120 WindowFlags.Hidden with
+                | Error _ -> check "Window.close popup reopen setup" false
+                | Ok reopened ->
+                    Raven.Raw.Rpopup_open(reopened.Value, popup.Value, 5.0f, 5.0f, noClose, 0n)
+                    check "application popup reopens after its window closed"
+                        (Dialogs.popupIsOpen popup)
+                    Dialogs.popupClose popup 0
+                    Window.destroy reopened
+                popupSub.Dispose()
+                popup.Dispose()
+                check "window close popup subscriptions clean up"
+                    ((EventTestHooks.widget popup "destroy").IsNone
+                     && Subscription.ActiveCount () = activeBefore)
+                windowSub.Dispose()
+                contentSub.Dispose()
+            | _ -> check "Window.close popup validity setup" false
+
             // Repeated rebinding must release superseded subscriptions.
             match Widget.create WidgetType.Button with
             | Error _ -> check "rebind setup" false
@@ -3349,6 +3513,77 @@ let main args =
                      && Subscription.ActiveCount () = activeBefore
                      && Runtime.trackedHandleSubscriptionCount () = trackedBefore)
                 button.Dispose()
+
+            // Two event modules can use the same logical event name on one
+            // widget while installing different C callbacks. Both slots stay
+            // registered, rooted across GC and independently disposable.
+            match Widget.create WidgetType.SystemWebView with
+            | Error _ -> check "system web view event setup" false
+            | Ok webView ->
+                let mutable widgetEvents = 0
+                let mutable webEvents = 0
+                let widgetSub =
+                    WidgetEvents.onEvent webView (fun _ ->
+                        widgetEvents <- widgetEvents + 1
+                        false)
+                let webSub =
+                    SystemWebView.onEvent webView (fun _ ->
+                        webEvents <- webEvents + 1)
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                GC.Collect()
+                let widgetToken =
+                    EventTestHooks.widgetSetter webView "Rwidget_set_event_callback"
+                let webToken =
+                    EventTestHooks.widgetSetter webView "Rsystem_web_view_set_event_callback"
+                match widgetToken, webToken with
+                | Some widgetToken, Some webToken ->
+                    check "both event callback tokens remain registered after GC"
+                        (not (obj.ReferenceEquals(widgetToken, webToken)))
+                    let rawWidget = widgetToken :?> Raven.Raw.WidgetEventCallback
+                    let rawWeb = webToken :?> Raven.Raw.SystemWebViewEventCallback
+                    let eventPointer =
+                        Marshal.AllocHGlobal(Marshal.SizeOf<Raven.Raw.Event>())
+                    try
+                        Marshal.StructureToPtr<Raven.Raw.Event>(
+                            Unchecked.defaultof<Raven.Raw.Event>, eventPointer, false)
+                        let widgetHandled =
+                            rawWidget.Invoke(webView.Value, eventPointer, 0n)
+                        rawWeb.Invoke(
+                            webView.Value,
+                            enum<Raven.Raw.SystemWebViewEvent> 0,
+                            0n)
+                        check "both native event callbacks are invoked and handled"
+                            (widgetHandled = 0 && widgetEvents = 1 && webEvents = 1)
+                    finally
+                        Marshal.FreeHGlobal eventPointer
+                | _ -> check "both event callback tokens remain registered after GC" false
+                webSub.Dispose()
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                GC.Collect()
+                check "disposing one event slot leaves the other registered"
+                    ((EventTestHooks.widgetSetter webView "Rwidget_set_event_callback").IsSome
+                     && (EventTestHooks.widgetSetter webView "Rsystem_web_view_set_event_callback").IsNone)
+                match EventTestHooks.widgetSetter webView "Rwidget_set_event_callback" with
+                | Some widgetToken ->
+                    let rawWidget = widgetToken :?> Raven.Raw.WidgetEventCallback
+                    let eventPointer =
+                        Marshal.AllocHGlobal(Marshal.SizeOf<Raven.Raw.Event>())
+                    try
+                        Marshal.StructureToPtr<Raven.Raw.Event>(
+                            Unchecked.defaultof<Raven.Raw.Event>, eventPointer, false)
+                        rawWidget.Invoke(webView.Value, eventPointer, 0n) |> ignore
+                        check "remaining event callback still handled after peer dispose"
+                            (widgetEvents = 2)
+                    finally
+                        Marshal.FreeHGlobal eventPointer
+                | None -> check "remaining event callback still handled after peer dispose" false
+                widgetSub.Dispose()
+                check "disposing both event slots releases both tokens"
+                    ((EventTestHooks.widgetSetter webView "Rwidget_set_event_callback").IsNone
+                     && (EventTestHooks.widgetSetter webView "Rsystem_web_view_set_event_callback").IsNone)
+                webView.Dispose()
 
             withMountedWidget WidgetType.Custom "custom.rebind.loop" (fun widget ->
                 let activeBefore = Subscription.ActiveCount ()
@@ -4587,6 +4822,7 @@ let main args =
                     (userCloseCalls = 1 && Window.isValid window)
                 closeSub.Dispose()
                 Raven.Raw.Rwindow_close window.Value
+                Core.drawFrame() |> ignore
                 check "restored default close hook still prunes the window"
                     (not (Window.isValid window))
 
@@ -4622,6 +4858,7 @@ let main args =
                                 | ValueSome widget -> Some widget
                                 | ValueNone -> None
                             Raven.Raw.Rwindow_close window.Value
+                            Core.drawFrame() |> ignore
                             check "native close of an Xml window prunes its subtree"
                                 (not (Window.isValid window)
                                  && (match child with Some value -> not (Widget.isValid value) | None -> false))
@@ -4676,7 +4913,9 @@ let main args =
                 area.Dispose()
             | _ -> check "dock panel close setup" false
 
-            // DockAreaFloatPanel installs the typed window close hook.
+            // DockAreaFloatPanel keeps Raven's native close callback so closing
+            // the floating window returns the panel home before pruning only
+            // handles whose native objects are confirmed gone.
             match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
             | Ok area, Ok panel ->
                 Shell.dockAreaAddPanel area panel "floating" DockSide.Left None 0.5f
@@ -4684,12 +4923,784 @@ let main args =
                 | Ok floatingWindow ->
                     check "dockAreaFloatPanel returns a valid window"
                         (Window.isValid floatingWindow)
+                    let panelWindow = Shell.dockAreaGetPanelWindow area panel
+                    check "dockAreaFloatPanel reports the floating window"
+                        (match panelWindow with
+                         | ValueSome window -> window.Value = floatingWindow.Value
+                         | ValueNone -> false)
                     Window.close floatingWindow
-                    check "dock float window close hook prunes the window handle"
-                        (not (Window.isValid floatingWindow))
+                    check "dock float window close returns panel home and prunes window"
+                        (not (Window.isValid floatingWindow)
+                         && Widget.isValid panel
+                         && Widget.isValid area
+                         && (Shell.dockAreaGetPanelWindow area panel).IsNone)
                 | Error _ -> check "dockAreaFloatPanel setup" false
                 if Widget.isValid area then area.Dispose()
             | _ -> check "dock float setup" false
+
+            // Closing the last panel of a floating dock area prunes the panel,
+            // the floating area and its window together.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "floating.close" DockSide.Left None 0.5f
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        let activeBefore = Subscription.ActiveCount ()
+                        let panelSub = WidgetEvents.onDestroy panel (fun () -> ())
+                        let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                        let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                        Shell.dockAreaClosePanel area panel
+                        check "dockAreaClosePanel prunes floating panel, area and window"
+                            (not (Widget.isValid panel)
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow)
+                             && Widget.isValid area
+                             && (Shell.dockAreaGetPanelWindow area panel).IsNone)
+                        check "dockAreaClosePanel releases floating subscriptions"
+                            ((EventTestHooks.widget panel "destroy").IsNone
+                             && (EventTestHooks.widget floatingArea "destroy").IsNone
+                             && (EventTestHooks.window floatingWindow "resize").IsNone
+                             && Subscription.ActiveCount () = activeBefore)
+                        panelSub.Dispose()
+                        areaSub.Dispose()
+                        windowSub.Dispose()
+                    | ValueNone -> check "dock float close panel area setup" false
+                | Error _ -> check "dock float close panel setup" false
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "dock float close panel setup" false
+
+            // Reentrant destroy callback: closing another window and drawing
+            // frames from an onDestroy handler under GC pressure must keep the
+            // remaining destroy delegates rooted and prune everything.
+            match Window.create "reentrant.close.outer" 160 120 WindowFlags.Hidden,
+                  Window.create "reentrant.close.inner" 140 100 WindowFlags.Hidden,
+                  Widget.create WidgetType.Vbox,
+                  Widget.create WidgetType.Label,
+                  Widget.create WidgetType.Label,
+                  Widget.create WidgetType.Label with
+            | Ok outer, Ok inner, Ok box, Ok childA, Ok childB, Ok innerChild ->
+                Widget.addChild box childA |> ignore
+                Widget.addChild box childB |> ignore
+                Window.setContent outer box
+                Window.setContent inner innerChild
+                let activeBefore = Subscription.ActiveCount ()
+                let mutable destroyedA = 0
+                let mutable destroyedB = 0
+                let mutable destroyedInner = 0
+                let subA = WidgetEvents.onDestroy childA (fun () ->
+                    destroyedA <- destroyedA + 1
+                    Core.drawFrame() |> ignore
+                    Window.close inner
+                    GC.Collect()
+                    GC.WaitForPendingFinalizers())
+                let subB = WidgetEvents.onDestroy childB (fun () ->
+                    destroyedB <- destroyedB + 1)
+                let subInner = WidgetEvents.onDestroy innerChild (fun () ->
+                    destroyedInner <- destroyedInner + 1)
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                Window.close outer
+                check "reentrant destroy callback closes another window safely"
+                    (destroyedA = 1 && destroyedB = 1 && destroyedInner = 1
+                     && not (Window.isValid outer)
+                     && not (Window.isValid inner)
+                     && not (Widget.isValid childA)
+                     && not (Widget.isValid childB)
+                     && not (Widget.isValid innerChild))
+                check "reentrant destroy callback releases all subscriptions"
+                    ((EventTestHooks.widget childA "destroy").IsNone
+                     && (EventTestHooks.widget childB "destroy").IsNone
+                     && (EventTestHooks.widget innerChild "destroy").IsNone
+                     && Subscription.ActiveCount () = activeBefore)
+                subA.Dispose()
+                subB.Dispose()
+                subInner.Dispose()
+            | _ -> check "reentrant destroy callback setup" false
+
+            // DockArea.onClose dispatcher survives dispose/rebind across a
+            // native floating-area copy and GC: active handler runs on the
+            // float, a rebound handler replaces it, a disposed one never runs.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "dock.close.active" DockSide.Left None 0.5f
+                let mutable calls = 0
+                let mutable gotPanel = false
+                let sub = DockArea.onClose area (fun target ->
+                    calls <- calls + 1
+                    gotPanel <- target.Value = panel.Value
+                    true)
+                GC.Collect()
+                GC.WaitForPendingFinalizers()
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        Window.show floatingWindow
+                        Core.drawFrame() |> ignore
+                        GC.Collect()
+                        GC.WaitForPendingFinalizers()
+                        Testing.testClickAt (WidgetTarget floatingArea) 24.0f 12.0f MouseButton.Middle 1 (enum<Modifier> 0) |> ignore
+                        Core.pollEvents()
+                        check "DockArea.onClose active handler runs on native float"
+                            (calls = 1 && gotPanel
+                             && not (Widget.isValid panel)
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow))
+                    | ValueNone -> check "DockArea.onClose active float content" false
+                | Error _ -> check "DockArea.onClose active float setup" false
+                sub.Dispose()
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "DockArea.onClose active setup" false
+
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "dock.close.dispose" DockSide.Left None 0.5f
+                let mutable staleCalls = 0
+                let sub = DockArea.onClose area (fun _ ->
+                    staleCalls <- staleCalls + 1
+                    true)
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        sub.Dispose()
+                        GC.Collect()
+                        GC.WaitForPendingFinalizers()
+                        Window.show floatingWindow
+                        Core.drawFrame() |> ignore
+                        Testing.testClickAt (WidgetTarget floatingArea) 24.0f 12.0f MouseButton.Middle 1 (enum<Modifier> 0) |> ignore
+                        Core.pollEvents()
+                        check "disposed DockArea.onClose is inert on a floating copy"
+                            (staleCalls = 0
+                             && not (Widget.isValid panel)
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow))
+                    | ValueNone -> check "DockArea.onClose dispose float content" false
+                | Error _ -> check "DockArea.onClose dispose float setup" false
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "DockArea.onClose dispose setup" false
+
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "dock.close.rebind" DockSide.Left None 0.5f
+                let mutable firstCalls = 0
+                let mutable secondCalls = 0
+                let first = DockArea.onClose area (fun _ ->
+                    firstCalls <- firstCalls + 1
+                    true)
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        let second = DockArea.onClose area (fun _ ->
+                            secondCalls <- secondCalls + 1
+                            true)
+                        first.Dispose()
+                        GC.Collect()
+                        GC.WaitForPendingFinalizers()
+                        Window.show floatingWindow
+                        Core.drawFrame() |> ignore
+                        Testing.testClickAt (WidgetTarget floatingArea) 24.0f 12.0f MouseButton.Middle 1 (enum<Modifier> 0) |> ignore
+                        Core.pollEvents()
+                        check "rebound DockArea.onClose replaces the floating copy handler"
+                            (firstCalls = 0 && secondCalls = 1
+                             && not (Widget.isValid panel)
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow))
+                        second.Dispose()
+                    | ValueNone -> check "DockArea.onClose rebind float content" false
+                | Error _ -> check "DockArea.onClose rebind float setup" false
+                first.Dispose()
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "DockArea.onClose rebind setup" false
+
+            // dockAreaClosePanel works when passed the floating area itself
+            // and prunes the floating area/window destroyed with its last panel.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "dock.close.floating.arg" DockSide.Left None 0.5f
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        let activeBefore = Subscription.ActiveCount ()
+                        let panelSub = WidgetEvents.onDestroy panel (fun () -> ())
+                        let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                        let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                        Shell.dockAreaClosePanel floatingArea panel
+                        check "dockAreaClosePanel floating-area argument prunes float family"
+                            (not (Widget.isValid panel)
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow)
+                             && Widget.isValid area
+                             && (EventTestHooks.widget panel "destroy").IsNone
+                             && (EventTestHooks.widget floatingArea "destroy").IsNone
+                             && (EventTestHooks.window floatingWindow "resize").IsNone
+                             && Subscription.ActiveCount () = activeBefore)
+                        panelSub.Dispose()
+                        areaSub.Dispose()
+                        windowSub.Dispose()
+                    | ValueNone -> check "dock close floating arg content" false
+                | Error _ -> check "dock close floating arg setup" false
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "dock close floating arg outer setup" false
+
+            // A DockArea.onClose handler that docks its panel home destroys
+            // the now-empty floating window; the pre-handler snapshot still
+            // prunes it while keeping the panel home valid.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "dock.close.mutate" DockSide.Left None 0.5f
+                let mutable handlerCalls = 0
+                let sub = DockArea.onClose area (fun target ->
+                    handlerCalls <- handlerCalls + 1
+                    Shell.dockAreaDockPanel area target
+                    true)
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                        let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                        Window.show floatingWindow
+                        Core.drawFrame() |> ignore
+                        Testing.testClickAt (WidgetTarget floatingArea) 24.0f 12.0f MouseButton.Middle 1 (enum<Modifier> 0) |> ignore
+                        Core.pollEvents()
+                        check "DockArea.onClose docking home prunes emptied float"
+                            (handlerCalls = 1
+                             && Widget.isValid panel
+                             && Widget.isValid area
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow)
+                             && (Shell.dockAreaGetPanelWindow area panel).IsNone
+                             && (EventTestHooks.widget floatingArea "destroy").IsNone
+                             && (EventTestHooks.window floatingWindow "resize").IsNone)
+                        areaSub.Dispose()
+                        windowSub.Dispose()
+                    | ValueNone -> check "dock close mutate content" false
+                | Error _ -> check "dock close mutate setup" false
+                sub.Dispose()
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "dock close mutate outer setup" false
+
+            // Handler that raw-destroys the panel before returning: the
+            // snapshot queues a managed-live/native-gone handle for pruning.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "dock.close.raw" DockSide.Left None 0.5f
+                let sub = DockArea.onClose area (fun target ->
+                    Raven.Raw.Rwidget_destroy target.Value
+                    true)
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        let panelSub = WidgetEvents.onDestroy panel (fun () -> ())
+                        let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                        let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                        Window.show floatingWindow
+                        Core.drawFrame() |> ignore
+                        Testing.testClickAt (WidgetTarget floatingArea) 24.0f 12.0f MouseButton.Middle 1 (enum<Modifier> 0) |> ignore
+                        Core.pollEvents()
+                        check "DockArea.onClose handler raw-destroying panel prunes stale handle"
+                            (not (Widget.isValid panel)
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow)
+                             && (EventTestHooks.widget panel "destroy").IsNone
+                             && (EventTestHooks.widget floatingArea "destroy").IsNone
+                             && (EventTestHooks.window floatingWindow "resize").IsNone)
+                        panelSub.Dispose()
+                        areaSub.Dispose()
+                        windowSub.Dispose()
+                    | ValueNone -> check "dock close raw content" false
+                | Error _ -> check "dock close raw setup" false
+                sub.Dispose()
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "dock close raw outer setup" false
+
+            // DockArea.onClose mutating the dock tree and then refusing or
+            // raising still queues the merged footprint of the handler.
+            for mode in [ 1; 2 ] do
+                match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+                | Ok area, Ok panel ->
+                    Shell.dockAreaAddPanel area panel
+                        ("dock.close.mutate." + string mode) DockSide.Left None 0.5f
+                    let mutable handlerCalls = 0
+                    let sub =
+                        DockArea.onClose area (fun target ->
+                            handlerCalls <- handlerCalls + 1
+                            Shell.dockAreaDockPanel area target
+                            if mode = 1 then false
+                            else failwith "dock close mutate throw")
+                    let activeBefore = Subscription.ActiveCount ()
+                    match Shell.dockAreaFloatPanel area panel 30 30 with
+                    | Ok floatingWindow ->
+                        match Window.getContent floatingWindow with
+                        | ValueSome floatingArea ->
+                            let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                            let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                            Window.show floatingWindow
+                            Core.drawFrame() |> ignore
+                            Testing.testClickAt (WidgetTarget floatingArea) 24.0f 12.0f
+                                MouseButton.Middle 1 (enum<Modifier> 0) |> ignore
+                            Core.pollEvents()
+                            check ("DockArea.onClose mutating mode " + string mode + " prunes emptied float")
+                                (handlerCalls = 1
+                                 && Widget.isValid panel
+                                 && Widget.isValid area
+                                 && Runtime.isHandleDestroyed floatingArea.Packed
+                                 && Runtime.isHandleDestroyed floatingWindow.Packed
+                                 && not (Widget.isValid floatingArea)
+                                 && not (Window.isValid floatingWindow)
+                                 && (Shell.dockAreaGetPanelWindow area panel).IsNone
+                                 && (EventTestHooks.widget floatingArea "destroy").IsNone
+                                 && (EventTestHooks.window floatingWindow "resize").IsNone
+                                 && Subscription.ActiveCount () = activeBefore)
+                            areaSub.Dispose()
+                            windowSub.Dispose()
+                        | ValueNone ->
+                            check ("dock close mutate mode " + string mode + " content") false
+                    | Error _ ->
+                        check ("dock close mutate mode " + string mode + " setup") false
+                    sub.Dispose()
+                    if Widget.isValid area then area.Dispose()
+                | _ ->
+                    check ("dock close mutate mode " + string mode + " outer setup") false
+
+            // Direct typed dock/move operations bring a floating panel home
+            // and prune an emptied floating window/area outside onClose.
+            for mode in [ 1; 2 ] do
+                match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+                | Ok area, Ok panel ->
+                    Shell.dockAreaAddPanel area panel
+                        ("dock.direct." + string mode) DockSide.Left None 0.5f
+                    match Shell.dockAreaFloatPanel area panel 30 30 with
+                    | Ok floatingWindow ->
+                        match Window.getContent floatingWindow with
+                        | ValueSome floatingArea ->
+                            let activeBefore = Subscription.ActiveCount ()
+                            let panelSub = WidgetEvents.onDestroy panel (fun () -> ())
+                            let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                            let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                            if mode = 1 then
+                                Shell.dockAreaDockPanel area panel
+                            else
+                                Shell.dockAreaMovePanel area panel DockSide.Left None 0.5f
+                            Core.pollEvents()
+                            check ("direct dock mode " + string mode + " prunes emptied float")
+                                (Widget.isValid panel
+                                 && Widget.isValid area
+                                 && Runtime.isHandleDestroyed floatingArea.Packed
+                                 && Runtime.isHandleDestroyed floatingWindow.Packed
+                                 && not (Widget.isValid floatingArea)
+                                 && not (Window.isValid floatingWindow)
+                                 && (Shell.dockAreaGetPanelWindow area panel).IsNone
+                                 && (EventTestHooks.widget floatingArea "destroy").IsNone
+                                 && (EventTestHooks.window floatingWindow "resize").IsNone
+                                 && (EventTestHooks.widget panel "destroy").IsSome
+                                 && Subscription.ActiveCount () = activeBefore + 1)
+                            panelSub.Dispose()
+                            areaSub.Dispose()
+                            windowSub.Dispose()
+                        | ValueNone ->
+                            check ("direct dock mode " + string mode + " content") false
+                    | Error _ ->
+                        check ("direct dock mode " + string mode + " setup") false
+                    if Widget.isValid area then area.Dispose()
+                | _ ->
+                    check ("direct dock mode " + string mode + " outer setup") false
+
+            // Closing a floating window with several panels returns all of
+            // them home and prunes only the floating area/window handles.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label,
+                  Widget.create WidgetType.Label with
+            | Ok area, Ok panelA, Ok panelB ->
+                Shell.dockAreaAddPanel area panelA "dock.multi.a" DockSide.Left None 0.5f
+                match Shell.dockAreaFloatPanel area panelA 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        Shell.dockAreaAddPanel floatingArea panelB "dock.multi.b"
+                            DockSide.Tab (Some panelA) 0.0f
+                        let activeBefore = Subscription.ActiveCount ()
+                        let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                        let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                        let panelBSub = WidgetEvents.onDestroy panelB (fun () -> ())
+                        Window.close floatingWindow
+                        check "multi-panel floating window close returns all panels home"
+                            (Widget.isValid area
+                             && Widget.isValid panelA
+                             && Widget.isValid panelB
+                             && Runtime.isHandleDestroyed floatingArea.Packed
+                             && Runtime.isHandleDestroyed floatingWindow.Packed
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow)
+                             && (Shell.dockAreaGetPanelWindow area panelA).IsNone
+                             && (Shell.dockAreaGetPanelWindow area panelB).IsNone
+                             && (EventTestHooks.widget floatingArea "destroy").IsNone
+                             && (EventTestHooks.window floatingWindow "resize").IsNone
+                             && (EventTestHooks.widget panelB "destroy").IsSome
+                             && Subscription.ActiveCount () = activeBefore + 1)
+                        areaSub.Dispose()
+                        windowSub.Dispose()
+                        panelBSub.Dispose()
+                    | ValueNone -> check "multi-panel float content" false
+                | Error _ -> check "multi-panel float setup" false
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "multi-panel float outer setup" false
+
+            // In-window local floats stay in the home tree and are not tracked
+            // as external floats (so the home window is not over-collected).
+            match Window.create "dock.local.float" 300 200 WindowFlags.Hidden,
+                  Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok homeWindow, Ok area, Ok panel ->
+                Window.setContent homeWindow area
+                Shell.dockAreaAddPanel area panel "dock.local.panel" DockSide.Left None 0.5f
+                Shell.dockAreaSetFloatMode area DockFloatMode.InWindow
+                let keysBefore, entriesBefore = DestroyImpl.floatingDockStateCounts ()
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok localWindow ->
+                    let keysAfter, entriesAfter = DestroyImpl.floatingDockStateCounts ()
+                    check "in-window local float stays in the home tree"
+                        (localWindow.Value = homeWindow.Value
+                         && keysAfter = keysBefore
+                         && entriesAfter = entriesBefore)
+                    let mutable homeNotifications = 0
+                    Runtime.addHandleDestroyListener (fun packed ->
+                        if packed = homeWindow.Packed then
+                            homeNotifications <- homeNotifications + 1)
+                    Window.destroy homeWindow
+                    check "destroying home window prunes a local float once"
+                        (not (Window.isValid homeWindow)
+                         && not (Widget.isValid area)
+                         && not (Widget.isValid panel)
+                         && homeNotifications = 1)
+                | Error _ ->
+                    check "in-window local float setup" false
+                    Window.destroy homeWindow
+            | _ -> check "in-window local float outer setup" false
+
+            // Calling floatPanel with the floating area reuses the home-keyed
+            // family entry instead of registering a duplicate float key.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "dock.float.area.arg" DockSide.Left None 0.5f
+                let keysBefore, entriesBefore = DestroyImpl.floatingDockStateCounts ()
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        let keysAfter, entriesAfter = DestroyImpl.floatingDockStateCounts ()
+                        match Shell.dockAreaFloatPanel floatingArea panel 40 40 with
+                        | Ok sameWindow ->
+                            let keysAgain, entriesAgain = DestroyImpl.floatingDockStateCounts ()
+                            check "floatPanel with floating area keeps one home family entry"
+                                (sameWindow.Value = floatingWindow.Value
+                                 && keysAfter = keysBefore + 1
+                                 && entriesAfter = entriesBefore + 1
+                                 && keysAgain = keysAfter
+                                 && entriesAgain = entriesAfter)
+                            Window.close sameWindow
+                            let keysClosed, entriesClosed =
+                                DestroyImpl.floatingDockStateCounts ()
+                            check "floating area argument close prunes the float family"
+                                (Widget.isValid panel
+                                 && Widget.isValid area
+                                 && not (Window.isValid sameWindow)
+                                 && Runtime.isHandleDestroyed floatingArea.Packed
+                                 && keysClosed = keysBefore
+                                 && entriesClosed = entriesBefore)
+                        | Error _ -> check "floatPanel floating area arg setup" false
+                    | ValueNone -> check "floatPanel floating area arg content" false
+                | Error _ -> check "floatPanel floating area arg outer setup" false
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "floatPanel floating area arg outermost setup" false
+
+            // Closing the home window destroys registered floating dock
+            // windows/areas/panels with it and prunes their handles/tokens.
+            match Window.create "dock.home.close" 300 200 WindowFlags.Hidden,
+                  Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok homeWindow, Ok area, Ok panel ->
+                Window.setContent homeWindow area
+                Shell.dockAreaAddPanel area panel "dock.home.float" DockSide.Left None 0.5f
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        let activeBefore = Subscription.ActiveCount ()
+                        let homeSub = WidgetEvents.onDestroy area (fun () -> ())
+                        let panelSub = WidgetEvents.onDestroy panel (fun () -> ())
+                        let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                        let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                        Window.close homeWindow
+                        check "home window close prunes its floating dock family"
+                            (not (Window.isValid homeWindow)
+                             && not (Widget.isValid area)
+                             && not (Widget.isValid panel)
+                             && not (Widget.isValid floatingArea)
+                             && not (Window.isValid floatingWindow)
+                             && (EventTestHooks.widget area "destroy").IsNone
+                             && (EventTestHooks.widget panel "destroy").IsNone
+                             && (EventTestHooks.widget floatingArea "destroy").IsNone
+                             && (EventTestHooks.window floatingWindow "resize").IsNone
+                             && Subscription.ActiveCount () = activeBefore)
+                        homeSub.Dispose()
+                        panelSub.Dispose()
+                        areaSub.Dispose()
+                        windowSub.Dispose()
+                    | ValueNone -> check "dock home close content" false
+                | Error _ -> check "dock home close float setup" false
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "dock home close setup" false
+
+            // Raw close/destroy before the next safe point: typed close,
+            // destroy, dispose and resource destroy skip dead native ids and
+            // record no Raven errors.
+            let mutable staleNativeErrors = 0
+            Error.setCallback (Some (fun _ -> staleNativeErrors <- staleNativeErrors + 1))
+            (match Window.create "raw.close.typed.close" 120 90 WindowFlags.Hidden,
+                   Widget.create WidgetType.Label with
+             | Ok window, Ok child ->
+                 Window.setContent window child
+                 let activeBefore = Subscription.ActiveCount ()
+                 let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                 let childSub = Label.onLink child (fun _ -> ())
+                 Raven.Raw.Rwindow_close window.Value
+                 Window.close window
+                 Core.pollEvents()
+                 check "typed Window.close after raw close skips dead native calls"
+                     (staleNativeErrors = 0
+                      && Runtime.isHandleDestroyed window.Packed
+                      && Runtime.isHandleDestroyed child.Packed
+                      && (EventTestHooks.window window "resize").IsNone
+                      && (EventTestHooks.widget child "link").IsNone
+                      && Subscription.ActiveCount () = activeBefore)
+                 windowSub.Dispose()
+                 childSub.Dispose()
+             | _ -> check "typed Window.close after raw close setup" false)
+            (match Window.create "raw.close.typed.destroy" 120 90 WindowFlags.Hidden,
+                   Widget.create WidgetType.Label with
+             | Ok window, Ok child ->
+                 Window.setContent window child
+                 let activeBefore = Subscription.ActiveCount ()
+                 let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                 let childSub = Label.onLink child (fun _ -> ())
+                 Raven.Raw.Rwindow_close window.Value
+                 Window.destroy window
+                 Core.pollEvents()
+                 check "typed Window.destroy after raw close skips dead native calls"
+                     (staleNativeErrors = 0
+                      && Runtime.isHandleDestroyed window.Packed
+                      && Runtime.isHandleDestroyed child.Packed
+                      && (EventTestHooks.window window "resize").IsNone
+                      && (EventTestHooks.widget child "link").IsNone
+                      && Subscription.ActiveCount () = activeBefore)
+                 windowSub.Dispose()
+                 childSub.Dispose()
+             | _ -> check "typed Window.destroy after raw close setup" false)
+            (match Window.create "raw.close.child.dispose" 120 90 WindowFlags.Hidden,
+                   Widget.create WidgetType.Label with
+             | Ok window, Ok child ->
+                 Window.setContent window child
+                 let activeBefore = Subscription.ActiveCount ()
+                 let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                 let childSub = Label.onLink child (fun _ -> ())
+                 Raven.Raw.Rwindow_close window.Value
+                 child.Dispose()
+                 Core.pollEvents()
+                 check "typed child Dispose after raw close skips dead native calls"
+                     (staleNativeErrors = 0
+                      && Runtime.isHandleDestroyed window.Packed
+                      && Runtime.isHandleDestroyed child.Packed
+                      && (EventTestHooks.window window "resize").IsNone
+                      && (EventTestHooks.widget child "link").IsNone
+                      && Subscription.ActiveCount () = activeBefore)
+                 windowSub.Dispose()
+                 childSub.Dispose()
+             | _ -> check "typed child Dispose after raw close setup" false)
+            (match Resources.textureCreateFromPixels
+                       { Data = [| 1uy; 2uy; 3uy; 255uy |]; Width = 1; Height = 1 } with
+             | Ok texture ->
+                 Raven.Raw.Rtexture_destroy texture.Value
+                 Resources.textureDestroy texture
+                 check "typed resource destroy after raw destroy skips dead native calls"
+                     (staleNativeErrors = 0
+                      && Runtime.isHandleDestroyed texture.Packed)
+             | Error _ -> check "typed resource destroy after raw destroy setup" false)
+            Error.setCallback None
+            if staleNativeErrors <> 0 then Error.getLast () |> ignore
+
+            // Off-thread raw callbacks wrapped with Runtime.protect must not
+            // gate UI deferred pruning or race the UI-thread dispatch depth.
+            match Window.create "close.worker.protect" 120 90 WindowFlags.Hidden,
+                  Widget.create WidgetType.Label with
+            | Ok window, Ok child ->
+                Window.setContent window child
+                let activeBefore = Subscription.ActiveCount ()
+                let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                let childSub = Label.onLink child (fun _ -> ())
+                use entered = new ManualResetEventSlim(false)
+                use release = new ManualResetEventSlim(false)
+                let mutable workerError : exn option = None
+                let worker =
+                    Thread(ThreadStart(fun () ->
+                        try
+                            Runtime.protect "worker.protect" (fun () ->
+                                entered.Set()
+                                release.Wait(3000) |> ignore)
+                        with error -> workerError <- Some error))
+                worker.IsBackground <- true
+                worker.Start()
+                let enteredOk = entered.Wait 3000
+                Raven.Raw.Rwindow_close window.Value
+                Core.pollEvents()
+                let prunedWhileWorkerActive =
+                    Runtime.isHandleDestroyed window.Packed
+                    && Runtime.isHandleDestroyed child.Packed
+                    && (EventTestHooks.window window "resize").IsNone
+                    && (EventTestHooks.widget child "link").IsNone
+                    && Subscription.ActiveCount () = activeBefore
+                release.Set()
+                worker.Join()
+                check "off-thread protect does not gate UI close pruning"
+                    (enteredOk && isNoExn workerError && prunedWhileWorkerActive)
+                windowSub.Dispose()
+                childSub.Dispose()
+            | _ -> check "off-thread protect close setup" false
+
+            let mutable protectRaceFailures = 0
+            let mutable protectWorkerErrors = 0
+            let protectWorkerGate = obj ()
+            let protectStop = new ManualResetEventSlim(false)
+            let protectWorkers =
+                [ for _ in 1..2 ->
+                    let thread =
+                        Thread(ThreadStart(fun () ->
+                            try
+                                while not protectStop.IsSet do
+                                    Runtime.protect "worker.protect.stress" (fun () ->
+                                        Thread.SpinWait 50)
+                            with _ ->
+                                lock protectWorkerGate (fun () ->
+                                    protectWorkerErrors <- protectWorkerErrors + 1)))
+                    thread.IsBackground <- true
+                    thread.Start()
+                    thread ]
+            try
+                for index in 1..16 do
+                    match Window.create ("close.race." + string index) 120 90 WindowFlags.Hidden,
+                          Widget.create WidgetType.Label with
+                    | Ok window, Ok child ->
+                        Window.setContent window child
+                        let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                        let childSub = Label.onLink child (fun _ -> ())
+                        Raven.Raw.Rwindow_close window.Value
+                        Core.drawFrame() |> ignore
+                        if not (Runtime.isHandleDestroyed window.Packed)
+                           || not (Runtime.isHandleDestroyed child.Packed)
+                           || (EventTestHooks.window window "resize").IsSome
+                           || (EventTestHooks.widget child "link").IsSome then
+                            protectRaceFailures <- protectRaceFailures + 1
+                        windowSub.Dispose()
+                        childSub.Dispose()
+                    | _ -> protectRaceFailures <- protectRaceFailures + 1
+            finally
+                protectStop.Set()
+                for worker in protectWorkers do worker.Join()
+            check "concurrent off-thread protect does not lose UI pruning"
+                (protectRaceFailures = 0 && protectWorkerErrors = 0)
+
+            // pollEvents and waitEvents flush deferred close pruning even
+            // after a raw Rwindow_close without a frame.
+            match Window.create "close.poll" 120 90 WindowFlags.Hidden, Widget.create WidgetType.Label with
+            | Ok window, Ok child ->
+                Window.setContent window child
+                let activeBefore = Subscription.ActiveCount ()
+                let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                let childSub = Label.onLink child (fun _ -> ())
+                Raven.Raw.Rwindow_close window.Value
+                Core.pollEvents()
+                check "pollEvents flushes deferred raw-close pruning"
+                    (not (Window.isValid window) && not (Widget.isValid child)
+                     && (EventTestHooks.window window "resize").IsNone
+                     && (EventTestHooks.widget child "link").IsNone
+                     && Subscription.ActiveCount () = activeBefore)
+                windowSub.Dispose()
+                childSub.Dispose()
+            | _ -> check "pollEvents close setup" false
+
+            match Window.create "close.wait" 120 90 WindowFlags.Hidden, Widget.create WidgetType.Label with
+            | Ok window, Ok child ->
+                Window.setContent window child
+                let activeBefore = Subscription.ActiveCount ()
+                let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                let childSub = Label.onLink child (fun _ -> ())
+                Raven.Raw.Rwindow_close window.Value
+                Core.waitEvents 0.0
+                check "waitEvents flushes deferred raw-close pruning"
+                    (not (Window.isValid window) && not (Widget.isValid child)
+                     && (EventTestHooks.window window "resize").IsNone
+                     && (EventTestHooks.widget child "link").IsNone
+                     && Subscription.ActiveCount () = activeBefore)
+                windowSub.Dispose()
+                childSub.Dispose()
+            | _ -> check "waitEvents close setup" false
+
+            match Window.create "close.inject" 120 90 WindowFlags.Hidden, Widget.create WidgetType.Label with
+            | Ok window, Ok child ->
+                Window.setContent window child
+                let activeBefore = Subscription.ActiveCount ()
+                let windowSub = WindowEvents.onResize window (fun _ _ -> ())
+                let childSub = Label.onLink child (fun _ -> ())
+                Raven.Raw.Rwindow_close window.Value
+                // The null backend has no host platform, so Rhost_inject_close
+                // is refused and this only verifies the wrapper's finally flush
+                // of deferred close pruning, not real injected-close delivery.
+                Host.injectClose window
+                Error.getLast () |> ignore
+                check "Host.injectClose wrapper flushes deferred close pruning"
+                    (not (Window.isValid window) && not (Widget.isValid child)
+                     && (EventTestHooks.window window "resize").IsNone
+                     && (EventTestHooks.widget child "link").IsNone
+                     && Subscription.ActiveCount () = activeBefore)
+                windowSub.Dispose()
+                childSub.Dispose()
+            | _ -> check "injectClose close setup" false
+
+            // Raw close of a typed floating dock window still returns its
+            // panel home and flushes managed pruning through pollEvents.
+            match Shell.dockAreaCreate (), Widget.create WidgetType.Label with
+            | Ok area, Ok panel ->
+                Shell.dockAreaAddPanel area panel "dock.float.raw.close" DockSide.Left None 0.5f
+                match Shell.dockAreaFloatPanel area panel 30 30 with
+                | Ok floatingWindow ->
+                    match Window.getContent floatingWindow with
+                    | ValueSome floatingArea ->
+                        let activeBefore = Subscription.ActiveCount ()
+                        let areaSub = WidgetEvents.onDestroy floatingArea (fun () -> ())
+                        let windowSub = WindowEvents.onResize floatingWindow (fun _ _ -> ())
+                        let panelSub = WidgetEvents.onDestroy panel (fun () -> ())
+                        Raven.Raw.Rwindow_close floatingWindow.Value
+                        Core.pollEvents()
+                        check "raw close of floating dock window returns panel and prunes float"
+                            (not (Window.isValid floatingWindow)
+                             && not (Widget.isValid floatingArea)
+                             && Widget.isValid panel
+                             && Widget.isValid area
+                             && (Shell.dockAreaGetPanelWindow area panel).IsNone
+                             && (EventTestHooks.widget floatingArea "destroy").IsNone
+                             && (EventTestHooks.window floatingWindow "resize").IsNone
+                             && (EventTestHooks.widget panel "destroy").IsSome
+                             && Subscription.ActiveCount () = activeBefore + 1)
+                        panelSub.Dispose()
+                        areaSub.Dispose()
+                        windowSub.Dispose()
+                    | ValueNone -> check "dock raw close content" false
+                | Error _ -> check "dock raw close setup" false
+                if Widget.isValid area then area.Dispose()
+            | _ -> check "dock raw close outer setup" false
 
             // DestroyImpl state is reset on init and successful shutdown.
             match Window.create "state.owner" 120 90 WindowFlags.Hidden,

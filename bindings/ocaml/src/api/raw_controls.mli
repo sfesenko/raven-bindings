@@ -302,9 +302,9 @@ val rspin_box_set_decimals : rid -> int -> unit
     The platform looks (Windows, GNOME, macOS) always draw their own buttons.
     Default: R_FALSE (drag to scrub, arrows / wheel to step).
 *)
-val rspin_box_set_buttons : rid -> int -> unit
+val rspin_box_set_buttons : rid -> bool -> unit
 
-val rspin_box_get_buttons : rid -> int
+val rspin_box_get_buttons : rid -> bool
 
 val rspin_box_set_changed_callback : rid -> r_spin_box_changed_callback option -> unit ptr -> unit
 
@@ -1082,7 +1082,7 @@ val rplot_set_axis_format : rid -> int -> string option -> unit
 val rplot_set_axis_visible : rid -> axis:int -> visible:int -> unit
 
 (** Lines across the data at the ticks of an axis (on for R_PLOT_X and R_PLOT_Y). *)
-val rplot_set_axis_grid : rid -> axis:int -> grid:int -> unit
+val rplot_set_axis_grid : rid -> int -> bool -> unit
 
 (** The values grow the other way (to the left, or down). *)
 val rplot_set_axis_inverted : rid -> int -> bool -> unit

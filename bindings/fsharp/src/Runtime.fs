@@ -18,21 +18,52 @@ module internal Runtime =
     let report (what: string) (error: exn) =
         Console.Error.WriteLine($"raven: {what}: {error.ToString()}")
 
-    /// Runs a callback body; an exception is reported instead of unwinding
-    /// into Raven's C frames.
-    let protect (what: string) (body: unit -> unit) =
+    // Managed depth of native calls/callbacks on this thread that may still
+    // be destroying objects (Raven frees widgets/windows at dispatch_end,
+    // after user callbacks and close handlers returned). Deferred pruning and
+    // finalization must wait until the UI thread's depth returns to zero so
+    // delegates still present in native callback pointers stay rooted until
+    // Raven is done with them. The depth is thread-local: a raw callback
+    // protected on a worker thread must not suppress or race UI-thread
+    // pruning.
+    let private nativeDispatchDepth = new ThreadLocal<int>()
+
+    let enterNativeDispatch () =
+        nativeDispatchDepth.Value <- nativeDispatchDepth.Value + 1
+
+    let leaveNativeDispatch () =
+        let depth = nativeDispatchDepth.Value
+        if depth > 0 then
+            nativeDispatchDepth.Value <- depth - 1
+
+    let isNativeDispatchActive () = nativeDispatchDepth.Value > 0
+
+    /// Runs [body] inside a native dispatch/destruction scope. The matching
+    /// [finally] drops the depth even when a native call raises.
+    let withNativeDispatch (body: unit -> 'a) : 'a =
+        enterNativeDispatch ()
         try body ()
-        with error -> report what error
+        finally leaveNativeDispatch ()
+
+    /// Runs a callback body; an exception is reported instead of unwinding
+    /// into Raven's C frames. Every managed callback counts as an active
+    /// dispatch so reentrant API calls cannot finalize pending close snapshots
+    /// or dispose delegates while native destruction is still in progress.
+    let protect (what: string) (body: unit -> unit) =
+        withNativeDispatch (fun () ->
+            try body ()
+            with error -> report what error)
 
     /// Runs a value-returning callback body; on exception reports it and
     /// returns [fallback] instead of unwinding into Raven's C frames. Use
     /// this for raw delegates that return int/nativeint (close, keyboard,
     /// drop, widget-event...); [protect] only fits unit-returning ones.
     let protectRet (fallback: 'T) (what: string) (body: unit -> 'T) : 'T =
-        try body ()
-        with error ->
-            report what error
-            fallback
+        withNativeDispatch (fun () ->
+            try body ()
+            with error ->
+                report what error
+                fallback)
 
     /// The text at an address of Raven; "" for a null address.
     let text (pointer: nativeint) : string =
@@ -135,6 +166,9 @@ module internal Runtime =
             raise (InvalidOperationException(
                 $"Raven.{what} must be called from the UI thread"))
 
+    let isUiThread () =
+        sessionEpoch <> 0u && uiThreadId = Thread.CurrentThread.ManagedThreadId
+
     let private destroyActions : (uint64 -> uint32 -> bool) option[] =
         Array.create 16 None
     let mutable private windowDestroyFlush : unit -> unit = ignore
@@ -199,29 +233,64 @@ module internal Runtime =
                     if list.Count = 0 then handleCleanups.Remove packed |> ignore
                 | _ -> ())
 
+    let private deferredDestroyGate = obj()
+    let private deferredDestroyed = ResizeArray<uint64>()
+
+    let private notifyHandleDestroyedNow (packed: uint64) =
+        for listener in handleDestroyListeners.ToArray() do
+            try listener packed
+            with error ->
+                Console.Error.WriteLine(
+                    $"raven: handle destroy pruner: {error.Message}")
+        let subscriptions =
+            lock handleLock (fun () ->
+                match handleCleanups.TryGetValue packed with
+                | true, list ->
+                    handleCleanups.Remove packed |> ignore
+                    list.ToArray()
+                | _ -> [||])
+        for subscription in subscriptions do
+            try subscription.Dispose()
+            with error ->
+                Console.Error.WriteLine(
+                    $"raven: handle subscription cleanup: {error.Message}")
+
     /// Invalidates the managed registrations of a destroyed handle. The token
     /// pruners run first so disposing their subscriptions does not call into
-    /// Raven for a handle that is already gone.
+    /// Raven for a handle that is already gone. While a native dispatch is
+    /// active the handle is marked immediately but listener/subscription
+    /// finalization is deferred to the next safe point: a widget/window whose
+    /// native free callback has not run yet still points at its managed
+    /// delegate until Raven collects the dead object at dispatch_end.
     let notifyHandleDestroyed (packed: uint64) =
         if packed <> 0UL then
-            markHandleDestroyed packed
-            for listener in handleDestroyListeners.ToArray() do
-                try listener packed
-                with error ->
-                    Console.Error.WriteLine(
-                        $"raven: handle destroy pruner: {error.Message}")
-            let subscriptions =
-                lock handleLock (fun () ->
-                    match handleCleanups.TryGetValue packed with
-                    | true, list ->
-                        handleCleanups.Remove packed |> ignore
-                        list.ToArray()
-                    | _ -> [||])
-            for subscription in subscriptions do
-                try subscription.Dispose()
-                with error ->
-                    Console.Error.WriteLine(
-                        $"raven: handle subscription cleanup: {error.Message}")
+            // Notify each handle once: a handle can be confirmed gone by a
+            // deferred snapshot and again by a typed destroy/close path.
+            if disposedHandles.TryAdd(packed, 0uy) then
+                if isNativeDispatchActive () || not (isUiThread ()) then
+                    lock deferredDestroyGate (fun () ->
+                        if not (deferredDestroyed.Contains packed) then
+                            deferredDestroyed.Add packed)
+                else
+                    notifyHandleDestroyedNow packed
+
+    /// Drain handle-destroy notifications deferred while dispatch was active.
+    /// Only runs on the UI thread at a safe point; reentrant destruction
+    /// triggered by a listener queues a new batch for the next safe point.
+    let drainDeferredHandleDestroyed () =
+        if isUiThread () && not (isNativeDispatchActive ()) then
+            let pending =
+                lock deferredDestroyGate (fun () ->
+                    let values = deferredDestroyed.ToArray()
+                    deferredDestroyed.Clear()
+                    values)
+            for packed in pending do
+                if not (isNativeDispatchActive ()) then
+                    notifyHandleDestroyedNow packed
+                else
+                    lock deferredDestroyGate (fun () ->
+                        if not (deferredDestroyed.Contains packed) then
+                            deferredDestroyed.Add packed)
 
     /// True when a raw Rid is a TreeView item handle (type tag 6), which
     /// shares the public Widget struct with widgets (type tag 2). Dispatch on
@@ -239,26 +308,31 @@ module internal Runtime =
     let destroyHandle (kind: HandleKind) (packed: uint64) (raw: uint32) : bool =
         assertUiThread ($"{kind.ToString()}.destroy")
         let destroyed =
-            if kind = HandleKind.Resource then
-                let action =
-                    lock resourceLock (fun () ->
-                        match resourceDestroyers.TryGetValue packed with
-                        | true, action ->
-                            resourceDestroyers.Remove packed |> ignore
-                            Some action
-                        | _ -> None)
-                match action with
-                | Some action -> action ()
-                | None -> false
-            else
-                match destroyActions[int kind] with
-                | Some action -> action packed raw
-                | None -> false
+            withNativeDispatch (fun () ->
+                if kind = HandleKind.Resource then
+                    let action =
+                        lock resourceLock (fun () ->
+                            match resourceDestroyers.TryGetValue packed with
+                            | true, action ->
+                                resourceDestroyers.Remove packed |> ignore
+                                Some action
+                            | _ -> None)
+                    match action with
+                    | Some action -> action ()
+                    | None -> false
+                else
+                    match destroyActions[int kind] with
+                    | Some action -> action packed raw
+                    | None -> false)
+        if not (isNativeDispatchActive ()) then
+            drainDeferredHandleDestroyed ()
         if kind = HandleKind.Window then
             try windowDestroyFlush ()
             with error -> Console.Error.WriteLine(
                 $"raven: window destroy flush: {error.Message}")
         if destroyed then notifyHandleDestroyed packed
+        if not (isNativeDispatchActive ()) then
+            drainDeferredHandleDestroyed ()
         destroyed
 
     let private cleanupKeys = HashSet<string>()
@@ -333,9 +407,6 @@ module internal Runtime =
     /// Remembers the thread that called Core.init as the UI thread.
     let bindUiThread () = uiThreadId <- Thread.CurrentThread.ManagedThreadId
 
-    let isUiThread () =
-        sessionEpoch <> 0u && uiThreadId = Thread.CurrentThread.ManagedThreadId
-
     /// Starts a new session and returns the epoch stamped into every typed
     /// handle created from now on. Epoch 0 means "not in a session".
     let beginSession () =
@@ -356,6 +427,7 @@ module internal Runtime =
             sessionSerial <- sessionSerial + 1L)
         uiThreadId <- -1
         clearDisposedHandles ()
+        lock deferredDestroyGate (fun () -> deferredDestroyed.Clear())
         lock handleLock (fun () -> handleCleanups.Clear())
         lock resourceLock (fun () -> resourceDestroyers.Clear())
 

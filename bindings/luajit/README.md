@@ -56,8 +56,9 @@ epoch, and are additionally classified by handle kind before any native call
 `tree_item`/`window` parameters accept those kinds). Wrapper validity checks (`M.check`) are local session/epoch/disposed checks;
 explicit `:is_valid()` still performs a read-only native query and retires the
 wrapper when it notices native destruction. Native-only destruction is
-reconciled by typed subtree pruning hooks or by the `App:step` fallback sweep,
-not by a blanket per-call native sweep. Compiled class getter/setter/method
+reconciled by typed subtree pruning hooks or by the periodic `App:step`
+fallback sweep (every 60 steps, not on every frame), not by a blanket per-call
+native sweep. Compiled class getter/setter/method
 closures are indexed at build time, so normal property/method access does not
 normalise keys with `gsub` on every lookup. `TreeItem` objects expose `id`, `text`, `is_valid()` and
 `destroy()`.
@@ -193,7 +194,11 @@ Two audited exceptions:
   `Rtile_view_set_drop_highlight` `-1`, `Rtable_set_cell_text_color` column
   `-1`, `Rtext_editor_add_marker` `to_column` `-1`, `Rtimeline_set_item` track
   `0`). The object API requires a positive index for these parameters; use
-  `raven.raw` directly for sentinel input operations.
+  `raven.raw` directly for sentinel input operations. The one documented tree
+  handle exception is `TreeView:set_drop_highlight(0, ...)`: that parameter
+  accepts `0` as well as `TreeItem`/raw ids because C documents `R_INVALID_ID,
+  0` as removing the highlight; `TreeView.selected_item = 0` and
+  `TreeView:scroll_to_item(0)` still reject `0` locally.
 
 Combo/List handwritten specials are already 1-based (`items`, `selected`,
 `item`, `remove_item`, `scroll_to_item`, `add_item`) and are not converted a
@@ -231,9 +236,9 @@ The LuaJIT binding is **single-state and UI-thread only**:
   stack, including when a handler rebinds its own event and calls `step`/`run`
   or `shutdown`.
 - Registration/unbinding boundaries (`App:on`, `App:off`, `App:on_frame`,
-  widget/window `on_*` setters), `App:window`/`App:window_file` and
-  `App:shutdown` validate that Raven is initialized and running on the UI
-  thread. Calling them off the UI thread or on an uninitialized/closed session
+  widget/window `on_*` setters), live widget/window/tree-item `destroy`,
+  `App:window`/`App:window_file` and `App:shutdown` validate that Raven is
+  initialized and running on the UI thread. Calling them off the UI thread or on an uninitialized/closed session
   raises a Lua error; a refused shutdown leaves the native state and managed
   registries intact. One exception is `App:on_frame(nil)` on a closed App
   that is not pending shutdown, which clears and releases the frame binding and
@@ -255,7 +260,7 @@ The LuaJIT binding is **single-state and UI-thread only**:
   is still non-zero), the App returns to the open state with all bindings and
   wrappers intact and raises `App:shutdown: Raven refused to shut down`.
 - Cross-thread work must go through Raven's raw thread-safe entry points
-  (`Rtask_post`, `Rtask_run_async`, `Rparallel_range`, `Rmap_view_set_tile*`,
+  (`Rtask_post`, `Rtask_run_async`, `Rparallel_for`, `Rmap_view_set_tile*`,
   etc.) and touch Lua/App objects only after marshalling back to the UI thread.
 
 ## Errors and callback failures
@@ -358,9 +363,11 @@ The LuaJIT binding is **single-state and UI-thread only**:
   `return_number(value)` / `return_text(value)` / `return_flag(value)` and
   `fail(message)`. Methods may be called with `:` or `.`; using them after the
   handler returned raises locally without calling Raven. Argument index
-  validation is 1-based and local; a wrong type/out-of-range index or missing
-  argument is reported by Raven, sets the last-error slot, and the getters
-  yield the C default `0`/`""`/`false`. A handler exception logs once, calls
+  validation is 1-based and local: a wrong type, non-integer or non-positive
+  index, or missing getter argument raises locally before any Raven call. A
+  well-formed index beyond `argument_count` is passed to Raven, which reports
+  it in the last-error slot and the getters yield the C default
+  `0`/`""`/`false`. A handler exception logs once, calls
   `Raction_fail` with the message, and stops the script with failure; a
   failed error handler still leaves callback depth balanced and still calls
   `Raction_fail`. `app:on(action, signature, handler)` rejects an invalid
@@ -435,7 +442,7 @@ manifest of the public C entry points known to invoke a Lua callback, with a
 rationale per symbol. `CALLBACK_PUMPS` covers every callback-taking C function
 (validated for exact equality against
 `callback_inventory.callback_taking_functions`, currently 135 functions);
-`INDIRECT_PUMPS` is the checked-in audited list of 124 non-callback entry points
+`INDIRECT_PUMPS` is the checked-in audited list of non-callback entry points
 that synchronously dispatch or destroy their way into callbacks (frame/event
 loops, `Rwait_events`, `Rinject_app_event`, all `Rhost_inject_*` host input and
 `Rhost_window_set_size`, window/widget content replacement/destruction,
@@ -448,17 +455,42 @@ fallback-toast show/hide/clear reporting, drag begin/cancel drop callbacks,
 `Rtext_editor_insert_text`/replace/replace_all/undo/redo,
 `Rfile_browser_set_directory`/select, `Rmap_view_animate_to`,
 `Rtable_end_edit`/edit_cell, script/test helpers, modal dialogs, task/timer
-helpers, etc.); `PUMPS` is their union of 259 symbols. `gen_luajit.validate_pumps`
-fails generation if a manifest symbol is missing from the parsed headers, has
-no rationale, if `CALLBACK_PUMPS` differs from the callback inventory
-(missing or extra non-callback entries), if `CALLBACK_PUMPS` and `INDIRECT_PUMPS`
-overlap, or if `PUMPS` omits/duplicates an entry from either manifest. This
-validates the checked-in manifest against the parsed API and callback
-inventory; it cannot statically prove every arbitrary C call graph, so every
-known public callback-invoking path is listed explicitly and new paths must be
-added with a rationale. (`Rerror_set_callback` is itself callback-taking; any
-API that reports an error may invoke an installed error callback.) In
-`raven/raw.lua` each manifest symbol is wrapped in a `jit.off` Lua pump, and
+helpers, state restore/save, popup/expander/island closing, tree/table
+selection/sort, text-editor completion close, platform window state/focus and
+notch dispatch, and transitive source-audit candidates, etc.); `PUMPS` is their
+union. `gen_luajit.validate_pumps` fails generation if a manifest symbol is
+missing from the parsed headers, has no rationale, if `CALLBACK_PUMPS` differs
+from the callback inventory (missing or extra non-callback entries), if
+`CALLBACK_PUMPS` and `INDIRECT_PUMPS` overlap, or if `PUMPS` omits/duplicates an
+entry from either manifest. `tools/bindgen/test_luajit.py` additionally audits
+Raven's C sources transitively (function call graph to direct callback-field
+invocations, widget class hooks, platform event dispatch and explicit modal/
+layout/paint triggers) and requires every derived public entry point to be in
+`PUMPS`; the process-global raw-only `RerrorCallback` is the one documented
+audit exclusion. The static audit strips comments, strings and full
+preprocessor directive continuations, requires every public API function to
+have a parsed body, and follows callback/event/handler field invocations
+(including `selection_changed`, `accepted`, `cancelled`, `finished` and
+`event_hook`). It is deliberately conservative: it ignores guards such as
+`notify` and literal arguments such as `R_FALSE`, so it over-approximates.
+Public functions that the audit flags only through such a guarded/internal
+path are listed with a source rationale in
+`test_luajit.py::SOURCE_AUDIT_FALSE_POSITIVES` and are not put in `PUMPS`
+(notably hot raw setters that pass `R_FALSE` to a notify-gated helper). The
+test also walks a guard-aware popup-close call graph and rejects any false
+positive that reaches a popup-close sink or a pumped popup-closing entry point
+without crossing a documented callback/subtree guard (regression cases:
+`Rtext_editor_set_zoom` and `Rfile_browser_set_filters` are pumped instead).
+Most manifest rationales describe callbacks that can actually be reached; a
+few entries are kept conservatively where the static audit flags a
+platform/internal path even though the current C implementation has no Lua
+callback there (`Rhost_set_system_dark`, `Rwindow_set_inspector`), and their
+rationales say so. The static audit still cannot prove arbitrary indirect
+calls through arbitrary callbacks; new public callback-invoking paths must
+still be added with a rationale. (`Rerror_set_callback` is itself
+callback-taking; any API that reports an error may invoke an installed error
+callback.) In `raven/raw.lua` each manifest symbol is wrapped in a `jit.off`
+Lua pump, and
 load time verifies that the loaded library exports every pumped symbol before
 returning the module; a missing or older `libraven` fails with a message naming
 the symbol and suggesting a matching build / `RAVEN_LIBRARY`.
@@ -470,7 +502,36 @@ Cleanup is explicit and deterministic:
 
 - Call `widget:destroy()` and `window:close()` / `window:destroy()`; destroyed
   callback registries and wrapper caches are pruned (including implicit content
-  replacement and window close paths).
+  replacement and window close paths). Object-model methods, property setters
+  and special methods that synchronously close popups snapshot the affected
+  window popup subtrees first: `Menu:open`, `DatePicker.open`/`ComboBox.open`,
+  `Widget.visibility`/`rect`, `Expander.expanded`, `Island.expanded`/`expand_for`,
+  `TabView.active`/`add_tab`/`show_tab`, `Switcher.index`,
+  `Carousel:set_page/next/prev`, `DockArea` panel/state methods,
+  `Window:show/hide/focus/maximize/minimize/restore`/`size`, text-editor,
+  table, dock, node-graph, file-browser and other popup-closing entry points.
+  In `test_luajit.py`, the checked-in `POPUP_SNAPSHOT_FUNCTIONS` table in
+  `runtime.lua` is audited against Raven's C call graph: reachable object-model
+  closers must be covered, specials using raw calls must use the shared
+  snapshot path, and table entries must have a live object-API hook (dead
+  entries fail the audit). Internal popup widgets that are not widget children
+  (date calendar, combo list, color panel, completion list) are remembered
+  when observed as window popups (or wrapped) so destroying their owner also
+  prunes closed internal popup wrappers; remembered ids are pruned when stale
+  and cleared on window destroy and app shutdown. Popup snapshots prune only
+  handles confirmed invalid afterwards, so live app-owned popups keep their
+  wrappers and callbacks.
+- Raw-only popup closers not exposed through a typed hook (for example
+  `Rdialog_close`, `Rpopup_close`, `Rwidget_remove_child`, `Rwidget_add_child`,
+  `Rwindow_set_island`, `Rwindow_set_picture_in_picture`,
+  `Rwindow_clear_focus`, `Rset_ui_scale`) have no typed cleanup hook; their
+  stale wrappers are reconciled by the periodic `App:step` fallback sweep
+  (every 60 steps). This list is illustrative, not exhaustive.
+- Owned-window pruning follows cached window wrappers: `Rwindow_set_owner` is
+  raw-only, so an owned window whose wrapper was never created or was garbage
+  collected is not discovered by the owner's typed subtree prune. Its stale
+  wrappers/callbacks are reconciled by the periodic `App:step` fallback sweep
+  (every 60 steps), not immediately.
 - Call `app:shutdown()`, or `app:run()` (which shuts down before returning).
   `app:run()` returns the exit code captured before native `Rshutdown()`, so a
   deferred shutdown inside a frame/action/event callback still reports the

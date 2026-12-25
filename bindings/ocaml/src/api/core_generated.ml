@@ -44,10 +44,20 @@ let is_app_paused () =
   Raw_core.ris_app_paused ()
 
 let inject_app_event event =
-  Raw_core.rinject_app_event (Types.App_event.to_int event)
+  let __popup_snapshots = Internal.snapshot_known_popups () in
+  Fun.protect
+    ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+    (fun () ->
+      Raw_core.rinject_app_event (Types.App_event.to_int event)
+  )
 
 let set_ui_scale scale =
-  Raw_core.rset_ui_scale (scale)
+  let __popup_snapshots = Internal.snapshot_known_popups () in
+  Fun.protect
+    ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+    (fun () ->
+      Raw_core.rset_ui_scale (scale)
+  )
 
 let set_vsync enabled =
   Raw_core.rset_vsync (enabled)

@@ -25,7 +25,7 @@ from bindgen_shared import (
     IDIOMATIC_SKIP,
     BITS_DOMAINS, BITS_RETURN_DOMAINS, bits_domain, bits_return_domain,
     check_nullable_tables,
-    quote, lower_first, local_name, snake, field_name,
+    quote, quote_ocaml_string, lower_first, local_name, snake, field_name,
     idiomatic_name, c_param, is_creator,
     is_output, type_expr, typ_expr, inline_fnptr, ctypes_function,
     callable_type, public_call,
@@ -517,7 +517,7 @@ def emit_types(api):
     for name, kind, value in api.defines:
         if kind == "str":
             w("")
-            w("let %s = %s" % (name.lower(), quote(value)))
+            w("let %s = %s" % (name.lower(), quote_ocaml_string(value)))
         elif name == "R_INVALID_ID":
             w("")
             w("let r_invalid_id : rid = Unsigned.UInt32.max_int")
@@ -1078,6 +1078,12 @@ WRAPPER_BODIES = {
     "Rwidget_clear_children": ["Internal.clear_widget_children parent"],
     "Rwindow_set_content": ["Internal.set_window_content ~window ~widget"],
     "Rtree_view_clear_items": ["Internal.clear_tree_view_items tree_view"],
+    "Rdialog_close": ["Internal.dialog_close widget result"],
+    "Rpopup_close": ["Internal.popup_close widget result"],
+    "Rwindow_close_popups": ["Internal.close_window_popups window"],
+    "Rdock_area_close_panel": [
+        "Internal.dock_area_close_panel ~area ~panel",
+    ],
     "Rfont_destroy": ["Internal.destroy_font font"],
     "Rtexture_destroy": ["Internal.destroy_texture texture"],
     "Rshader_destroy": ["Internal.destroy_shader shader"],
@@ -1089,19 +1095,134 @@ WRAPPER_BODIES = {
     "Rwidget_add_child": [
         'Internal.require_ui_thread "Rwidget_add_child";',
         "let stale = Internal.collect_replaced_children (Internal.widget_raw_rid parent) (Internal.widget_raw_rid child) in",
+        "let popups = Internal.snapshot_popups_of_widget parent @ Internal.snapshot_popups_of_widget child in",
+        "Internal.clear_last_error ();",
         "let rid = Raw_widget.rwidget_add_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) in",
+        'let result = Internal.add_child_result "Rwidget_add_child" rid in',
         "Internal.prune_destroyed_widgets stale;",
-        "if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)",
-        'else Error (Error.last_or "Rwidget_add_child")',
+        "Internal.finish_popup_snapshots popups;",
+        "result",
     ],
     "Rwidget_insert_child": [
         'Internal.require_ui_thread "Rwidget_insert_child";',
         "let stale = Internal.collect_replaced_children (Internal.widget_raw_rid parent) (Internal.widget_raw_rid child) in",
+        "let popups = Internal.snapshot_popups_of_widget parent @ Internal.snapshot_popups_of_widget child in",
+        "Internal.clear_last_error ();",
         "let rid = Raw_widget.rwidget_insert_child ~parent:(Internal.widget_raw_rid parent) ~child:(Internal.widget_raw_rid child) (index) in",
+        'let result = Internal.add_child_result "Rwidget_insert_child" rid in',
         "Internal.prune_destroyed_widgets stale;",
-        "if Internal.is_valid_rid rid then Ok (Internal.widget_of_rid rid)",
-        'else Error (Error.last_or "Rwidget_insert_child")',
+        "Internal.finish_popup_snapshots popups;",
+        "result",
     ],
+}
+
+# Typed wrappers whose native callee can close popups (directly or through
+# callbacks/event dispatch) without going through the handwritten lifecycle
+# wrappers. Each value is an OCaml expression evaluated after the handle
+# guards and before the native call to snapshot the affected popup roots;
+# [render_idiomatic] wraps the call and finishes the snapshot afterwards.
+POPUP_SNAPSHOT_CALLS = {
+    # Global calls that may close popups in every known window.
+    "Rset_ui_scale": "Internal.snapshot_known_popups ()",
+    "Rinject_app_event": "Internal.snapshot_known_popups ()",
+    # Dialogs that pump frames or close existing popups before opening.
+    "Rdialog_run": "Internal.snapshot_known_popups_with_window window",
+    "Rmessage_box": "Internal.snapshot_known_popups_with_window_opt window",
+    # Menus, combo boxes, date pickers and editors that close internal popups.
+    "Rmenu_open": "Internal.snapshot_popups_of_window window",
+    "Rmenu_bar_set_native": "Internal.snapshot_popups_of_widget menu_bar",
+    "Rcombo_box_clear_items": "Internal.snapshot_popups_of_widget combo_box",
+    "Rcombo_box_set_open": "Internal.snapshot_popups_of_widget combo_box",
+    "Rcombo_box_set_editable": "Internal.snapshot_popups_of_widget combo_box",
+    "Rcombo_box_set_searchable": "Internal.snapshot_popups_of_widget combo_box",
+    "Rdate_picker_set_open": "Internal.snapshot_popups_of_widget date_picker",
+    "Rtext_editor_set_text": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_insert_text": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_set_cursor": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_select": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_select_all": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_add_cursor": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_add_selection": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_clear_cursors": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_add_next_occurrence":
+        "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_select_all_occurrences":
+        "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_fold": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_unfold": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_fold_all": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_unfold_all": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_undo": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_redo": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_set_language": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_set_syntax": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_set_zoom": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_set_markdown": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_set_completion": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_show_completions":
+        "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_add_completion": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_add_completion_insert":
+        "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_set_completion_words":
+        "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_set_search": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_find_next": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_find_previous": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_select_match": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_replace": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_replace_all": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_show_find": "Internal.snapshot_popups_of_widget editor",
+    "Rtext_editor_hide_find": "Internal.snapshot_popups_of_widget editor",
+    # Window-level calls that close popups directly.
+    "Rwindow_set_picture_in_picture":
+        "Internal.snapshot_popups_of_window window",
+    "Rwindow_set_size": "Internal.snapshot_popups_of_window window",
+    # Event injection wrappers dispatch callbacks synchronously in C.
+    "Rwindow_inject_mouse_move": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_mouse_button": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_mouse_wheel": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_key": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_text": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_composition": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_drag": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_drag_end": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_back": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_mouse_move": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_mouse_button": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_mouse_wheel": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_mouse_leave": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_key": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_text": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_composition": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_focus": "Internal.snapshot_popups_of_window window",
+    "Rhost_inject_close": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_touch": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_pen": "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_trackpad_gesture":
+        "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_trackpad_scroll":
+        "Internal.snapshot_popups_of_window window",
+    "Rwindow_inject_trackpad_scroll_end":
+        "Internal.snapshot_popups_of_window window",
+    # Typed test helpers that dispatch clicks, keys, drags or pump frames.
+    "Rtest_click": "Internal.snapshot_popups_of_widget widget",
+    "Rtest_double_click": "Internal.snapshot_popups_of_widget widget",
+    "Rtest_right_click": "Internal.snapshot_popups_of_widget widget",
+    "Rtest_click_at": "Internal.snapshot_popups_of_target target",
+    "Rtest_hover": "Internal.snapshot_popups_of_widget widget",
+    "Rtest_hover_at": "Internal.snapshot_popups_of_target target",
+    "Rtest_drag": "Internal.snapshot_popups_of_widget widget",
+    "Rtest_drag_to":
+        "Internal.snapshot_popups_of_widget from @ Internal.snapshot_popups_of_widget to_",
+    "Rtest_scroll": "Internal.snapshot_popups_of_widget widget",
+    "Rtest_key": "Internal.snapshot_popups_of_target target",
+    "Rtest_type_text": "Internal.snapshot_popups_of_target target",
+    "Rtest_tap": "Internal.snapshot_popups_of_widget widget",
+    "Rtest_swipe": "Internal.snapshot_popups_of_widget widget",
+    "Rtest_pump": "Internal.snapshot_known_popups ()",
+    "Rtest_settle": "Internal.snapshot_known_popups ()",
+    "Rtest_run_script": "Internal.snapshot_known_popups ()",
 }
 
 
@@ -1781,6 +1902,7 @@ def idiomatic_function(api, file, f):
         "optional": optional,
         "handle": return_handle(f) if f.ret == "Rid" else None,
         "body": WRAPPER_BODIES.get(f.name),
+        "popup_snapshot": POPUP_SNAPSHOT_CALLS.get(f.name),
         "doc": f.doc,
     }
 
@@ -1801,6 +1923,7 @@ def render_idiomatic(api, f, wrapper):
     body = []
     results = wrapper["results"]
     custom_body = wrapper.get("body")
+    track_window = wrapper["handle"] == "window"
     if custom_body is not None:
         if len(custom_body) == 1:
             body.append("  " + custom_body[0])
@@ -1815,13 +1938,19 @@ def render_idiomatic(api, f, wrapper):
         if wrapper["create"]:
             body.append("  let rid = %s in" % call)
             body.append("  if Internal.is_valid_rid rid then")
-            body.append("    Ok (Internal.%s_of_rid rid)" % wrapper["handle"])
+            if track_window:
+                body.append("    Ok (Internal.window_of_rid (Internal.track_window_rid rid))")
+            else:
+                body.append("    Ok (Internal.%s_of_rid rid)" % wrapper["handle"])
             body.append("  else Error (Error.last_or %s)"
                         % quote(f.name))
         elif wrapper["optional"]:
             body.append("  let rid = %s in" % call)
             body.append("  if Internal.is_valid_rid rid then")
-            body.append("    Some (Internal.%s_of_rid rid)" % wrapper["handle"])
+            if track_window:
+                body.append("    Some (Internal.window_of_rid (Internal.track_window_rid rid))")
+            else:
+                body.append("    Some (Internal.%s_of_rid rid)" % wrapper["handle"])
             body.append("  else None")
         elif all(conversions[i] == results[i][0] for i in range(len(results))):
             body.append("  " + call)
@@ -1839,6 +1968,29 @@ def render_idiomatic(api, f, wrapper):
                                     names[i], conversions[i])
                 converted.append("(%s)" % conversion)
             body.append("  " + ("(%s)" % ", ".join(converted)))
+    snapshot = wrapper.get("popup_snapshot")
+    if snapshot is not None:
+        indented = ["    " + line for line in body]
+        body = [
+            "  let __popup_snapshots = %s in" % snapshot,
+            "  Fun.protect",
+            "    ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)",
+            "    (fun () ->",
+        ] + indented + ["  )"]
+    notes = []
+    for parameter, itype, label in params:
+        local = label or parameter
+        if itype == "Types.window":
+            notes.append(
+                "  let () = Internal.note_window_raw "
+                "(Internal.window_raw_rid %s) in" % local)
+        elif itype == "Types.window option":
+            notes.append(
+                "  let () = match %s with None -> () | Some value -> "
+                "Internal.note_window_raw (Internal.window_raw_rid value) in"
+                % local)
+    if notes:
+        body = notes + body
     pre = ["  " + line for line in wrapper.get("pre", [])]
     guards = wrapper["guards"]
     if not guards:

@@ -145,7 +145,7 @@ val rtab_view_set_changed_callback : rid -> r_tab_changed_callback option -> uni
     icon and a close button (a middle click closes too), shrinking when
     they do not fit, no slide between pages. XML: Documents="true".
 *)
-val rtab_view_set_documents : rid -> int -> unit
+val rtab_view_set_documents : rid -> bool -> unit
 
 val rtab_view_get_tab_count : rid -> int
 

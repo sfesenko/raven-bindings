@@ -2,7 +2,9 @@
 
 import contextlib
 import os
+import re
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -108,6 +110,176 @@ class EventInventoryTest(unittest.TestCase):
 
     def test_typed_elsewhere_is_exact(self):
         self.assertEqual(gen_fsharp.FS_TYPED_ELSEWHERE, TYPED_ELSEWHERE)
+
+    def test_typed_elsewhere_source_validation_accepts_current_sources(self):
+        gen_fsharp.validate_typed_elsewhere()
+
+    def test_typed_elsewhere_validation_rejects_missing_wrapper_and_raw_call(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = os.path.join(root, "src", "Fake.fs")
+            os.makedirs(os.path.dirname(source), exist_ok=True)
+            entry = {"Rfile_open_async":
+                     "DeviceFiles.openFileAsync in src/Fake.fs"}
+            with mock.patch.object(
+                    gen_fsharp, "FS_TYPED_ELSEWHERE", entry):
+                with open(source, "w", encoding="utf-8") as handle:
+                    handle.write(
+                        "module DeviceFiles\n"
+                        "let openFileAsync desc = 0\n")
+                with self.assertRaisesRegex(
+                        ValueError,
+                        "Rfile_open_async does not call raw Rfile_open_async"):
+                    gen_fsharp.validate_typed_elsewhere(root)
+                with open(source, "w", encoding="utf-8") as handle:
+                    handle.write(
+                        "module DeviceFiles\n"
+                        "let somethingElse desc = R.Rfile_open_async(desc, 0, 0)\n")
+                with self.assertRaisesRegex(
+                        ValueError,
+                        "Rfile_open_async names missing handwritten wrapper openFileAsync"):
+                    gen_fsharp.validate_typed_elsewhere(root)
+                with self.assertRaisesRegex(
+                        ValueError,
+                        "references missing handwritten source src/Absent.fs"):
+                    with mock.patch.object(
+                            gen_fsharp, "FS_TYPED_ELSEWHERE",
+                            {"Rfile_open_async":
+                             "DeviceFiles.openFileAsync in src/Absent.fs"}):
+                        gen_fsharp.validate_typed_elsewhere(root)
+
+    def test_typed_elsewhere_ignores_comments_strings_and_wrong_scope(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = os.path.join(root, "src", "Fake.fs")
+            os.makedirs(os.path.dirname(source), exist_ok=True)
+            entry = {"Rfile_open_async":
+                     "DeviceFiles.openFileAsync in src/Fake.fs"}
+            cases = [
+                ("nested-block-commented wrapper",
+                 "(* outer (* inner *) \n"
+                 "module DeviceFiles\n"
+                 "let openFileAsync desc = R.Rfile_open_async(desc, 0, 0) \n"
+                 "*)\n"),
+                ("line-commented wrapper",
+                 "module DeviceFiles\n"
+                 "// let openFileAsync desc = R.Rfile_open_async(desc, 0, 0)\n"),
+                ("raw call only in string literal",
+                 'module DeviceFiles\n'
+                 'let openFileAsync desc = "R.Rfile_open_async(desc, 0, 0)"\n'),
+                ("raw call only in char/comment",
+                 "module DeviceFiles\n"
+                 "let openFileAsync desc = (* R.Rfile_open_async *) 0\n"),
+                ("wrong-module wrapper",
+                 "module Wrong\n"
+                 "let openFileAsync desc = R.Rfile_open_async(desc, 0, 0)\n"),
+                ("raw only in unrelated function",
+                 "module DeviceFiles\n"
+                 "let other desc = R.Rfile_open_async(desc, 0, 0)\n"
+                 "let openFileAsync desc = 0\n"),
+                ("dotted-module spoof",
+                 "module Evil.DeviceFiles =\n"
+                 "    let openFileAsync desc = R.Rfile_open_async(desc, 0, 0)\n"),
+                ("parameter shadows top-level helper",
+                 "module DeviceFiles\n"
+                 "let private helper desc = R.Rfile_open_async(desc, 0, 0)\n"
+                 "let openFileAsync helper = helper 0\n"),
+                ("local let shadows top-level helper",
+                 "module DeviceFiles\n"
+                 "let private helper desc = R.Rfile_open_async(desc, 0, 0)\n"
+                 "let openFileAsync desc =\n"
+                 "    let helper = desc\n"
+                 "    helper 0\n"),
+                ("lambda parameter shadows top-level helper",
+                 "module DeviceFiles\n"
+                 "let private helper desc = R.Rfile_open_async(desc, 0, 0)\n"
+                 "let openFileAsync desc =\n"
+                 "    (fun helper -> helper desc) 0\n"),
+            ]
+            with mock.patch.object(gen_fsharp, "FS_TYPED_ELSEWHERE", entry):
+                for label, content in cases:
+                    with self.subTest(case=label):
+                        with open(source, "w", encoding="utf-8") as handle:
+                            handle.write(content)
+                        with self.assertRaisesRegex(
+                                ValueError,
+                                "names missing handwritten wrapper|does not call raw"):
+                            gen_fsharp.validate_typed_elsewhere(root)
+            # The same wrapper through a used helper reaches the raw call.
+            with mock.patch.object(gen_fsharp, "FS_TYPED_ELSEWHERE", entry):
+                with open(source, "w", encoding="utf-8") as handle:
+                    handle.write(
+                        "module DeviceFiles\n"
+                        "let private helper desc =\n"
+                        "    R.Rfile_open_async(desc, 0, 0)\n"
+                        "let openFileAsync desc =\n"
+                        "    helper desc\n")
+                gen_fsharp.validate_typed_elsewhere(root)
+            with mock.patch.object(
+                    gen_fsharp, "FS_TYPED_ELSEWHERE",
+                    {"Rfile_open_async": "A.B.openFileAsync in src/Fake.fs"}):
+                with open(source, "w", encoding="utf-8") as handle:
+                    handle.write(
+                        "module A.B =\n"
+                        "    let openFileAsync desc =\n"
+                        "        R.Rfile_open_async(desc, 0, 0)\n")
+                gen_fsharp.validate_typed_elsewhere(root)
+
+    def test_typed_elsewhere_rejects_deleted_real_wrapper_through_inventory(self):
+        missing = {"Rfile_open_async":
+                   "DeviceFiles.missingWrapper in src/Api.fs"}
+        with mock.patch.object(gen_fsharp, "FS_TYPED_ELSEWHERE", missing):
+            with self.assertRaisesRegex(
+                    ValueError, "names missing handwritten wrapper missingWrapper"):
+                gen_fsharp.validate_event_inventory(self.api)
+            with self.assertRaisesRegex(
+                    ValueError, "names missing handwritten wrapper missingWrapper"):
+                gen_fsharp.generate(self.api)
+
+    def test_event_slots_include_callback_setter_identity(self):
+        text = gen_fsharp.emit_events(self.api)
+        expected = [
+            entry["key"] + "|" + entry["setter"]
+            for entry in gen_fsharp.FS_EVENTS
+        ]
+        self.assertEqual(len(expected), len(set(expected)))
+        self.assertIn(
+            'EventTokens.rebind webView "event|Rsystem_web_view_set_event_callback" token',
+            text)
+        self.assertIn(
+            'EventTokens.rebind widget "event|Rwidget_set_event_callback" token',
+            text)
+        # Every rebind/isCurrent/remove/attach line uses the full slot key
+        # (event name plus raw setter) for its parameter; no bare event key
+        # remains in any token operation.
+        token_ops = re.compile(
+            r"(?:rebind|isCurrent|remove|attach)\b")
+        seen = {slot: 0 for slot in expected}
+        for line in text.splitlines():
+            if not token_ops.search(line) or "token" not in line:
+                continue
+            if "let " in line.split("rebind", 1)[0] and "=" in line:
+                continue
+            slot_match = re.search(r'"([^"]+)"', line)
+            if slot_match is None:
+                continue
+            slot = slot_match.group(1)
+            self.assertIn(slot, expected, "bare or unknown slot in: %s" % line)
+            if slot in seen:
+                seen[slot] += 1
+        for slot in expected:
+            self.assertEqual(
+                seen[slot], 4,
+                "expected rebind/isCurrent/remove/attach for %s, saw %d"
+                % (slot, seen[slot]))
+        self.assertIn(
+            "Raven.DestroyImpl.collectWindowCloseSnapshot window.Value", text)
+        self.assertIn(
+            "Raven.DestroyImpl.collectWidgetCloseSnapshot content", text)
+        self.assertIn(
+            "Raven.DestroyImpl.deferCloseSnapshots [ before; after ]", text)
+        self.assertIn(
+            "Raven.DockCloseImpl.register dockArea handler",
+            text)
+        self.assertIn("Raven.DockCloseImpl.uninstall dockArea token", text)
 
     def test_callback_fields_exact(self):
         self.assertEqual(gen_fsharp.FS_CALLBACK_FIELDS, CALLBACK_FIELDS)

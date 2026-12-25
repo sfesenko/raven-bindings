@@ -116,7 +116,7 @@ let document_create_window document =
   else
     let rid = Raw_xml.rxml_document_create_window (Internal.document_raw_rid document) in
     if Internal.is_valid_rid rid then
-      Ok (Internal.window_of_rid rid)
+      Ok (Internal.window_of_rid (Internal.track_window_rid rid))
     else Error (Error.last_or "Rxml_document_create_window")
 
 let node_is_valid node =

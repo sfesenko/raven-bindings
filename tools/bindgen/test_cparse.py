@@ -318,6 +318,246 @@ RAVEN_API int Rdemo_get(void);
         self.assertEqual(defines["R_DEMO_SUM"], ("int", 3))
         self.assertEqual([f.name for f in api.functions], ["Rdemo_get"])
 
+    def test_conditional_uses_macro_values_not_definition(self):
+        cases = [
+            ("zero", 0, 0, 0, 0),
+            ("nonzero", 2, 1, 1, 1),
+        ]
+        for label, level, feature, level_branch, feature_branch in cases:
+            with self.subTest(case=label):
+                header = (
+                    '#define RAVEN_API_VERSION "0.3"\n'
+                    '#define RAVEN_LEVEL %d\n'
+                    '#define RAVEN_FEATURE %d\n'
+                    '#if RAVEN_LEVEL >= 1\n'
+                    '#define R_DEMO_LEVEL_BRANCH 1\n'
+                    '#else\n'
+                    '#define R_DEMO_LEVEL_BRANCH 0\n'
+                    '#endif\n'
+                    '#if RAVEN_FEATURE\n'
+                    '#define R_DEMO_FEATURE_BRANCH 1\n'
+                    '#else\n'
+                    '#define R_DEMO_FEATURE_BRANCH 0\n'
+                    '#endif\n'
+                    'RAVEN_API int Rdemo_get(void);\n'
+                    % (level, feature))
+                include_dir = self.make_fixture({"raven_demo.h": header})
+                api = cparse.parse(include_dir)
+                defines = {name: (kind, value) for name, kind, value in api.defines}
+                self.assertEqual(defines["R_DEMO_LEVEL_BRANCH"],
+                                 ("int", level_branch))
+                self.assertEqual(defines["R_DEMO_FEATURE_BRANCH"],
+                                 ("int", feature_branch))
+
+    def test_conditional_macro_expressions_casts_and_dependencies(self):
+        header = '''#define RAVEN_API_VERSION "0.3"
+#define RAVEN_BASE 2
+#define RAVEN_LEVEL (((int)RAVEN_BASE + 1) * 2 - 1)
+#define RAVEN_FEATURE (RAVEN_BASE - 1)
+#if RAVEN_LEVEL == 5 && RAVEN_FEATURE && ((1 << 3) == 8)
+#define R_DEMO_SELECTED 42
+#else
+#define R_DEMO_SELECTED 0
+#endif
+#if (RAVEN_LEVEL > 0 ? RAVEN_FEATURE : 0)
+#define R_DEMO_TERNARY 1
+#else
+#define R_DEMO_TERNARY 0
+#endif
+RAVEN_API int Rdemo_get(void);
+'''
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        defines = {name: (kind, value) for name, kind, value in api.defines}
+        self.assertEqual(defines["RAVEN_LEVEL"], ("int", 5))
+        self.assertEqual(defines["R_DEMO_SELECTED"], ("int", 42))
+        self.assertEqual(defines["R_DEMO_TERNARY"], ("int", 1))
+
+    def test_conditional_elif_selection(self):
+        for level, expected in ((2, 2), (1, 1), (0, 0)):
+            with self.subTest(level=level):
+                header = (
+                    '#define RAVEN_API_VERSION "0.3"\n'
+                    '#define RAVEN_LEVEL %d\n'
+                    '#if RAVEN_LEVEL >= 2\n'
+                    '#define R_DEMO_BRANCH 2\n'
+                    '#elif RAVEN_LEVEL >= 1\n'
+                    '#define R_DEMO_BRANCH 1\n'
+                    '#else\n'
+                    '#define R_DEMO_BRANCH 0\n'
+                    '#endif\n'
+                    'RAVEN_API int Rdemo_get(void);\n'
+                    % level)
+                include_dir = self.make_fixture({"raven_demo.h": header})
+                api = cparse.parse(include_dir)
+                defines = {name: (kind, value) for name, kind, value in api.defines}
+                self.assertEqual(defines["R_DEMO_BRANCH"], ("int", expected))
+
+    def test_conditional_defined_ifdef_undef_and_redefinition(self):
+        header = '''#define RAVEN_API_VERSION "0.3"
+#define RAVEN_FEATURE 0
+#if defined(RAVEN_FEATURE)
+#define R_DEMO_DEFINED 1
+#else
+#define R_DEMO_DEFINED 0
+#endif
+#if defined RAVEN_FEATURE
+#define R_DEMO_DEFINED_NO_PARENS 1
+#else
+#define R_DEMO_DEFINED_NO_PARENS 0
+#endif
+#ifdef RAVEN_FEATURE
+#define R_DEMO_IFDEF 1
+#else
+#define R_DEMO_IFDEF 0
+#endif
+#ifndef RAVEN_FEATURE
+#define R_DEMO_IFNDEF 1
+#else
+#define R_DEMO_IFNDEF 0
+#endif
+#define RAVEN_FLAG 1
+#if RAVEN_FLAG
+#define R_DEMO_BEFORE_UNDEF 1
+#else
+#define R_DEMO_BEFORE_UNDEF 0
+#endif
+#undef RAVEN_FLAG
+#if RAVEN_FLAG
+#define R_DEMO_AFTER_UNDEF 1
+#else
+#define R_DEMO_AFTER_UNDEF 0
+#endif
+#if defined(RAVEN_FLAG)
+#define R_DEMO_DEFINED_AFTER_UNDEF 1
+#else
+#define R_DEMO_DEFINED_AFTER_UNDEF 0
+#endif
+#define RAVEN_FLAG 0
+#define RAVEN_FLAG 2
+#if RAVEN_FLAG == 2
+#define R_DEMO_REDEFINED 1
+#else
+#define R_DEMO_REDEFINED 0
+#endif
+RAVEN_API int Rdemo_get(void);
+'''
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        defines = {name: (kind, value) for name, kind, value in api.defines}
+        self.assertEqual(defines["R_DEMO_DEFINED"], ("int", 1))
+        self.assertEqual(defines["R_DEMO_DEFINED_NO_PARENS"], ("int", 1))
+        self.assertEqual(defines["R_DEMO_IFDEF"], ("int", 1))
+        self.assertEqual(defines["R_DEMO_IFNDEF"], ("int", 0))
+        self.assertEqual(defines["R_DEMO_BEFORE_UNDEF"], ("int", 1))
+        self.assertEqual(defines["R_DEMO_AFTER_UNDEF"], ("int", 0))
+        self.assertEqual(defines["R_DEMO_DEFINED_AFTER_UNDEF"], ("int", 0))
+        self.assertEqual(defines["R_DEMO_REDEFINED"], ("int", 1))
+
+    def test_crlf_conditional_macro_values(self):
+        header = ('#define RAVEN_API_VERSION "0.3"\r\n'
+                  '#define RAVEN_LEVEL 0\r\n'
+                  '#if RAVEN_LEVEL >= \\\r\n 1\r\n'
+                  '#define R_DEMO_BRANCH 1\r\n'
+                  '#else\r\n'
+                  '#define R_DEMO_BRANCH 0\r\n'
+                  '#endif\r\n'
+                  'RAVEN_API int Rdemo_get(void);\r\n')
+        include_dir = self.make_fixture({})
+        path = os.path.join(include_dir, "raven", "raven_demo.h")
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(header)
+        write(os.path.join(include_dir, "Raven.h"),
+              '#include "raven/raven_demo.h"\n')
+        api = cparse.parse(include_dir)
+        defines = {name: (kind, value) for name, kind, value in api.defines}
+        self.assertEqual(defines["R_DEMO_BRANCH"], ("int", 0))
+        self.assertEqual([f.name for f in api.functions], ["Rdemo_get"])
+
+    def test_conditional_rejects_non_integer_macro_values(self):
+        cases = [
+            ("string", '#define RAVEN_VALUE "1"\n'),
+            ("empty", '#define RAVEN_VALUE\n'),
+            ("function_like", '#define RAVEN_VALUE(x) ((x) + 1)\n'),
+        ]
+        for label, definition in cases:
+            with self.subTest(case=label):
+                header = (
+                    '#define RAVEN_API_VERSION "0.3"\n'
+                    + definition
+                    + '#if RAVEN_VALUE\n'
+                    '#define R_DEMO_BRANCH 1\n'
+                    '#endif\n'
+                    'RAVEN_API int Rdemo_get(void);\n')
+                include_dir = self.make_fixture({"raven_demo.h": header})
+                with self.assertRaisesRegex(
+                        ValueError,
+                        r"raven_demo\.h.*unsupported conditional.*RAVEN_VALUE"):
+                    cparse.parse(include_dir)
+
+    def test_string_macro_continuations(self):
+        cases = [
+            ("lf", '#define R_DEMO_PATH "http://example.com/\\\npath"\n'),
+            ("crlf", '#define R_DEMO_PATH "http://example.com/\\\r\npath"\r\n'),
+        ]
+        for label, definition in cases:
+            with self.subTest(case=label):
+                header = (
+                    '#define RAVEN_API_VERSION "0.3"\n'
+                    + definition
+                    + 'RAVEN_API int Rdemo_get(void);\n')
+                include_dir = self.make_fixture({})
+                path = os.path.join(include_dir, "raven", "raven_demo.h")
+                with open(path, "w", encoding="utf-8", newline="") as handle:
+                    handle.write(header)
+                write(os.path.join(include_dir, "Raven.h"),
+                      '#include "raven/raven_demo.h"\n')
+                api = cparse.parse(include_dir)
+                defines = {name: (kind, value)
+                           for name, kind, value in api.defines}
+                self.assertEqual(defines["R_DEMO_PATH"],
+                                 ("str", "http://example.com/path"))
+
+    def test_string_macro_escapes_hex_octal_and_concatenation(self):
+        header = r'''#define RAVEN_API_VERSION "0.3"
+#define R_DEMO_ESC "a\"b\\c\'d\?e\n\t\r\a\b\f\v"
+#define R_DEMO_HEX "\x41\x42"
+#define R_DEMO_OCT "\101\102"
+#define R_DEMO_MIXED "\x41\102Z"
+#define R_DEMO_CONCAT "hello " "world"
+#define R_DEMO_CONCAT_COMMENT "a" /* gap */ "b"
+RAVEN_API int Rdemo_get(void);
+'''
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        defines = {name: (kind, value) for name, kind, value in api.defines}
+        self.assertEqual(defines["R_DEMO_ESC"],
+                         ("str", 'a"b\\c\'d?e\n\t\r\a\b\f\v'))
+        self.assertEqual(defines["R_DEMO_HEX"], ("str", "AB"))
+        self.assertEqual(defines["R_DEMO_OCT"], ("str", "AB"))
+        self.assertEqual(defines["R_DEMO_MIXED"], ("str", "ABZ"))
+        self.assertEqual(defines["R_DEMO_CONCAT"], ("str", "hello world"))
+        self.assertEqual(defines["R_DEMO_CONCAT_COMMENT"], ("str", "ab"))
+
+    def test_malformed_string_macros_fail_clearly(self):
+        cases = [
+            ("unknown_escape", r'"bad \q escape"', "unsupported escape"),
+            ("bad_hex", r'"bad \x escape"', "malformed hex escape"),
+            ("unterminated", '"unterminated', "malformed string macro"),
+            ("trailing_token", '"a" garbage', "malformed string macro"),
+        ]
+        for label, value, pattern in cases:
+            with self.subTest(case=label):
+                header = (
+                    '#define RAVEN_API_VERSION "0.3"\n'
+                    '#define R_DEMO_BAD %s\n'
+                    'RAVEN_API int Rdemo_get(void);\n' % value)
+                include_dir = self.make_fixture({"raven_demo.h": header})
+                with self.assertRaisesRegex(
+                        ValueError,
+                        r"raven_demo\.h.*%s.*R_DEMO_BAD" % pattern):
+                    cparse.parse(include_dir)
+
     def test_cplusplus_scaffold_and_include_guard(self):
         header = '''#ifndef RAVEN_DEMO_H
 #define RAVEN_DEMO_H
@@ -576,6 +816,382 @@ RAVEN_API int Rdemo_get(void);
         kind, detail = info
         self.assertEqual((kind, detail), ("scalar", "int"))
         self.assertEqual(cparse.doc_lines("a\n@param x b"), ["a", "x b"])
+
+    def test_phase2_splicing_before_comments_and_declarations(self):
+        version = '#define RAVEN_API_VERSION "0.3"\n'
+        cases = {
+            "line_comment_formed_by_splice": (
+                version
+                + '/\\\n/ RAVEN_API int Rhidden(void);\n'
+                + 'RAVEN_API int Rkept(void);\n',
+                ["Rkept"], {}),
+            "block_comment_closed_by_splice": (
+                version
+                + '/* comment *\\\n/ RAVEN_API int Rkept(void);\n',
+                ["Rkept"], {}),
+            "macro_string_comment_splice": (
+                version
+                + '#define S "a" /* c \\\ncontinued */ "b"\n'
+                + 'RAVEN_API int Rdemo_get(void);\n',
+                ["Rdemo_get"], {"S": ("str", "ab")}),
+            "identifier_splice_function": (
+                version
+                + 'RAVEN_API int Rde\\\nmo_get(void);\n',
+                ["Rdemo_get"], {}),
+            "identifier_splice_field": (
+                version
+                + 'typedef struct RPoint {\n'
+                + '    int tit\\\nle;\n'
+                + '} RPoint;\n'
+                + 'RAVEN_API int Rdemo_get(void);\n',
+                ["Rdemo_get"], {"__field__": ("int", "title")}),
+        }
+        for label, (header, expected_functions, expected_defines) in cases.items():
+            with self.subTest(case=label):
+                include_dir = self.make_fixture({"raven_demo.h": header})
+                api = cparse.parse(include_dir)
+                self.assertEqual([f.name for f in api.functions],
+                                 expected_functions)
+                defines = {name: (kind, value)
+                           for name, kind, value in api.defines}
+                for name, expected in expected_defines.items():
+                    if name == "__field__":
+                        field = api.struct("RPoint").fields[0]
+                        self.assertEqual((field.ctype, field.name), expected)
+                    else:
+                        self.assertEqual(defines[name], expected)
+
+    def test_phase2_splicing_preserves_original_locations(self):
+        header = (
+            '#define RAVEN_API_VERSION "0.3"\n'
+            'RAVEN_API int Rde\\\nmo_get(void);\n'
+            'RAVEN_API int Rplain(void);\n')
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        self.assertEqual(api.function("Rdemo_get").location,
+                         cparse.Location("raven_demo.h", 2, 1))
+        self.assertEqual(api.function("Rplain").location,
+                         cparse.Location("raven_demo.h", 4, 1))
+
+    def test_conditionals_short_circuit_and_skip_semantics(self):
+        header = '''#define RAVEN_API_VERSION "0.3"
+#if 0 && (1 / 0)
+#define R_DEMO_AND 1
+#else
+#define R_DEMO_AND 0
+#endif
+#if 1 || (1 / 0)
+#define R_DEMO_OR 1
+#else
+#define R_DEMO_OR 0
+#endif
+#if 0 ? (1 / 0) : 2
+#define R_DEMO_TERNARY 1
+#else
+#define R_DEMO_TERNARY 0
+#endif
+RAVEN_API int Rdemo_get(void);
+'''
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        defines = {name: (kind, value) for name, kind, value in api.defines}
+        self.assertEqual(defines["R_DEMO_AND"], ("int", 0))
+        self.assertEqual(defines["R_DEMO_OR"], ("int", 1))
+        self.assertEqual(defines["R_DEMO_TERNARY"], ("int", 1))
+        with self.assertRaisesRegex(
+                ValueError, r"raven_demo\.h.*unsupported conditional"):
+            cparse.parse(self.make_fixture({"raven_demo.h": (
+                '#define RAVEN_API_VERSION "0.3"\n'
+                '#if 0 && (1 +)\n'
+                '#endif\n'
+                'RAVEN_API int Rdemo_get(void);\n')}))
+        with self.assertRaisesRegex(
+                ValueError, r"raven_demo\.h.*unknown macro 'NEVER_DEFINED'"):
+            cparse.parse(self.make_fixture({"raven_demo.h": (
+                '#define RAVEN_API_VERSION "0.3"\n'
+                '#if 0 && NEVER_DEFINED\n'
+                '#endif\n'
+                'RAVEN_API int Rdemo_get(void);\n')}))
+
+        with self.assertRaisesRegex(
+                ValueError, r"string macro 'R_DEMO_STRING'.*not an integer constant"):
+            cparse.parse(self.make_fixture({"raven_demo.h": (
+                '#define RAVEN_API_VERSION "0.3"\n'
+                '#define R_DEMO_STRING "text"\n'
+                '#if 0 && R_DEMO_STRING\n'
+                '#endif\n'
+                'RAVEN_API int Rdemo_get(void);\n')}))
+        with self.assertRaisesRegex(
+                ValueError, r"string macro 'R_DEMO_STRING_ALIAS'.*not an integer constant"):
+            cparse.parse(self.make_fixture({"raven_demo.h": (
+                '#define RAVEN_API_VERSION "0.3"\n'
+                '#define R_DEMO_STRING "text"\n'
+                '#define R_DEMO_STRING_ALIAS R_DEMO_STRING\n'
+                '#if 0 && R_DEMO_STRING_ALIAS\n'
+                '#endif\n'
+                'RAVEN_API int Rdemo_get(void);\n')}))
+
+    def test_condition_integer_semantics_suffixes_casts_and_errors(self):
+        self.assertEqual(cparse.evaluate("-7 % 3", {}), -1)
+        self.assertEqual(cparse.evaluate("7 % -3", {}), 1)
+        self.assertEqual(cparse.evaluate("-7 / 3", {}), -2)
+        self.assertEqual(cparse.evaluate("7 / -3", {}), -2)
+        self.assertEqual(cparse.evaluate("(1L << 60) / 3", {}),
+                         384307168202282325)
+        self.assertEqual(cparse.evaluate("1U - 2U > 0", {}), 1)
+        self.assertEqual(cparse.evaluate("1U - 2 > 0", {}), 1)
+        self.assertEqual(cparse.evaluate("(unsigned)-1 > 0", {}), 1)
+        self.assertEqual(cparse.evaluate("~0U", {}), 0xFFFFFFFF)
+        self.assertEqual(cparse.evaluate("1UL - 2UL > 0", {}), 1)
+        self.assertEqual(cparse.evaluate("1ULL - 2ULL > 0", {}), 1)
+        self.assertEqual(cparse.evaluate("(uint32_t)-1", {}), 0xFFFFFFFF)
+        self.assertEqual(cparse.evaluate("(int)0xFFFFFFFF", {}), -1)
+        # LP64 casts truncate to the named width.
+        self.assertEqual(cparse.evaluate("(uint8_t)300", {}), 44)
+        self.assertEqual(cparse.evaluate("(int8_t)200", {}), -56)
+        self.assertEqual(cparse.evaluate("(uint16_t)70000", {}), 4464)
+        self.assertEqual(cparse.evaluate("(unsigned short)-1", {}), 65535)
+        self.assertEqual(cparse.evaluate("(signed char)-1", {}), -1)
+        self.assertEqual(cparse.evaluate("(unsigned char)256", {}), 0)
+        self.assertEqual(cparse.evaluate("(short)32767", {}), 32767)
+        self.assertEqual(cparse.evaluate("(unsigned short)65535", {}), 65535)
+        self.assertEqual(cparse.evaluate("(long)-1", {}), -1)
+        self.assertEqual(cparse.evaluate("(unsigned long)-1", {}), 0xFFFFFFFFFFFFFFFF)
+        self.assertEqual(cparse.evaluate("(long long)0x7FFFFFFF + 1", {}),
+                         2147483648)
+        self.assertEqual(cparse.evaluate("(int64_t)-1", {}), -1)
+        self.assertEqual(cparse.evaluate("(uint64_t)-1", {}), 0xFFFFFFFFFFFFFFFF)
+        # Integer promotions and 64-bit long/long long literals.
+        self.assertEqual(cparse.evaluate("(char)127 << 1", {}), 254)
+        self.assertEqual(cparse.evaluate("(short)32767 << 1", {}), 65534)
+        self.assertEqual(cparse.evaluate("1L << 31 > 0", {}), 1)
+        self.assertEqual(cparse.evaluate("1LL << 31 > 0", {}), 1)
+        self.assertEqual(cparse.evaluate("(unsigned short)65535 + 1", {}), 65536)
+        # Usual arithmetic conversions: signed 64 represents unsigned 32.
+        self.assertEqual(cparse.evaluate("1L - 2U > 0", {}), 0)
+        self.assertEqual(cparse.evaluate("1UL - 2U > 0", {}), 1)
+        for expr, pattern in (
+                ("(1 << 2000) / 1", r"shift count 2000 out of range"),
+                ("1 << 60", r"shift count 60 out of range for 32-bit type"),
+                ("1U << 32", r"shift count 32 out of range for 32-bit type"),
+                ("08", r"invalid integer literal '08'"),
+                ("1 << -1", r"shift count -1 out of range")):
+            with self.subTest(expr=expr):
+                with self.assertRaisesRegex(ValueError, pattern) as caught:
+                    cparse.evaluate(expr, {})
+                self.assertIsInstance(caught.exception, ValueError)
+        header = (
+            '#define RAVEN_API_VERSION "0.3"\n'
+            '#if 08\n'
+            '#endif\n'
+            'RAVEN_API int Rdemo_get(void);\n')
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        with self.assertRaisesRegex(
+                ValueError,
+                r"raven_demo\.h.*unsupported conditional.*invalid integer"):
+            cparse.parse(include_dir)
+        header = (
+            '#define RAVEN_API_VERSION "0.3"\n'
+            '#define R_DEMO_BAD 08\n'
+            'RAVEN_API int Rdemo_get(void);\n')
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        with self.assertRaisesRegex(
+                ValueError,
+                r"raven_demo\.h.*cannot evaluate macro 'R_DEMO_BAD'.*invalid integer"):
+            cparse.parse(include_dir)
+
+    def test_lp64_base_aware_integer_literal_typing(self):
+        self.assertEqual(cparse.evaluate("~0xFFFFFFFF", {}), 0)
+        self.assertEqual(cparse.evaluate("0xFFFFFFFF == -1", {}), 1)
+        self.assertEqual(cparse.evaluate("0xFFFFFFFF + 1", {}), 0)
+        self.assertEqual(cparse.evaluate("~037777777777", {}), 0)
+        self.assertEqual(cparse.evaluate("0xFFFFFFFFFFFFFFFF == -1", {}), 1)
+        self.assertEqual(cparse.evaluate("2147483648 > 0", {}), 1)
+        with self.assertRaisesRegex(
+                ValueError, r"integer literal '18446744073709551615' out of range"):
+            cparse.evaluate("18446744073709551615", {})
+        header = """#define RAVEN_API_VERSION "0.3"
+#define R_DEMO_INV (~0xFFFFFFFF)
+#define R_DEMO_CMP (0xFFFFFFFF == -1)
+#define R_DEMO_ADD (0xFFFFFFFF + 1)
+#define R_DEMO_OCT (~037777777777)
+RAVEN_API int Rdemo_get(void);
+"""
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        defines = {name: (kind, value) for name, kind, value in api.defines}
+        self.assertEqual(defines["R_DEMO_INV"], ("int", 0))
+        self.assertEqual(defines["R_DEMO_CMP"], ("int", 1))
+        self.assertEqual(defines["R_DEMO_ADD"], ("int", 0))
+        self.assertEqual(defines["R_DEMO_OCT"], ("int", 0))
+
+    def test_invalid_id_known_value_is_unsigned_32_bit(self):
+        header = """#define RAVEN_API_VERSION "0.3"
+#define R_INVALID_ID ((Rid)-1)
+typedef struct RArr {
+    int x[R_INVALID_ID + 1 == 0 ? 4 : 1];
+} RArr;
+RAVEN_API int Rdemo_get(void);
+"""
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        field = api.struct("RArr").fields[0]
+        self.assertEqual(field.array, 4)
+
+    def test_conditional_preprocessor_intmax_semantics(self):
+        header = '''#define RAVEN_API_VERSION "0.3"
+#if 1 << 31 > 0
+#define R_DEMO_SHIFT31 1
+#else
+#define R_DEMO_SHIFT31 0
+#endif
+#if 0x7FFFFFFF + 1 > 0
+#define R_DEMO_ADD 1
+#else
+#define R_DEMO_ADD 0
+#endif
+#if ~0U == 0xFFFFFFFFFFFFFFFF
+#define R_DEMO_NOT_U 1
+#else
+#define R_DEMO_NOT_U 0
+#endif
+#if 1U << 32 > 0
+#define R_DEMO_USHIFT32 1
+#else
+#define R_DEMO_USHIFT32 0
+#endif
+#if 1L << 31 > 0
+#define R_DEMO_LSHIFT31 1
+#else
+#define R_DEMO_LSHIFT31 0
+#endif
+#if 1LL << 31 > 0
+#define R_DEMO_LLSHIFT31 1
+#else
+#define R_DEMO_LLSHIFT31 0
+#endif
+#if (1 == 1) << 31 > 0
+#define R_DEMO_BOOLSHIFT31 1
+#else
+#define R_DEMO_BOOLSHIFT31 0
+#endif
+#if (uint8_t)-1 == 0xFFFFFFFFFFFFFFFF
+#define R_DEMO_UNSIGNED_CAST 1
+#else
+#define R_DEMO_UNSIGNED_CAST 0
+#endif
+#if (int8_t)300 == 300
+#define R_DEMO_SIGNED_CAST 1
+#else
+#define R_DEMO_SIGNED_CAST 0
+#endif
+#if 1U - 2U > 0
+#define R_DEMO_UWRAP 1
+#else
+#define R_DEMO_UWRAP 0
+#endif
+RAVEN_API int Rdemo_get(void);
+'''
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        defines = {name: (kind, value) for name, kind, value in api.defines}
+        for name in ("R_DEMO_SHIFT31", "R_DEMO_ADD", "R_DEMO_NOT_U",
+                     "R_DEMO_USHIFT32", "R_DEMO_LSHIFT31", "R_DEMO_LLSHIFT31",
+                     "R_DEMO_BOOLSHIFT31", "R_DEMO_UNSIGNED_CAST",
+                     "R_DEMO_SIGNED_CAST", "R_DEMO_UWRAP"):
+            self.assertEqual(defines[name], ("int", 1), name)
+
+    def test_define_redefinition_undef_and_lazy_final_values(self):
+        header = '''#define RAVEN_API_VERSION "0.3"
+#define R_DEMO_A 1
+#define R_DEMO_B R_DEMO_A
+#define R_DEMO_GONE 7
+#undef R_DEMO_GONE
+#undef R_DEMO_NEVER
+#define R_DEMO_A 2
+#define R_DEMO_LATE R_DEMO_LATER
+#define R_DEMO_LATER 9
+#define R_DEMO_SUM (R_DEMO_B + R_DEMO_A)
+#define R_DEMO_TWICE 1
+#define R_DEMO_TWICE 2
+#define R_DEMO_REBORN 1
+#undef R_DEMO_REBORN
+#define R_DEMO_REBORN 8
+RAVEN_API int Rdemo_get(void);
+'''
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        expected = [
+            ("RAVEN_API_VERSION", "str", "0.3"),
+            ("R_DEMO_A", "int", 2),
+            ("R_DEMO_B", "int", 2),
+            ("R_DEMO_LATE", "int", 9),
+            ("R_DEMO_LATER", "int", 9),
+            ("R_DEMO_SUM", "int", 4),
+            ("R_DEMO_TWICE", "int", 2),
+            ("R_DEMO_REBORN", "int", 8),
+        ]
+        self.assertEqual(api.defines, expected)
+
+    def test_string_macro_rejects_surrogate_codepoints(self):
+        for escape in ("D800", "DFFF"):
+            with self.subTest(escape=escape):
+                header = (
+                    '#define RAVEN_API_VERSION "0.3"\n'
+                    '#define R_DEMO_BAD "\\x%s"\n'
+                    'RAVEN_API int Rdemo_get(void);\n' % escape)
+                include_dir = self.make_fixture({"raven_demo.h": header})
+                with self.assertRaisesRegex(
+                        ValueError,
+                        r"raven_demo\.h.*invalid hex escape.*R_DEMO_BAD"):
+                    cparse.parse(include_dir)
+
+    def test_string_macro_escape_diagnostic_arguments(self):
+        header = (
+            '#define RAVEN_API_VERSION "0.3"\n'
+            r'#define R_DEMO_BAD "bad \u0041 escape"' + '\n'
+            'RAVEN_API int Rdemo_get(void);\n')
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        with self.assertRaises(ValueError) as caught:
+            cparse.parse(include_dir)
+        message = str(caught.exception)
+        self.assertIn("unsupported escape '\\u'", message)
+        self.assertIn("string macro 'R_DEMO_BAD'", message)
+
+    def test_undef_of_never_defined_macro_keeps_unknown_strictness(self):
+        header = (
+            '#define RAVEN_API_VERSION "0.3"\n'
+            '#undef NEVER_DEFINED\n'
+            '#if NEVER_DEFINED\n'
+            '#define R_DEMO_BRANCH 1\n'
+            '#endif\n'
+            'RAVEN_API int Rdemo_get(void);\n')
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        with self.assertRaisesRegex(
+                ValueError,
+                r"raven_demo\.h.*unsupported conditional.*unknown macro 'NEVER_DEFINED'"):
+            cparse.parse(include_dir)
+
+    def test_forward_macro_references_in_defines(self):
+        header = '''#define RAVEN_API_VERSION "0.3"
+#define R_DEMO_A R_DEMO_B
+#define R_DEMO_B 1
+#if R_DEMO_A
+#define R_DEMO_C (R_DEMO_D + 1)
+#endif
+#define R_DEMO_D 41
+RAVEN_API int Rdemo_get(void);
+'''
+        include_dir = self.make_fixture({"raven_demo.h": header})
+        api = cparse.parse(include_dir)
+        defines = {name: (kind, value) for name, kind, value in api.defines}
+        self.assertEqual(defines["R_DEMO_A"], ("int", 1))
+        self.assertEqual(defines["R_DEMO_B"], ("int", 1))
+        self.assertEqual(defines["R_DEMO_C"], ("int", 42))
+        self.assertEqual(defines["R_DEMO_D"], ("int", 41))
+        self.assertEqual([name for name, kind, value in api.defines],
+                         ["RAVEN_API_VERSION", "R_DEMO_A", "R_DEMO_B",
+                          "R_DEMO_C", "R_DEMO_D"])
 
 
 class RealParserHardeningTest(unittest.TestCase):

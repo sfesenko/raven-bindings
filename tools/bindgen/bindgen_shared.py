@@ -153,7 +153,7 @@ NULLABLE_CSTR_CALLBACK_ARGS = {
 # truth for every language generator: no function-name or documentation scan
 # decides whether an int is a boolean.
 
-# Functions whose int return is a boolean (231 audited from the API plus the
+# Functions whose int return is a boolean (232 audited from the API plus the
 # three Accessibility getters that pair with existing boolean setters).
 BOOLEAN_RETURN_FUNCTIONS = {
     'Raccessibility_get_focus_always_visible',
@@ -260,6 +260,7 @@ BOOLEAN_RETURN_FUNCTIONS = {
     'Rshader_is_valid',
     'Rspell_is_supported',
     'Rspell_set_language',
+    'Rspin_box_get_buttons',
     'Rstate_save',
     'Rsystem_web_view_can_go_back',
     'Rsystem_web_view_can_go_forward',
@@ -435,11 +436,13 @@ BOOLEAN_PARAMS = {
     ('Rfile_browser_set_show_hidden', 'show'),
     ('Rfile_register_memory', 'copy'),
     ('Rheader_bar_set_background', 'enabled'),
+    ('Rheader_bar_set_title_notch', 'notch'),
     ('Rhost_inject_focus', 'focused'),
     ('Rhost_inject_key', 'pressed'),
     ('Rhost_inject_key', 'repeat'),
     ('Rhost_inject_mouse_button', 'pressed'),
     ('Rimage_set_tint_text', 'enabled'),
+    ('Risland_set_attached', 'attached'),
     ('Risland_set_expand_on_click', 'enabled'),
     ('Risland_set_expand_on_hover', 'enabled'),
     ('Risland_set_expanded', 'expanded'),
@@ -465,6 +468,7 @@ BOOLEAN_PARAMS = {
     ('Rnode_graph_set_read_only', 'read_only'),
     ('Rnotification_set_bring_to_front', 'enabled'),
     ('Rplot_set_axis_auto_fit', 'auto_fit'),
+    ('Rplot_set_axis_grid', 'grid'),
     ('Rplot_set_axis_inverted', 'inverted'),
     ('Rplot_set_axis_locked', 'locked'),
     ('Rplot_set_crosshair', 'crosshair'),
@@ -478,6 +482,8 @@ BOOLEAN_PARAMS = {
     ('Rscroll_box_set_scroll_both', 'enabled'),
     ('Rset_animations_enabled', 'enabled'),
     ('Rset_vsync', 'enabled'),
+    ('Rspin_box_set_buttons', 'buttons'),
+    ('Rtab_view_set_documents', 'documents'),
     ('Rtab_view_set_tab_closable', 'closable'),
     ('Rtab_view_set_tab_icon', 'tint'),
     ('Rtable_end_edit', 'commit'),
@@ -580,6 +586,7 @@ BOOLEAN_PROPERTIES = {
     ('Rplot_set_axis_auto_fit', 'auto_fit', 'Rplot_is_axis_auto_fit'),
     ('Rplot_set_series_visible', 'visible', 'Rplot_is_series_visible'),
     ('Rscript_set_enabled', 'enabled', 'Rscript_is_enabled'),
+    ('Rspin_box_set_buttons', 'buttons', 'Rspin_box_get_buttons'),
     ('Rtable_set_cell_checked', 'checked', 'Rtable_is_cell_checked'),
     ('Rtable_set_column_editable', 'editable', 'Rtable_is_column_editable'),
     ('Rtable_set_row_selected', 'selected', 'Rtable_is_row_selected'),
@@ -982,7 +989,77 @@ def check_nullable_tables(api):
                                  % (c.name, p.name))
 
 
+_OCAML_STRING_ESCAPES = {
+    "\\": "\\\\",
+    '"': '\\"',
+    "\b": "\\b",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+}
+
+_FSHARP_STRING_ESCAPES = {
+    "\\": "\\\\",
+    '"': '\\"',
+    "\a": "\\a",
+    "\b": "\\b",
+    "\f": "\\f",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+    "\v": "\\v",
+}
+
+
+def _is_control(code):
+    return code < 0x20 or 0x7F <= code <= 0x9F
+
+
+def quote_ocaml_string(text):
+    """An OCaml string literal.
+
+    Header-derived text is UTF-8 on the wire, and OCaml strings are raw byte
+    sequences.  Encode to UTF-8 and escape every non-ASCII/control byte as a
+    three-digit decimal escape (OCaml has no \\uXXXX escape), so the runtime
+    string bytes match F# and Lua.  Lone surrogates have no UTF-8 encoding and
+    raise UnicodeEncodeError; the header parser rejects surrogate escapes.
+    """
+    out = ['"']
+    for byte in text.encode("utf-8"):
+        ch = chr(byte)
+        if ch in _OCAML_STRING_ESCAPES:
+            out.append(_OCAML_STRING_ESCAPES[ch])
+        elif byte < 0x20 or byte >= 0x7F:
+            out.append("\\%03d" % byte)
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def quote_fsharp_string(text):
+    """An F# string literal. Control characters use standard escapes or
+    \\uXXXX, which F# decodes to the same character; lone surrogates are
+    escaped so the generated source stays valid UTF-8."""
+    out = ['"']
+    for ch in text:
+        code = ord(ch)
+        if ch in _FSHARP_STRING_ESCAPES:
+            out.append(_FSHARP_STRING_ESCAPES[ch])
+        elif _is_control(code) or 0xD800 <= code <= 0xDFFF:
+            out.append("\\u%04X" % code)
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
 def quote(text):
+    """Minimal OCaml quoting for identifiers and generator-built templates.
+
+    Header-derived string define values use quote_ocaml_string instead, which
+    also escapes control characters.
+    """
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 

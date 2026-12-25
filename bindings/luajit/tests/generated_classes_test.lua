@@ -30,7 +30,7 @@ local function is_convert_kind(kind)
 	if kind == "string" or kind == "number" or kind == "int"
 			or kind == "bool" or kind == "index" or kind == "id"
 			or kind == "widget" or kind == "tree_item"
-			or kind == "window" then
+			or kind == "tree_item_or_zero" or kind == "window" then
 		return true
 	end
 	return type(kind) == "string" and kind:sub(1, 5) == "enum:" and #kind > 5

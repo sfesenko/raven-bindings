@@ -237,6 +237,105 @@ class BumpRavenTest(unittest.TestCase):
                                     "unexpected changes"):
             self.bump._check_temp_status(worktree, temp_raven)
 
+    def test_real_dry_run_and_bump_leave_temp_and_main_worktrees_clean(self):
+        temp = tempfile.TemporaryDirectory(prefix="bump-integration-")
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        origin = base / "origin"
+        root = base / "root"
+        origin.mkdir()
+
+        def git(repo, *args):
+            subprocess.run(["git", "-C", str(repo), *args], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        git(origin, "init", "-q", "-b", "main")
+        git(origin, "config", "user.name", "Test")
+        git(origin, "config", "user.email", "test@example.com")
+        (origin / "CMakeLists.txt").write_text(
+            'project(raven VERSION 0.3.1 DESCRIPTION "Raven" LANGUAGES C)\n',
+            encoding="utf-8")
+        git(origin, "add", "CMakeLists.txt")
+        git(origin, "commit", "-q", "-m", "old")
+        old_sha = subprocess.run(
+            ["git", "-C", str(origin), "rev-parse", "HEAD"],
+            check=True, text=True, capture_output=True).stdout.strip()
+        (origin / "CMakeLists.txt").write_text(
+            'project(raven VERSION 0.4.0 DESCRIPTION "Raven" LANGUAGES C)\n',
+            encoding="utf-8")
+        git(origin, "add", "CMakeLists.txt")
+        git(origin, "commit", "-q", "-m", "new")
+        new_sha = subprocess.run(
+            ["git", "-C", str(origin), "rev-parse", "HEAD"],
+            check=True, text=True, capture_output=True).stdout.strip()
+
+        root.mkdir()
+        fixture = self.make_repo()
+        shutil.rmtree(fixture / "Raven")
+        shutil.copytree(fixture, root, dirs_exist_ok=True)
+        (root / "tools" / "bindgen").mkdir(parents=True)
+        (root / "tools" / "bindgen" / "bindgen.py").write_text(
+            "import sys\nsys.exit(0)\n", encoding="utf-8")
+        (root / "scripts").mkdir()
+        test_script = root / "scripts" / "test-all.sh"
+        test_script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        test_script.chmod(0o755)
+        git(root, "init", "-q")
+        git(root, "config", "user.name", "Test")
+        git(root, "config", "user.email", "test@example.com")
+        git(root, "-c", "protocol.file.allow=always", "submodule", "add",
+            "-q", str(origin), "Raven")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "initial")
+        git(root / "Raven", "checkout", "-q", "--detach", old_sha)
+        git(root, "add", "Raven")
+        git(root, "commit", "-q", "-m", "pin old")
+        head_before = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            check=True, text=True, capture_output=True).stdout.strip()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = self.bump.bump("origin/main", dry_run=True, root=root)
+        self.assertIsNone(result)
+        self.assertEqual(
+            subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                           check=True, text=True, capture_output=True).stdout.strip(),
+            head_before)
+        self.assertEqual(
+            subprocess.run(["git", "-C", str(root / "Raven"), "rev-parse", "HEAD"],
+                           check=True, text=True, capture_output=True).stdout.strip(),
+            old_sha)
+        self.assertEqual(
+            subprocess.run(["git", "-C", str(root), "status", "--porcelain",
+                            "--untracked-files=no"],
+                           check=True, text=True, capture_output=True).stdout,
+            "")
+        self.assertTrue(
+            (root / "bindings/luajit/raven-gui-0.3.1-1.rockspec").exists())
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            commit = self.bump.bump("origin/main", dry_run=False, root=root)
+        self.assertIsNotNone(commit)
+        self.assertEqual(
+            subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%s"],
+                           check=True, text=True, capture_output=True).stdout.strip(),
+            "build: bump Raven to origin/main")
+        self.assertEqual(
+            subprocess.run(["git", "-C", str(root / "Raven"), "rev-parse", "HEAD"],
+                           check=True, text=True, capture_output=True).stdout.strip(),
+            new_sha)
+        self.assertIn("Bindings version: 0.4.0.",
+                      (root / "README.md").read_text(encoding="utf-8"))
+        self.assertTrue(
+            (root / "bindings/luajit/raven-gui-0.4.0-1.rockspec").exists())
+        self.assertFalse(
+            (root / "bindings/luajit/raven-gui-0.3.1-1.rockspec").exists())
+        self.assertEqual(
+            subprocess.run(["git", "-C", str(root), "status", "--porcelain",
+                            "--untracked-files=no"],
+                           check=True, text=True, capture_output=True).stdout,
+            "")
+
     def test_apply_commit_rolls_back_when_submodule_checkout_fails(self):
         root = Path(tempfile.mkdtemp(prefix="bump-rollback-test-"))
         self.addCleanup(lambda: shutil.rmtree(root, ignore_errors=True))

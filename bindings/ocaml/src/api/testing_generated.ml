@@ -21,76 +21,151 @@ let test_find scope path =
 let test_click widget =
   if not ((Internal.is_valid_widget widget)) then 0
   else
-    Raw_testing.rtest_click (Internal.widget_raw_rid widget)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget widget in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_click (Internal.widget_raw_rid widget)
+    )
 
 let test_double_click widget =
   if not ((Internal.is_valid_widget widget)) then 0
   else
-    Raw_testing.rtest_double_click (Internal.widget_raw_rid widget)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget widget in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_double_click (Internal.widget_raw_rid widget)
+    )
 
 let test_right_click widget =
   if not ((Internal.is_valid_widget widget)) then 0
   else
-    Raw_testing.rtest_right_click (Internal.widget_raw_rid widget)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget widget in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_right_click (Internal.widget_raw_rid widget)
+    )
 
 let test_click_at target ~x ~y ~button ~clicks ~modifiers =
   if not ((Internal.is_valid_target target)) then 0
   else
-    Raw_testing.rtest_click_at (Internal.target_raw_rid target) ~x:(x) ~y:(y) ~button:(Types.Mouse_button.to_int button) ~clicks:(clicks) ~modifiers:(Types.Modifier.to_int modifiers)
+    let __popup_snapshots = Internal.snapshot_popups_of_target target in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_click_at (Internal.target_raw_rid target) ~x:(x) ~y:(y) ~button:(Types.Mouse_button.to_int button) ~clicks:(clicks) ~modifiers:(Types.Modifier.to_int modifiers)
+    )
 
 let test_hover widget =
   if not ((Internal.is_valid_widget widget)) then 0
   else
-    Raw_testing.rtest_hover (Internal.widget_raw_rid widget)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget widget in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_hover (Internal.widget_raw_rid widget)
+    )
 
 let test_hover_at target ~x ~y =
   if not ((Internal.is_valid_target target)) then 0
   else
-    Raw_testing.rtest_hover_at (Internal.target_raw_rid target) ~x:(x) ~y:(y)
+    let __popup_snapshots = Internal.snapshot_popups_of_target target in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_hover_at (Internal.target_raw_rid target) ~x:(x) ~y:(y)
+    )
 
 let test_drag widget ~dx ~dy =
   if not ((Internal.is_valid_widget widget)) then 0
   else
-    Raw_testing.rtest_drag (Internal.widget_raw_rid widget) ~dx:(dx) ~dy:(dy)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget widget in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_drag (Internal.widget_raw_rid widget) ~dx:(dx) ~dy:(dy)
+    )
 
 let test_drag_to ~from ~to_ =
   if not ((Internal.is_valid_widget from) && (Internal.is_valid_widget to_)) then 0
   else
-    Raw_testing.rtest_drag_to ~from:(Internal.widget_raw_rid from) ~to_:(Internal.widget_raw_rid to_)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget from @ Internal.snapshot_popups_of_widget to_ in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_drag_to ~from:(Internal.widget_raw_rid from) ~to_:(Internal.widget_raw_rid to_)
+    )
 
 let test_scroll widget ~wheel_x ~wheel_y =
   if not ((Internal.is_valid_widget widget)) then 0
   else
-    Raw_testing.rtest_scroll (Internal.widget_raw_rid widget) ~wheel_x:(wheel_x) ~wheel_y:(wheel_y)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget widget in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_scroll (Internal.widget_raw_rid widget) ~wheel_x:(wheel_x) ~wheel_y:(wheel_y)
+    )
 
 let test_key target ~key ~modifiers =
   if not ((Internal.is_valid_target target)) then 0
   else
-    Raw_testing.rtest_key (Internal.target_raw_rid target) ~key:(Types.Key.to_int key) ~modifiers:(Types.Modifier.to_int modifiers)
+    let __popup_snapshots = Internal.snapshot_popups_of_target target in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_key (Internal.target_raw_rid target) ~key:(Types.Key.to_int key) ~modifiers:(Types.Modifier.to_int modifiers)
+    )
 
 let test_type_text target text =
   if not ((Internal.is_valid_target target)) then 0
   else
-    Raw_testing.rtest_type_text (Internal.target_raw_rid target) (text)
+    let __popup_snapshots = Internal.snapshot_popups_of_target target in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_type_text (Internal.target_raw_rid target) (text)
+    )
 
 let test_tap widget =
   if not ((Internal.is_valid_widget widget)) then 0
   else
-    Raw_testing.rtest_tap (Internal.widget_raw_rid widget)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget widget in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_tap (Internal.widget_raw_rid widget)
+    )
 
 let test_swipe widget ~dx ~dy ~seconds =
   if not ((Internal.is_valid_widget widget)) then 0
   else
-    Raw_testing.rtest_swipe (Internal.widget_raw_rid widget) ~dx:(dx) ~dy:(dy) ~seconds:(seconds)
+    let __popup_snapshots = Internal.snapshot_popups_of_widget widget in
+    Fun.protect
+      ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+      (fun () ->
+        Raw_testing.rtest_swipe (Internal.widget_raw_rid widget) ~dx:(dx) ~dy:(dy) ~seconds:(seconds)
+    )
 
 let test_pump frames =
-  Raw_testing.rtest_pump (frames)
+  let __popup_snapshots = Internal.snapshot_known_popups () in
+  Fun.protect
+    ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+    (fun () ->
+      Raw_testing.rtest_pump (frames)
+  )
 
 let test_is_idle () =
   Raw_testing.rtest_is_idle ()
 
 let test_settle max_seconds =
-  Raw_testing.rtest_settle (max_seconds)
+  let __popup_snapshots = Internal.snapshot_known_popups () in
+  Fun.protect
+    ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+    (fun () ->
+      Raw_testing.rtest_settle (max_seconds)
+  )
 
 let test_get_text widget =
   if not ((Internal.is_valid_widget widget)) then ""
@@ -123,7 +198,12 @@ let test_save_png target path =
     Raw_testing.rtest_save_png (Internal.target_raw_rid target) (path)
 
 let test_run_script script source_name =
-  Raw_testing.rtest_run_script (script) (source_name)
+  let __popup_snapshots = Internal.snapshot_known_popups () in
+  Fun.protect
+    ~finally:(fun () -> Internal.finish_popup_snapshots __popup_snapshots)
+    (fun () ->
+      Raw_testing.rtest_run_script (script) (source_name)
+  )
 
 let test_get_script_error () =
   Raw_testing.rtest_get_script_error ()

@@ -75,6 +75,17 @@ let frames ?(limit = 500) predicate =
   in
   loop limit
 
+let with_animations run =
+  let previous_animations = Core.get_animations_enabled () in
+  let previous_step = Core.get_animation_time_step () in
+  Core.set_animations_enabled true;
+  Core.set_animation_time_step (1.0 /. 60.0);
+  Fun.protect
+    ~finally:(fun () ->
+      Core.set_animation_time_step previous_step;
+      Core.set_animations_enabled previous_animations)
+    run
+
 let contains_substring text needle =
   let length = String.length text and needle_length = String.length needle in
   let rec loop index =
@@ -285,6 +296,744 @@ let () =
          in
          Xml.document_destroy document;
          added);
+  check "document destroy prunes root and descendant node handles"
+    (match Xml.document_create "Window" with
+     | Error _ -> false
+     | Ok document ->
+         (match Xml.document_get_root document with
+          | None -> false
+          | Some root ->
+              (match Xml.node_add_child root "Button" (-1) with
+               | Error _ -> false
+               | Ok child ->
+                   (match Xml.node_add_child child "Label" (-1) with
+                    | Error _ -> false
+                    | Ok grandchild ->
+                        let errors = ref 0 in
+                        Error.set_callback (Some (fun _ -> incr errors));
+                        Xml.document_destroy document;
+                        Error.set_callback None;
+                        not (Xml.document_is_valid document)
+                        && not (Xml.node_is_valid root)
+                        && not (Xml.node_is_valid child)
+                        && not (Xml.node_is_valid grandchild)
+                        && Xml.node_get_tag root = ""
+                        && Xml.node_get_tag child = ""
+                        && !errors = 0))));
+  check "dialog close prunes its destroyed content subtree"
+    (match Window.create "dialog-parent" ~width:160 ~height:120
+             ~flags:Types.Window_flags.hidden,
+           Widget.create Types.Widget_type.Vbox,
+           Widget.create Types.Widget_type.Label with
+     | Ok window, Ok content, Ok child ->
+         (match Widget.add_child ~parent:content ~child with
+          | Error _ -> Window.destroy window; false
+          | Ok _ ->
+              Raw.Dialogs.rdialog_open
+                ~window:(Raw.Handle.window_to_rid window)
+                ~content:(Raw.Handle.widget_to_rid content)
+                None Ctypes.null;
+              let errors = ref 0 in
+              Error.set_callback (Some (fun _ -> incr errors));
+              Dialogs.dialog_close content 0;
+              let ok =
+                not (Widget.is_valid content)
+                && not (Widget.is_valid child)
+                && Controls.label_get_text child = ""
+                && not (Dialogs.window_has_dialog window)
+                && !errors = 0
+              in
+              Error.set_callback None;
+              Window.destroy window;
+              ok)
+     | _ -> false);
+  check "visible dialog close prunes ghost handles once the ghost is gone"
+    (match Window.create "dialog-ghost" ~width:160 ~height:120,
+           Widget.create Types.Widget_type.Vbox,
+           Controls.button_create "ghost-button" with
+     | Ok window, Ok content, Ok child ->
+         with_animations (fun () ->
+           match Widget.add_child ~parent:content ~child with
+           | Error _ ->
+               Window.destroy window;
+               false
+           | Ok _ ->
+               Raw.Dialogs.rdialog_open
+                 ~window:(Raw.Handle.window_to_rid window)
+                 ~content:(Raw.Handle.widget_to_rid content)
+                 None Ctypes.null;
+               let opened = Dialogs.window_has_dialog window in
+               let base = Testing.test_event_count () in
+               let subscription, handler_weak =
+                 let handler = fun () -> () in
+                 let weak = Weak.create 1 in
+                 Weak.set weak 0 (Some (Obj.repr handler));
+                 (Events.Button.on_clicked child handler, weak)
+               in
+               let content_raw = Raw.Handle.widget_to_rid content in
+               let errors = ref 0 in
+               Error.set_callback (Some (fun _ -> incr errors));
+               Dialogs.dialog_close content 0;
+               Gc.full_major ();
+               let during_ghost =
+                 not (Dialogs.window_has_dialog window)
+                 && Raw.Widget.rwidget_is_valid content_raw
+                 && Widget.is_valid content
+                 && Widget.is_valid child
+                 && Weak.check handler_weak 0
+                 && Testing.test_event_count () = base + 1
+               in
+               let gone =
+                 frames ~limit:240 (fun () ->
+                     not (Raw.Widget.rwidget_is_valid content_raw))
+               in
+               let pruned =
+                 not (Widget.is_valid content)
+                 && not (Widget.is_valid child)
+                 && Raw.Handle.widget_to_rid content
+                    = Raw.Types.r_invalid_id
+                 && Raw.Handle.widget_to_rid child
+                    = Raw.Types.r_invalid_id
+                 && Testing.test_event_count () = base
+                 && not (Dialogs.window_has_dialog window)
+               in
+               Error.set_callback None;
+               Subscription.dispose subscription;
+               Window.destroy window;
+               opened && during_ghost && gone && pruned && !errors = 0)
+     | _ -> false);
+  check "dialog ghost tracks tree items without error callbacks"
+    (match Window.create "dialog-tree-ghost" ~width:160 ~height:120,
+           Widget.create Types.Widget_type.Vbox,
+           Widget.create Types.Widget_type.Tree_view,
+           Controls.button_create "tree-ghost-button" with
+     | Ok window, Ok content, Ok tree, Ok child ->
+         with_animations (fun () ->
+           match Widget.add_child ~parent:content ~child:tree with
+           | Error _ ->
+               Window.destroy window;
+               false
+           | Ok _ ->
+               (match Widget.add_child ~parent:content ~child with
+                | Error _ ->
+                    Window.destroy window;
+                    false
+                | Ok _ ->
+                    (match Controls.tree_view_add_item ~tree_view:tree
+                             ~parent_item:None "top" with
+                     | Error _ ->
+                         Window.destroy window;
+                         false
+                     | Ok item ->
+                         let item_raw = Raw.Handle.widget_to_rid item in
+                         let content_raw = Raw.Handle.widget_to_rid content in
+                         Raw.Dialogs.rdialog_open
+                           ~window:(Raw.Handle.window_to_rid window)
+                           ~content:content_raw None Ctypes.null;
+                         let opened = Dialogs.window_has_dialog window in
+                         let base = Testing.test_event_count () in
+                         let subscription, handler_weak =
+                           let handler = fun () -> () in
+                           let weak = Weak.create 1 in
+                           Weak.set weak 0 (Some (Obj.repr handler));
+                           (Events.Button.on_clicked child handler, weak)
+                         in
+                         let errors = ref 0 in
+                         Error.set_callback (Some (fun _ -> incr errors));
+                         Dialogs.dialog_close content 0;
+                         Gc.full_major ();
+                         let during_ghost =
+                           not (Dialogs.window_has_dialog window)
+                           && Raw.Widget.rwidget_is_valid content_raw
+                           && Widget.is_valid content
+                           && Widget.is_valid tree
+                           && Widget.is_valid item
+                           && Raw.Controls.rtree_item_is_valid item_raw
+                           && Widget.is_valid child
+                           && Weak.check handler_weak 0
+                           && Testing.test_event_count () = base + 1
+                         in
+                         let gone =
+                           frames ~limit:240 (fun () ->
+                               not (Raw.Widget.rwidget_is_valid content_raw))
+                         in
+                         let pruned =
+                           not (Widget.is_valid content)
+                           && not (Widget.is_valid tree)
+                           && not (Widget.is_valid item)
+                           && not (Raw.Controls.rtree_item_is_valid item_raw)
+                           && Raw.Handle.widget_to_rid item
+                              = Raw.Types.r_invalid_id
+                           && not (Widget.is_valid child)
+                           && Raw.Handle.widget_to_rid child
+                              = Raw.Types.r_invalid_id
+                           && Testing.test_event_count () = base
+                           && Testing.test_pending_ghost_count () = 0
+                         in
+                         Error.set_callback None;
+                         Subscription.dispose subscription;
+                         Window.destroy window;
+                         opened && during_ghost && gone && pruned
+                         && !errors = 0)))
+     | _ -> false);
+  check "stacked dialog close tracks ghosts of every closed root"
+    (match Window.create "dialog-stack" ~width:160 ~height:120,
+           Widget.create Types.Widget_type.Vbox,
+           Widget.create Types.Widget_type.Vbox,
+           Controls.button_create "lower-button",
+           Controls.button_create "upper-button" with
+     | Ok window, Ok lower, Ok upper, Ok lower_child, Ok upper_child ->
+         with_animations (fun () ->
+           match Widget.add_child ~parent:lower ~child:lower_child,
+                 Widget.add_child ~parent:upper ~child:upper_child with
+           | Ok _, Ok _ ->
+               Raw.Dialogs.rdialog_open
+                 ~window:(Raw.Handle.window_to_rid window)
+                 ~content:(Raw.Handle.widget_to_rid lower)
+                 None Ctypes.null;
+               Raw.Dialogs.rdialog_open
+                 ~window:(Raw.Handle.window_to_rid window)
+                 ~content:(Raw.Handle.widget_to_rid upper)
+                 None Ctypes.null;
+               let opened = Dialogs.window_has_dialog window in
+               let base = Testing.test_event_count () in
+               let lower_sub =
+                 Events.Button.on_clicked lower_child (fun () -> ())
+               in
+               let upper_sub =
+                 Events.Button.on_clicked upper_child (fun () -> ())
+               in
+               let lower_raw = Raw.Handle.widget_to_rid lower in
+               let upper_raw = Raw.Handle.widget_to_rid upper in
+               Dialogs.dialog_close lower 0;
+               let both_ghost =
+                 not (Dialogs.window_has_dialog window)
+                 && Raw.Widget.rwidget_is_valid lower_raw
+                 && Raw.Widget.rwidget_is_valid upper_raw
+                 && Widget.is_valid lower
+                 && Widget.is_valid upper
+                 && Widget.is_valid lower_child
+                 && Widget.is_valid upper_child
+                 && Testing.test_event_count () = base + 2
+               in
+               let gone =
+                 frames ~limit:300 (fun () ->
+                     not (Raw.Widget.rwidget_is_valid lower_raw)
+                     && not (Raw.Widget.rwidget_is_valid upper_raw))
+               in
+               let pruned =
+                 not (Widget.is_valid lower)
+                 && not (Widget.is_valid upper)
+                 && not (Widget.is_valid lower_child)
+                 && not (Widget.is_valid upper_child)
+                 && Raw.Handle.widget_to_rid lower = Raw.Types.r_invalid_id
+                 && Raw.Handle.widget_to_rid upper = Raw.Types.r_invalid_id
+                 && Raw.Handle.widget_to_rid lower_child
+                    = Raw.Types.r_invalid_id
+                 && Raw.Handle.widget_to_rid upper_child
+                    = Raw.Types.r_invalid_id
+                 && Testing.test_event_count () = base
+               in
+               Subscription.dispose lower_sub;
+               Subscription.dispose upper_sub;
+               Window.destroy window;
+               opened && both_ghost && gone && pruned
+           | _ ->
+               Window.destroy window;
+               false)
+     | _ -> false);
+  check "dialog closed callback child joins the tracked ghost subtree"
+    (match Window.create "dialog-callback-child" ~width:160 ~height:120,
+           Widget.create Types.Widget_type.Vbox,
+           Controls.button_create "added-in-callback" with
+     | Ok window, Ok content, Ok added ->
+         with_animations (fun () ->
+           let added_raw = Raw.Handle.widget_to_rid added in
+           let content_raw = Raw.Handle.widget_to_rid content in
+           let callback_ran = ref false in
+           let closed_callback _id _result _user =
+             callback_ran := true;
+             Raw.Widget.rwidget_add_child
+               ~parent:content_raw ~child:added_raw |> ignore
+           in
+           Raw.Dialogs.rdialog_open
+             ~window:(Raw.Handle.window_to_rid window)
+             ~content:content_raw
+             (Some closed_callback) Ctypes.null;
+           let opened = Dialogs.window_has_dialog window in
+           let base = Testing.test_event_count () in
+           let subscription =
+             Events.Button.on_clicked added (fun () -> ())
+           in
+           Dialogs.dialog_close content 0;
+           let during_ghost =
+             !callback_ran
+             && Widget.is_valid content
+             && Widget.is_valid added
+             && Testing.test_event_count () = base + 1
+           in
+           let gone =
+             frames ~limit:240 (fun () ->
+                 not (Raw.Widget.rwidget_is_valid content_raw))
+           in
+           let pruned =
+             not (Widget.is_valid content)
+             && not (Widget.is_valid added)
+             && Raw.Handle.widget_to_rid added = Raw.Types.r_invalid_id
+             && Testing.test_event_count () = base
+           in
+           Subscription.dispose subscription;
+           Window.destroy window;
+           opened && during_ghost && gone && pruned)
+     | _ -> false);
+  check "Escape and Back close tracked dialog ghosts through typed injection"
+    (let run inject =
+       match Window.create "dialog-input-ghost" ~width:160 ~height:120,
+             Widget.create Types.Widget_type.Vbox,
+             Controls.button_create "input-ghost-button" with
+       | Ok window, Ok content, Ok child ->
+           with_animations (fun () ->
+             match Widget.add_child ~parent:content ~child with
+             | Error _ ->
+                 Window.destroy window;
+                 false
+             | Ok _ ->
+                 Raw.Dialogs.rdialog_open
+                   ~window:(Raw.Handle.window_to_rid window)
+                   ~content:(Raw.Handle.widget_to_rid content)
+                   None Ctypes.null;
+                 let opened = Dialogs.window_has_dialog window in
+                 let base = Testing.test_event_count () in
+                 let subscription =
+                   Events.Button.on_clicked child (fun () -> ())
+                 in
+                 let content_raw = Raw.Handle.widget_to_rid content in
+                 let took = inject window in
+                 let during_ghost =
+                   took
+                   && not (Dialogs.window_has_dialog window)
+                   && Raw.Widget.rwidget_is_valid content_raw
+                   && Widget.is_valid content
+                   && Widget.is_valid child
+                   && Testing.test_event_count () = base + 1
+                 in
+                 let gone =
+                   frames ~limit:240 (fun () ->
+                       not (Raw.Widget.rwidget_is_valid content_raw))
+                 in
+                 let pruned =
+                   not (Widget.is_valid content)
+                   && not (Widget.is_valid child)
+                   && Testing.test_event_count () = base
+                 in
+                 Subscription.dispose subscription;
+                 Window.destroy window;
+                 opened && during_ghost && gone && pruned)
+       | _ -> false
+     in
+     let escape window =
+       Testing.test_key (Types.Window_target window)
+         ~key:Types.Key.Escape ~modifiers:(Types.Modifier.of_int 0) <> 0
+     in
+     let back window = Window.inject_back window in
+     run escape && run back);
+  check "Window.create is known to the typed event-loop snapshot"
+    (match Window.create "known-window-escape" ~width:160 ~height:120,
+           Widget.create Types.Widget_type.Vbox,
+           Controls.button_create "known-window-button" with
+     | Ok window, Ok content, Ok child ->
+         with_animations (fun () ->
+           match Widget.add_child ~parent:content ~child with
+           | Error _ ->
+               Window.destroy window;
+               false
+           | Ok _ ->
+               let window_raw = Raw.Handle.window_to_rid window in
+               let content_raw = Raw.Handle.widget_to_rid content in
+               Raw.Dialogs.rdialog_open ~window:window_raw
+                 ~content:content_raw None Ctypes.null;
+               let opened = Dialogs.window_has_dialog window in
+               let closed = ref false in
+               let subscription =
+                 Events.Core.on_frame (fun _ ->
+                     if not !closed then begin
+                       closed := true;
+                       Raw.Window.rwindow_inject_key window_raw
+                         (Types.Key.to_int Types.Key.Escape) true 0;
+                       if Raw.Window.rwindow_is_valid window_raw then
+                         Raw.Window.rwindow_inject_key window_raw
+                           (Types.Key.to_int Types.Key.Escape) false 0
+                     end)
+               in
+               let errors = ref 0 in
+               Error.set_callback (Some (fun _ -> incr errors));
+               ignore (Core.draw_frame ());
+               let closed_in_frame =
+                 !closed && not (Dialogs.window_has_dialog window)
+               in
+               let gone =
+                 frames ~limit:240 (fun () ->
+                     not (Raw.Widget.rwidget_is_valid content_raw))
+               in
+               let pruned =
+                 not (Widget.is_valid content)
+                 && not (Widget.is_valid child)
+                 && Raw.Handle.widget_to_rid content
+                    = Raw.Types.r_invalid_id
+                 && Raw.Handle.widget_to_rid child
+                    = Raw.Types.r_invalid_id
+                 && Testing.test_pending_ghost_count () = 0
+               in
+               Error.set_callback None;
+               Subscription.dispose subscription;
+               Window.destroy window;
+               opened && closed_in_frame && gone && pruned && !errors = 0)
+     | _ -> false);
+  check "window_close_popups handles a visible popup above a dialog ghost"
+    (match Window.create "close-popups-ghost" ~width:160 ~height:120,
+           Widget.create Types.Widget_type.Vbox,
+           Widget.create Types.Widget_type.Vbox,
+           Controls.button_create "close-popups-button" with
+     | Ok window, Ok dialog, Ok popup, Ok child ->
+         with_animations (fun () ->
+           match Widget.add_child ~parent:dialog ~child with
+           | Error _ ->
+               Window.destroy window;
+               false
+           | Ok _ ->
+               Raw.Dialogs.rdialog_open
+                 ~window:(Raw.Handle.window_to_rid window)
+                 ~content:(Raw.Handle.widget_to_rid dialog)
+                 None Ctypes.null;
+               Raw.Dialogs.rpopup_open
+                 ~window:(Raw.Handle.window_to_rid window)
+                 ~content:(Raw.Handle.widget_to_rid popup)
+                 ~x:10.0 ~y:10.0 None Ctypes.null;
+               let opened = Dialogs.window_has_dialog window in
+               let base = Testing.test_event_count () in
+               let subscription =
+                 Events.Button.on_clicked child (fun () -> ())
+               in
+               let dialog_raw = Raw.Handle.widget_to_rid dialog in
+               let popup_raw = Raw.Handle.widget_to_rid popup in
+               Controls.window_close_popups window;
+               let closed_popup_ghost =
+                 opened
+                 && Dialogs.window_has_dialog window
+                 && Widget.is_valid dialog
+                 && Raw.Widget.rwidget_is_valid dialog_raw
+                 && Widget.is_valid popup
+                 && Raw.Widget.rwidget_is_valid popup_raw
+                 && Testing.test_event_count () = base + 1
+               in
+               let settled =
+                 frames ~limit:240 (fun () ->
+                     not (Raw.Dialogs.rpopup_is_open popup_raw))
+                 && Widget.is_valid popup
+               in
+               let dialog_open = Dialogs.window_has_dialog window in
+               Dialogs.dialog_close dialog 0;
+               let gone =
+                 frames ~limit:240 (fun () ->
+                     not (Raw.Widget.rwidget_is_valid dialog_raw))
+               in
+               let pruned =
+                 not (Widget.is_valid dialog)
+                 && not (Widget.is_valid child)
+                 && Widget.is_valid popup
+                 && Testing.test_event_count () = base
+               in
+               Subscription.dispose subscription;
+               Window.destroy window;
+               Widget.destroy popup;
+               closed_popup_ghost && settled && dialog_open && gone && pruned)
+     | _ -> false);
+  check "text editor setters track closed completion popup ghosts"
+    (let run close =
+       match Window.create "completion-ghost" ~width:200 ~height:160,
+             Widget.create Types.Widget_type.Vbox,
+             Text_editor.create (Some "al") with
+       | Ok window, Ok content, Ok editor ->
+           with_animations (fun () ->
+             match Widget.add_child ~parent:content ~child:editor with
+             | Error _ ->
+                 Window.destroy window;
+                 false
+             | Ok _ ->
+                 Window.set_content ~window ~widget:content;
+                 let editor_raw = Raw.Handle.widget_to_rid editor in
+                 let window_raw = Raw.Handle.window_to_rid window in
+                 let callback_box = ref None in
+                 let callback rid prefix _user =
+                   Raw.Text_editor.rtext_editor_add_completion rid
+                     (prefix ^ "pha") (Some "detail")
+                 in
+                 callback_box := Some callback;
+                 Raw.Text_editor.rtext_editor_set_completion_callback
+                   editor_raw (Some callback) Ctypes.null;
+                 Text_editor.set_cursor editor ~line:0 ~column:2;
+                 ignore (Core.draw_frame ());
+                 let errors = ref 0 in
+                 Error.set_callback (Some (fun _ -> incr errors));
+                 Text_editor.show_completions editor;
+                 let popup_count =
+                   Raw.Window.rwindow_get_popup_count window_raw
+                 in
+                 let popup_raw =
+                   if popup_count <> 1 then Raw.Types.r_invalid_id
+                   else Raw.Window.rwindow_get_popup window_raw 0
+                 in
+                 let open_ok =
+                   popup_count = 1
+                   && Raw.Widget.rwidget_is_valid popup_raw
+                   && Raw.Dialogs.rpopup_is_open popup_raw
+                 in
+                 close editor;
+                 let closed =
+                   Raw.Window.rwindow_get_popup_count window_raw = 0
+                   && not (Raw.Dialogs.rpopup_is_open popup_raw)
+                 in
+                 let tracked_ghost =
+                   Testing.test_pending_ghost_count () > 0
+                 in
+                 let cleaned =
+                   frames ~limit:240 (fun () ->
+                       Testing.test_pending_ghost_count () = 0)
+                   && Raw.Widget.rwidget_is_valid popup_raw
+                 in
+                 Raw.Text_editor.rtext_editor_set_completion_callback
+                   editor_raw None Ctypes.null;
+                 Error.set_callback None;
+                 Window.destroy window;
+                 let destroyed =
+                   not (Raw.Widget.rwidget_is_valid popup_raw)
+                   && Testing.test_pending_ghost_count () = 0
+                 in
+                 ignore (Option.is_some !callback_box);
+                 open_ok && closed && tracked_ghost && cleaned
+                 && destroyed && !errors = 0)
+       | _ -> false
+     in
+     run (fun editor -> Text_editor.set_zoom editor 1.25)
+     && run (fun editor -> Text_editor.set_syntax editor Types.Syntax.C));
+  check "Window.destroy and Window.close prune tracked dialog ghosts immediately"
+    (let run close =
+       match Window.create "dialog-window-ghost" ~width:160 ~height:120,
+             Widget.create Types.Widget_type.Vbox,
+             Controls.button_create "window-ghost-button" with
+       | Ok window, Ok content, Ok child ->
+           with_animations (fun () ->
+             match Widget.add_child ~parent:content ~child with
+             | Error _ ->
+                 Window.destroy window;
+                 false
+             | Ok _ ->
+                 Raw.Dialogs.rdialog_open
+                   ~window:(Raw.Handle.window_to_rid window)
+                   ~content:(Raw.Handle.widget_to_rid content)
+                   None Ctypes.null;
+                 let opened = Dialogs.window_has_dialog window in
+                 let base = Testing.test_event_count () in
+                 let subscription =
+                   Events.Button.on_clicked child (fun () -> ())
+                 in
+                 let content_raw = Raw.Handle.widget_to_rid content in
+                 Dialogs.dialog_close content 0;
+                 let tracked_ghost =
+                   not (Dialogs.window_has_dialog window)
+                   && Raw.Widget.rwidget_is_valid content_raw
+                   && Widget.is_valid content
+                   && Testing.test_event_count () = base + 1
+                 in
+                 close window;
+                 let pruned_immediately =
+                   not (Window.is_valid window)
+                   && not (Widget.is_valid content)
+                   && not (Widget.is_valid child)
+                   && Raw.Handle.widget_to_rid content
+                      = Raw.Types.r_invalid_id
+                   && Raw.Handle.widget_to_rid child
+                      = Raw.Types.r_invalid_id
+                   && Testing.test_event_count () = base
+                 in
+                 Subscription.dispose subscription;
+                 opened && tracked_ghost && pruned_immediately)
+       | _ -> false
+     in
+     run Window.destroy && run Window.close);
+  check "reparented widget leaves a popup ghost's pending set"
+    (match Window.create "popup-ghost-reparent" ~width:160 ~height:120,
+           Widget.create Types.Widget_type.Vbox,
+           Widget.create Types.Widget_type.Vbox,
+           Controls.button_create "reparented" with
+     | Ok window, Ok content, Ok popup, Ok child ->
+         with_animations (fun () ->
+           match Widget.add_child ~parent:popup ~child with
+           | Error _ ->
+               Window.destroy window;
+               Widget.destroy popup;
+               false
+           | Ok _ ->
+               Window.set_content ~window ~widget:content;
+               Raw.Dialogs.rpopup_open
+                 ~window:(Raw.Handle.window_to_rid window)
+                 ~content:(Raw.Handle.widget_to_rid popup)
+                 ~x:10.0 ~y:10.0 None Ctypes.null;
+               let opened = Window.get_popup_count window = 1 in
+               Dialogs.popup_close popup 0;
+               let pending = Testing.test_pending_ghost_count () >= 2 in
+               (match Widget.add_child ~parent:content ~child with
+                | Error _ ->
+                    Window.destroy window;
+                    Widget.destroy popup;
+                    false
+                | Ok _ ->
+                    let settled =
+                      frames ~limit:240 (fun () ->
+                          Testing.test_pending_ghost_count () = 0)
+                    in
+                    let kept =
+                      settled && Widget.is_valid child
+                      && Widget.is_valid content
+                      && Raw.Widget.rwidget_is_valid
+                           (Raw.Handle.widget_to_rid popup)
+                      && Window.get_popup_count window = 0
+                    in
+                    Window.destroy window;
+                    Widget.destroy popup;
+                    opened && pending && kept
+                    && not (Widget.is_valid child)
+                    && not (Widget.is_valid popup)))
+     | _ -> false);
+  check "popup snapshot of a native-dead widget adds no extra error"
+    (match Widget.create Types.Widget_type.Combo_box with
+     | Error _ -> false
+     | Ok combo ->
+         let raw = Raw.Handle.widget_to_rid combo in
+         Raw.Widget.rwidget_destroy raw;
+         let errors = ref 0 in
+         Error.set_callback (Some (fun _ -> incr errors));
+         Controls.combo_box_set_open combo true;
+         Error.set_callback None;
+         (* Only the native call reports its invalid handle: the popup
+            snapshot must return [] before querying the dead widget window. *)
+         !errors = 1 && not (Raw.Widget.rwidget_is_valid raw));
+  check "detached application popup tree ghost leaves pending items"
+    (match Window.create "app-popup-tree-ghost" ~width:160 ~height:120,
+           Widget.create Types.Widget_type.Vbox,
+           Widget.create Types.Widget_type.Tree_view with
+     | Ok window, Ok popup, Ok tree ->
+         with_animations (fun () ->
+           match Widget.add_child ~parent:popup ~child:tree with
+           | Error _ ->
+               Window.destroy window;
+               false
+           | Ok _ ->
+               (match Controls.tree_view_add_item ~tree_view:tree
+                        ~parent_item:None "top" with
+                | Error _ ->
+                    Window.destroy window;
+                    false
+                | Ok item ->
+                    let window_raw = Raw.Handle.window_to_rid window in
+                    let popup_raw = Raw.Handle.widget_to_rid popup in
+                    let tree_raw = Raw.Handle.widget_to_rid tree in
+                    let item_raw = Raw.Handle.widget_to_rid item in
+                    Raw.Dialogs.rpopup_open
+                      ~window:window_raw ~content:popup_raw
+                      ~x:10.0 ~y:10.0 None Ctypes.null;
+                    let opened =
+                      Raw.Window.rwindow_get_popup_count window_raw = 1
+                      && Raw.Dialogs.rpopup_is_open popup_raw
+                      && Widget.is_valid popup
+                      && Widget.is_valid tree
+                      && Widget.is_valid item
+                    in
+                    let errors = ref 0 in
+                    Error.set_callback (Some (fun _ -> incr errors));
+                    Dialogs.popup_close popup 0;
+                    let during_ghost =
+                      not (Raw.Dialogs.rpopup_is_open popup_raw)
+                      && Raw.Widget.rwidget_is_valid popup_raw
+                      && Testing.test_pending_ghost_count () > 0
+                    in
+                    let settled =
+                      frames ~limit:240 (fun () ->
+                          Testing.test_pending_ghost_count () = 0)
+                    in
+                    let kept =
+                      settled
+                      && Raw.Widget.rwidget_is_valid popup_raw
+                      && Raw.Widget.rwidget_is_valid tree_raw
+                      && Raw.Controls.rtree_item_is_valid item_raw
+                      && Widget.is_valid popup
+                      && Widget.is_valid tree
+                      && Widget.is_valid item
+                      && not (Raw.Dialogs.rpopup_is_open popup_raw)
+                      && Raw.Window.rwindow_get_popup_count window_raw = 0
+                      && Testing.test_pending_ghost_count () = 0
+                    in
+                    Error.set_callback None;
+                    Window.destroy window;
+                    let kept_after_destroy = Widget.is_valid popup in
+                    Widget.destroy popup;
+                    opened && during_ghost && kept && kept_after_destroy
+                    && not (Widget.is_valid popup)
+                    && not (Widget.is_valid tree)
+                    && not (Widget.is_valid item)
+                    && !errors = 0))
+     | _ -> false);
+  check "dock area close panel prunes its closed subtree"
+    (match Shell.dock_area_create (),
+           Widget.create Types.Widget_type.Vbox,
+           Widget.create Types.Widget_type.Label with
+     | Ok area, Ok panel, Ok child ->
+         (match Widget.add_child ~parent:panel ~child with
+          | Error _ -> false
+          | Ok _ ->
+              Shell.dock_area_add_panel ~area ~panel "panel"
+                Types.Dock_side.Left None 0.5;
+              let errors = ref 0 in
+              Error.set_callback (Some (fun _ -> incr errors));
+              Shell.dock_area_close_panel ~area ~panel;
+              let ok =
+                Widget.is_valid area
+                && not (Widget.is_valid panel)
+                && not (Widget.is_valid child)
+                && !errors = 0
+              in
+              Error.set_callback None;
+              ok)
+     | _ -> false);
+  check "popup close paths keep application-owned popup handles valid"
+    (match Window.create "popup-parent" ~width:160 ~height:120
+             ~flags:Types.Window_flags.hidden,
+           Widget.create Types.Widget_type.Vbox with
+     | Ok window, Ok popup ->
+         let open_popup () =
+           Raw.Dialogs.rpopup_open
+             ~window:(Raw.Handle.window_to_rid window)
+             ~content:(Raw.Handle.widget_to_rid popup)
+             ~x:10.0 ~y:10.0 None Ctypes.null
+         in
+         let errors = ref 0 in
+         Error.set_callback (Some (fun _ -> incr errors));
+         open_popup ();
+         Dialogs.popup_close popup 0;
+         let popup_close_ok = Widget.is_valid popup in
+         open_popup ();
+         Controls.window_close_popups window;
+         let ok =
+           popup_close_ok
+           && Widget.is_valid popup
+           && !errors = 0
+         in
+         Error.set_callback None;
+         Window.destroy window;
+         let kept_after_destroy = Widget.is_valid popup in
+         Widget.destroy popup;
+         ok && kept_after_destroy && not (Widget.is_valid popup)
+     | _ -> false);
   check "tree_view_add_item accepts a top-level item"
     (match Widget.create Types.Widget_type.Tree_view with
      | Error _ -> false
@@ -1478,6 +2227,36 @@ let () =
               let pruned = Testing.test_event_count () <= before in
               Subscription.dispose subscription;
               bound && retained && pruned));
+  check "off-thread draw_frame guards popup snapshots before native queries"
+    (match Window.create "off-thread-snapshot" ~width:120 ~height:80,
+           Widget.create Types.Widget_type.Vbox with
+     | Ok window, Ok popup ->
+         Raw.Dialogs.rpopup_open
+           ~window:(Raw.Handle.window_to_rid window)
+           ~content:(Raw.Handle.widget_to_rid popup)
+           ~x:10.0 ~y:10.0 None Ctypes.null;
+         let errors = ref [] in
+         Error.set_callback
+           (Some (fun (error : Error.t) -> errors := error :: !errors));
+         ignore (Error.get_last ());
+         let worker =
+           Domain.spawn (fun () -> ignore (Core.draw_frame ()))
+         in
+         Domain.join worker;
+         Error.set_callback None;
+         let snapshot_error =
+           List.exists
+             (fun (error : Error.t) ->
+                contains_substring error.detail "Rwindow_get_popup_count"
+                || contains_substring error.detail "Rwindow_get_popup")
+             !errors
+         in
+         let raw_only = List.length !errors <= 1 in
+         Dialogs.popup_close popup 0;
+         Window.destroy window;
+         Widget.destroy popup;
+         raw_only && not snapshot_error
+     | _ -> false);
   check "font_create reports a refused buffer"
     (match Resources.font_create "not a font" with
      | Error _ -> true
@@ -2984,6 +3763,67 @@ let () =
          ignore (Error.get_last ());
          added && refused && old_intact && events_kept && fresh_not_marked
      | _ -> false);
+  check "add_child failures report a fresh error instead of a stale one"
+    (let modes = [
+       ("Rwidget_add_child",
+        fun ~parent ~child -> Widget.add_child ~parent ~child);
+       ("Rwidget_insert_child",
+        fun ~parent ~child -> Widget.insert_child ~parent ~child 0);
+     ] in
+     List.for_all
+       (fun (what, replace) ->
+          match Widget.create Types.Widget_type.Border,
+                Controls.button_create "old",
+                Controls.button_create "fresh" with
+          | Ok parent, Ok old_child, Ok fresh ->
+              (match Widget.add_child ~parent ~child:old_child with
+               | Error _ ->
+                   Widget.destroy parent;
+                   Widget.destroy fresh;
+                   false
+               | Ok _ ->
+                   let destroyed_parent = ref false in
+                   let callback =
+                     Some (fun _widget _user ->
+                         destroyed_parent := true;
+                         Widget.destroy parent)
+                   in
+                   Raw.Widget.rwidget_set_destroy_callback
+                     (Raw.Handle.widget_to_rid old_child)
+                     callback Ctypes.null;
+                   ignore (Error.get_last ());
+                   let seen_errors = ref [] in
+                   let record_stale (error : Error.t) =
+                     seen_errors := error.detail :: !seen_errors
+                   in
+                   Error.set_callback (Some record_stale);
+                   Raw.Window.rwindow_set_title Raw.Types.r_invalid_id
+                     "stale add_child error";
+                   let stale_recorded =
+                     List.exists
+                       (fun detail ->
+                          contains_substring detail "Rwindow_set_title"
+                          && contains_substring detail "invalid window handle")
+                       !seen_errors
+                   in
+                   Error.set_callback None;
+                   let result = replace ~parent ~child:fresh in
+                   let cleared = Error.get_last () = None in
+                   let ok =
+                     !destroyed_parent
+                     && stale_recorded
+                     && (match result with
+                         | Error (error : Error.t) ->
+                             error.code = Types.Error.Error_invalid_id
+                             && error.detail = what
+                             && not (contains_substring error.detail "stale")
+                         | Ok _ -> false)
+                     && cleared
+                   in
+                   Widget.destroy fresh;
+                   ok)
+          | _ -> false)
+       modes);
   check "tree item destroy and Widget.destroy dispatch by handle tag"
     (match Widget.create Types.Widget_type.Tree_view with
      | Error _ -> false
@@ -3087,7 +3927,7 @@ let () =
          Widget.destroy tree2;
          result
      | _ -> false);
-  check "Window.destroy prunes island and popup widgets"
+  check "Window.destroy prunes island widgets and keeps application-owned popups"
     (let island_ok =
        match Window.create "destroy-island" ~width:120 ~height:80,
              Shell.island_create () with
@@ -3138,14 +3978,31 @@ let () =
                    | Some popup -> Widget.equal popup menu
                    | None -> false
                  in
-                 Window.destroy window;
+                 let kept_after_destroy =
+                   count = 1 && got
+                   && Widget.is_valid menu
+                   && Widget.is_valid item
+                   && Raw.Handle.widget_to_rid menu
+                      <> Raw.Types.r_invalid_id
+                 in
+                 let reopen_ok =
+                   match Window.create "destroy-popup-reopen"
+                           ~width:120 ~height:80 with
+                   | Error _ -> false
+                   | Ok next ->
+                       Controls.menu_open ~menu ~window:next
+                         ~x:10.0 ~y:10.0;
+                       let reopened = Window.get_popup_count next = 1 in
+                       Window.destroy next;
+                       reopened && Widget.is_valid menu
+                 in
+                 Widget.destroy menu;
                  let pruned =
-                   count = 1 && got && not (Widget.is_valid menu)
+                   not (Widget.is_valid menu)
                    && not (Widget.is_valid item)
-                   && Raw.Handle.widget_to_rid menu = Raw.Types.r_invalid_id
                  in
                  ignore menu_open;
-                 pruned
+                 kept_after_destroy && reopen_ok && pruned
              | Error _ -> Window.destroy window; false
            in
            added
@@ -3590,6 +4447,102 @@ let () =
               && not (Widget.is_valid child)
               && not (Raw.Window.rwindow_is_valid raw)
               && Testing.test_event_count () = base));
+  check "window close keeps widget event handlers until native destroy completes"
+    (match Window.create "close-lifetime" ~width:120 ~height:80,
+           Controls.button_create "go" with
+     | Ok window, Ok button ->
+         Window.set_content ~window ~widget:button;
+         let base = Testing.test_event_count () in
+         let weak =
+           let marker = ref () in
+           let weak = Weak.create 1 in
+           Weak.set weak 0 (Some marker);
+           ignore
+             (Events.Button.on_clicked button (fun () ->
+                  ignore (Sys.opaque_identity marker)));
+           weak
+         in
+         let alive_during_destroy = ref false in
+         let destroy_callback =
+           Some (fun _widget _user ->
+               Gc.full_major ();
+               Gc.compact ();
+               alive_during_destroy := Weak.check weak 0)
+         in
+         Raw.Widget.rwidget_set_destroy_callback
+           (Raw.Handle.widget_to_rid button)
+           destroy_callback Ctypes.null;
+         let close_sub =
+           Events.Window.on_close window (fun () -> true)
+         in
+         Window.close window;
+         let alive = !alive_during_destroy in
+         Gc.full_major ();
+         Gc.compact ();
+         let released = not (Weak.check weak 0) in
+         ignore (Sys.opaque_identity destroy_callback);
+         Subscription.dispose close_sub;
+         alive && released
+         && not (Window.is_valid window)
+         && not (Widget.is_valid button)
+         && Testing.test_event_count () = base
+     | _ -> false);
+  check "window close handler can destroy the window during the callback"
+    (match Window.create "close-reentrant" ~width:120 ~height:80,
+           Controls.button_create "go" with
+     | Ok window, Ok button ->
+         Window.set_content ~window ~widget:button;
+         let raw = Raw.Handle.window_to_rid window in
+         let base = Testing.test_event_count () in
+         let sub = Events.Button.on_clicked button (fun () -> ()) in
+         let handler_ran = ref false in
+         let close_sub =
+           Events.Window.on_close window (fun () ->
+               handler_ran := true;
+               Window.destroy window;
+               Gc.full_major ();
+               Gc.compact ();
+               true)
+         in
+         Window.close window;
+         let ok =
+           !handler_ran
+           && not (Window.is_valid window)
+           && not (Widget.is_valid button)
+           && not (Raw.Window.rwindow_is_valid raw)
+           && Raw.Handle.window_to_rid window = Raw.Types.r_invalid_id
+           && Raw.Handle.widget_to_rid button = Raw.Types.r_invalid_id
+           && Testing.test_event_count () = base
+         in
+         Subscription.dispose sub;
+         Subscription.dispose close_sub;
+         ok
+     | _ -> false);
+  check "native window close sweeps destroyed handles after confirmation"
+    (match Window.create "native-close-sweep" ~width:120 ~height:80,
+           Controls.button_create "go" with
+     | Ok window, Ok button ->
+         Window.set_content ~window ~widget:button;
+         let raw = Raw.Handle.window_to_rid window in
+         let base = Testing.test_event_count () in
+         let sub = Events.Button.on_clicked button (fun () -> ()) in
+         Raw.Window.rwindow_close raw;
+         let destroyed_natively = not (Raw.Window.rwindow_is_valid raw) in
+         let still_pending =
+           Raw.Handle.window_to_rid window <> Raw.Types.r_invalid_id
+           && Raw.Handle.widget_to_rid button <> Raw.Types.r_invalid_id
+         in
+         Core.poll_events ();
+         let swept =
+           not (Window.is_valid window)
+           && not (Widget.is_valid button)
+           && Raw.Handle.window_to_rid window = Raw.Types.r_invalid_id
+           && Raw.Handle.widget_to_rid button = Raw.Types.r_invalid_id
+           && Testing.test_event_count () = base
+         in
+         Subscription.dispose sub;
+         destroyed_natively && still_pending && swept
+     | _ -> false);
   check "Window.close prunes an inspector destroyed by its native callback"
     (match Window.create "inspector-parent" ~width:120 ~height:80 with
      | Error _ -> false

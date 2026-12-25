@@ -27,7 +27,8 @@ import os
 import re
 
 from cparse import classify
-from bindgen_shared import BOOLEAN_PARAMS, BOOLEAN_RETURN_FUNCTIONS
+import bindgen_shared as shared
+from bindgen_core import validate_handle_tables
 import callback_inventory as callbacks
 
 
@@ -93,6 +94,25 @@ RID_RETURN_METHODS = {
     "Rtree_view_get_selection": "widget",
     "Rtree_view_get_item_at": "widget",
 }
+
+# Properties whose getter returns an opaque handle.  The getter wraps a live
+# TreeItem and returns nil when the raw id is R_INVALID_ID.  The matching
+# setter is listed in TREE_ITEM_PARAMS above.
+RID_RETURN_PROPERTIES = {
+    "Rtree_view_get_selected_item": "tree_item",
+}
+
+def boolean_params():
+    return set(shared.BOOLEAN_PARAMS)
+
+
+def boolean_returns():
+    return set(shared.BOOLEAN_RETURN_FUNCTIONS)
+
+
+def validate_boolean_metadata(api):
+    """Validate the shared audited boolean tables against the parsed API."""
+    shared.validate_boolean_metadata(api)
 
 # Audited index metadata for the object API.  The object layer uses 1-based
 # dense indices (the C API uses 0-based indices); the runtime converts on the
@@ -428,6 +448,13 @@ TREE_ITEM_PARAMS = {
     "Rtree_view_set_selected_item": {"item"},
 }
 
+# Tree-item parameters with a documented zero sentinel in addition to
+# R_INVALID_ID. Only Rtree_view_set_drop_highlight documents "R_INVALID_ID, 0
+# removes it"; selected_item/scroll_to_item deliberately keep rejecting 0.
+TREE_ITEM_ZERO_PARAMS = {
+    "Rtree_view_set_drop_highlight": {"item"},
+}
+
 WINDOW_PARAMS = {
     "Rmenu_open": {"window"},
 }
@@ -603,6 +630,12 @@ LUA_CALLBACK_FIELDS = {
 _FFI = {"uint32": "uint32_t", "uint8": "uint8_t", "uint64": "uint64_t",
         "uintptr": "uintptr_t"}
 
+# Scalar integer types the Lua runtime can marshal exactly as Lua numbers.
+# uint64/uintptr values above 2^53 would lose precision and numeric cdata
+# arguments are rejected by convert_to; leave those unmapped ("any") so the
+# generator omits such members instead of silently truncating or misrouting.
+LUA_INTEGER_DETAILS = {"int", "size_t", "uint32", "uint8", "char"}
+
 
 def key(text):
     return text.lower().replace("_", "")
@@ -641,11 +674,12 @@ def arg_kind(param, api, owner=None):
         if detail == "id":
             return "widget"
         if owner is not None:
-            if (owner, param.name) in BOOLEAN_PARAMS:
+            if (owner, param.name) in boolean_params():
                 return "bool"
             if (owner, param.name) in CALLBACK_BOOL_PARAMS:
                 return "bool"
-        return "number"
+        if detail in LUA_INTEGER_DETAILS:
+            return "int"
     return "any"
 
 
@@ -662,12 +696,21 @@ def event_arg_kind(param, api, owner=None):
         if detail in ("float", "double"):
             return "number"
         if owner is not None:
-            if (owner, param.name) in BOOLEAN_PARAMS:
+            if (owner, param.name) in boolean_params():
                 return "bool"
             if (owner, param.name) in CALLBACK_BOOL_PARAMS:
                 return "bool"
-        return "number"
+        if detail in LUA_INTEGER_DETAILS:
+            return "int"
     return "any"
+
+
+def _tree_item_kind(owner, name):
+    if name not in TREE_ITEM_PARAMS.get(owner, ()):
+        return None
+    if name in TREE_ITEM_ZERO_PARAMS.get(owner, ()):
+        return "tree_item_or_zero"
+    return "tree_item"
 
 
 def method_args(params, api, owner=None):
@@ -684,8 +727,8 @@ def method_args(params, api, owner=None):
                 kind = "index"
             elif p.name in ID_PARAMS.get(owner, ()):
                 kind = "index"
-            elif p.name in TREE_ITEM_PARAMS.get(owner, ()):
-                kind = "tree_item"
+            elif _tree_item_kind(owner, p.name):
+                kind = _tree_item_kind(owner, p.name)
             elif p.name in WINDOW_PARAMS.get(owner, ()):
                 kind = "window"
         kinds.append(kind)
@@ -703,9 +746,10 @@ def prop_kind(param, api, owner=None):
             return "number"
         if detail == "id":
             return "widget"
-        if owner is not None and (owner, param.name) in BOOLEAN_PARAMS:
+        if owner is not None and (owner, param.name) in boolean_params():
             return "bool"
-        return "number"
+        if detail in LUA_INTEGER_DETAILS:
+            return "int"
     return "any"
 
 
@@ -722,9 +766,10 @@ def ret_kind(ret, api, owner=None):
             return "number"
         if detail == "id":
             return None
-        if owner is not None and owner in BOOLEAN_RETURN_FUNCTIONS:
+        if owner is not None and owner in boolean_returns():
             return "bool"
-        return "number"
+        if detail in LUA_INTEGER_DETAILS:
+            return "int"
     return None
 
 
@@ -754,13 +799,15 @@ def setter_prop_kind(fn, param, api):
     if param.name in INDEX_PARAMS.get(fn, ()) or param.name in ID_PARAMS.get(fn, ()):
         return "index"
     if param.name in TREE_ITEM_PARAMS.get(fn, ()):
-        return "tree_item"
+        return _tree_item_kind(fn, param.name)
     if param.name in WINDOW_PARAMS.get(fn, ()):
         return "window"
     return kind
 
 
 def getter_prop_kind(f, api):
+    if f.name in RID_RETURN_PROPERTIES:
+        return RID_RETURN_PROPERTIES[f.name]
     if f.name in INDEX_RETURNS or f.name in ID_RETURNS:
         return "index"
     return ret_kind(f.ret, api, f.name)
@@ -775,7 +822,12 @@ def out_field_kinds(fn, params, api):
             kinds.append("index")
             continue
         scalar = out_scalar(p.ctype, api)
-        kinds.append("number" if scalar in ("float", "double") else "int")
+        if scalar in ("float", "double"):
+            kinds.append("number")
+        elif scalar in LUA_INTEGER_DETAILS:
+            kinds.append("int")
+        else:
+            kinds.append("any")
     return kinds
 
 
@@ -996,6 +1048,8 @@ def extract(funcs, base, api):
         if "out" in entry:
             scalars, names, fn, out_kinds = entry["out"]
             if any(scalar is None for scalar in scalars):
+                continue
+            if any(out_kind == "any" for out_kind in out_kinds):
                 continue
             clean_props[name] = {
                 "out": (scalars, names, fn, out_kinds),
@@ -1398,6 +1452,22 @@ def _validate_index_metadata(api):
     for name in ID_RETURNS:
         if name not in funcs:
             raise ValueError("Lua: ID_RETURNS names missing function %s" % name)
+    for category, table in (
+        ("RID_RETURN_PROPERTIES", RID_RETURN_PROPERTIES),
+        ("RID_RETURN_METHODS", RID_RETURN_METHODS),
+    ):
+        for name, kind in table.items():
+            if name not in funcs:
+                raise ValueError("Lua: %s names missing function %s" % (category, name))
+            result_kind, detail = classify(funcs[name].ret, api)
+            if result_kind != "scalar" or detail != "id":
+                raise ValueError(
+                    "Lua: %s entry %s returns %s, not a Rid"
+                    % (category, name, funcs[name].ret))
+            if kind not in ("widget", "tree_item", "window"):
+                raise ValueError(
+                    "Lua: %s entry %s has unknown handle kind %s"
+                    % (category, name, kind))
     overlap = INDEX_RETURNS & ID_RETURNS
     if overlap:
         raise ValueError(
@@ -1423,8 +1493,16 @@ def _validate_index_metadata(api):
                 "Lua: %s callback parameters both index and id: %s"
                 % (fn, ", ".join(sorted(overlap))))
 
+    for fn, names in TREE_ITEM_ZERO_PARAMS.items():
+        extra = names - TREE_ITEM_PARAMS.get(fn, set())
+        if extra:
+            raise ValueError(
+                "Lua: TREE_ITEM_ZERO_PARAMS entry %s.%s is not in TREE_ITEM_PARAMS"
+                % (fn, ", ".join(sorted(extra))))
+
     for category, table in (
         ("TREE_ITEM_PARAMS", TREE_ITEM_PARAMS),
+        ("TREE_ITEM_ZERO_PARAMS", TREE_ITEM_ZERO_PARAMS),
         ("WINDOW_PARAMS", WINDOW_PARAMS),
     ):
         for fn, names in table.items():
@@ -1506,6 +1584,13 @@ def _validate_index_metadata(api):
                 % (callback_name, param_name, by_name[param_name].ctype))
 
 
+def validate_shared_metadata(api):
+    """Validate the shared handle, boolean and nullable-text metadata."""
+    validate_handle_tables(api)
+    validate_boolean_metadata(api)
+    shared.check_nullable_tables(api)
+
+
 def validate_callback_inventory(api):
     """Check callbacks, event shapes, collisions, classes and struct fields."""
     validate_handwritten_classes()
@@ -1569,6 +1654,7 @@ def render_properties(props):
 
 
 def generate(api):
+    validate_shared_metadata(api)
     validate_callback_inventory(api)
     specs = _collect_specs(api)
 
