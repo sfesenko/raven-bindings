@@ -108,14 +108,22 @@ return function(h)
 
 	h.test("window from a file", function()
 		h.with_app({ backend = "null", headless = true }, function(app)
-			local path = os.tmpname()
+			-- Avoid os.tmpname() on Windows (MSVCRT returns a path in the
+			-- current drive root): create the temporary file under TEMP/TMPDIR.
+			local directory = os.getenv("TMPDIR") or os.getenv("TEMP")
+				or os.getenv("TMP") or "."
+			local separator = directory:sub(-1):match("[/\\]") and "" or "/"
+			local path = directory .. separator .. "raven-widget-test-"
+				.. tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999))
+				.. ".xml"
 			local file = assert(io.open(path, "w"))
 			file:write(XML)
 			file:close()
-			local win = app:window_file(path)
+			local ok, result = pcall(function() return app:window_file(path) end)
 			os.remove(path)
-			h.eq(win.type, "window", "file window")
-			h.eq(win:find("title") ~= nil, true, "file window content")
+			if not ok then error(result, 0) end
+			h.eq(result.type, "window", "file window")
+			h.eq(result:find("title") ~= nil, true, "file window content")
 		end)
 	end)
 end

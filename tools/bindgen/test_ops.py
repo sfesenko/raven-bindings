@@ -1,0 +1,446 @@
+"""Ops scripts: release version metadata and CI result checks."""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+def load_script(name):
+    path = os.path.join(ROOT, "scripts", name)
+    spec = importlib.util.spec_from_file_location(
+        os.path.basename(name).replace("-", "_").replace(".py", ""), path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class BumpRavenTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.bump = load_script("bump_raven.py")
+
+    def make_repo(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        files = {
+            "README.md": "# Raven GUI bindings\n\nBindings version: 0.3.1.\n",
+            "bindings/ocaml/dune-project":
+                "(lang dune 3.20)\n(name raven_ocaml)\n(version 0.3.1)\n"
+                "(generate_opam_files false)\n",
+            "bindings/ocaml/raven-gui.opam":
+                'opam-version: "2.0"\nname: "raven-gui"\nversion: "0.3.1"\n',
+            "bindings/ocaml/raven-gui-static.opam":
+                'opam-version: "2.0"\nname: "raven-gui-static"\nversion: "0.3.1"\n',
+            "bindings/ocaml/raven-gui.opam.locked":
+                'opam-version: "2.0"\nname: "raven-gui"\nversion: "0.3.1"\n'
+                'depends: [\n  "ocaml" {= "5.2.1"}\n]\n',
+            "bindings/ocaml/raven-gui-static.opam.locked":
+                'opam-version: "2.0"\nname: "raven-gui-static"\nversion: "0.3.1"\n'
+                'depends: [\n  "raven-gui" {= "0.3.1"}\n]\n',
+            "bindings/fsharp/Raven.FSharp.fsproj":
+                "<Project>\n  <PropertyGroup>\n    <Version>0.3.1</Version>\n"
+                "  </PropertyGroup>\n</Project>\n",
+            "bindings/fsharp-elmish/Raven.FSharp.Elmish.fsproj":
+                "<Project>\n  <PropertyGroup>\n    <Version>0.3.1</Version>\n"
+                "  </PropertyGroup>\n</Project>\n",
+            "bindings/luajit/raven-gui-0.3.1-1.rockspec":
+                "-- LuaRocks package of Raven for LuaJIT.\n--\n"
+                "--   luarocks upload bindings/luajit/raven-gui-0.3.1-1.rockspec --api-key=<key>\n"
+                'rockspec_format = "3.0"\npackage = "raven-gui"\n'
+                'version = "0.3.1-1"\n\nsource = {\n'
+                '   url = "git+https://github.com/oscar-soirey/Raven.git",\n'
+                '   tag = "v0.3.1",\n}\n\ndependencies = {\n'
+                '   "luajit >= 2.1",\n}\n',
+            "Raven/CMakeLists.txt":
+                'project(raven VERSION 0.4.0 DESCRIPTION "Raven" LANGUAGES C)\n',
+        }
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return root
+
+    def test_parse_cmake_version(self):
+        self.assertEqual(
+            self.bump.parse_cmake_version(
+                'project(raven VERSION 0.4.0 DESCRIPTION "Raven" LANGUAGES C)\n'),
+            "0.4.0")
+        with self.assertRaises(self.bump.BumpError):
+            self.bump.parse_cmake_version("project(raven LANGUAGES C)\n")
+        with self.assertRaises(self.bump.BumpError):
+            self.bump.parse_cmake_version("project(raven VERSION 0.4 C)\n")
+
+    def test_rewrite_versions_updates_every_metadata_location(self):
+        root = self.make_repo()
+        changed = self.bump.rewrite_versions(root, "0.4.0")
+        expected = {
+            "README.md",
+            "bindings/ocaml/dune-project",
+            "bindings/ocaml/raven-gui.opam",
+            "bindings/ocaml/raven-gui-static.opam",
+            "bindings/ocaml/raven-gui.opam.locked",
+            "bindings/ocaml/raven-gui-static.opam.locked",
+            "bindings/fsharp/Raven.FSharp.fsproj",
+            "bindings/fsharp-elmish/Raven.FSharp.Elmish.fsproj",
+            "bindings/luajit/raven-gui-0.3.1-1.rockspec",
+            "bindings/luajit/raven-gui-0.4.0-1.rockspec",
+        }
+        self.assertEqual(set(changed), expected)
+        read = lambda rel: (root / rel).read_text(encoding="utf-8")
+        self.assertIn("Bindings version: 0.4.0.", read("README.md"))
+        self.assertIn("(version 0.4.0)", read("bindings/ocaml/dune-project"))
+        self.assertIn('version: "0.4.0"', read("bindings/ocaml/raven-gui.opam"))
+        self.assertIn('version: "0.4.0"',
+                      read("bindings/ocaml/raven-gui-static.opam"))
+        self.assertIn('version: "0.4.0"',
+                      read("bindings/ocaml/raven-gui.opam.locked"))
+        static_lock = read("bindings/ocaml/raven-gui-static.opam.locked")
+        self.assertIn('version: "0.4.0"', static_lock)
+        self.assertIn('"raven-gui" {= "0.4.0"}', static_lock)
+        self.assertIn("<Version>0.4.0</Version>",
+                      read("bindings/fsharp/Raven.FSharp.fsproj"))
+        self.assertIn("<Version>0.4.0</Version>",
+                      read("bindings/fsharp-elmish/Raven.FSharp.Elmish.fsproj"))
+        rockspec = read("bindings/luajit/raven-gui-0.4.0-1.rockspec")
+        self.assertIn("raven-gui-0.4.0-1.rockspec", rockspec)
+        self.assertIn('version = "0.4.0-1"', rockspec)
+        self.assertIn('tag = "v0.4.0"', rockspec)
+        self.assertIn('"luajit >= 2.1"', rockspec)
+        self.assertFalse(
+            (root / "bindings/luajit/raven-gui-0.3.1-1.rockspec").exists())
+        self.assertIn("VERSION 0.4.0", read("Raven/CMakeLists.txt"))
+
+    def test_rewrite_versions_is_repeatable(self):
+        root = self.make_repo()
+        self.bump.rewrite_versions(root, "0.4.0")
+        self.bump.rewrite_versions(root, "0.4.0")
+        self.assertIn(
+            'version = "0.4.0-1"',
+            (root / "bindings/luajit/raven-gui-0.4.0-1.rockspec").read_text(
+                encoding="utf-8"))
+
+    def test_missing_metadata_fails_before_writing(self):
+        root = self.make_repo()
+        (root / "bindings/ocaml/raven-gui.opam").unlink()
+        before = (root / "README.md").read_text(encoding="utf-8")
+        with self.assertRaisesRegex(self.bump.BumpError, "raven-gui.opam"):
+            self.bump.rewrite_versions(root, "0.4.0")
+        self.assertEqual((root / "README.md").read_text(encoding="utf-8"), before)
+        self.assertTrue(
+            (root / "bindings/luajit/raven-gui-0.3.1-1.rockspec").exists())
+
+    def test_ambiguous_rockspecs_fail_before_writing(self):
+        root = self.make_repo()
+        (root / "bindings/luajit/raven-gui-0.2.0-1.rockspec").write_text(
+            'version = "0.2.0-1"\n', encoding="utf-8")
+        with self.assertRaisesRegex(self.bump.BumpError, "rockspec"):
+            self.bump.rewrite_versions(root, "0.4.0")
+        self.assertIn(
+            "Bindings version: 0.3.1.",
+            (root / "README.md").read_text(encoding="utf-8"))
+
+    def test_commit_message_names_ref_and_version(self):
+        self.assertEqual(
+            self.bump.commit_message("origin/main", "0.4.0"),
+            "build: bump Raven to origin/main\n\nBindings version 0.4.0.")
+
+    def test_dry_run_verifies_in_temp_worktree_without_committing(self):
+        root = Path(tempfile.mkdtemp(prefix="bump-dry-run-test-"))
+        self.addCleanup(lambda: shutil.rmtree(root, ignore_errors=True))
+        worktree = root / "temp-worktree"
+        temp_raven = worktree / "Raven"
+        calls = []
+
+        def fake_git(repo, *args, **kwargs):
+            calls.append((repo, args))
+            if args[:2] == ("rev-parse", "HEAD"):
+                return mock.Mock(stdout="base123\n")
+            if args[:2] == ("status", "--short"):
+                return mock.Mock(stdout=" M Raven\n M README.md\n")
+            return mock.Mock(stdout="")
+
+        with mock.patch.dict(os.environ, {"RAVEN_DIR": "/main/Raven"},
+                             clear=False), \
+                mock.patch.object(self.bump, "ensure_main_clean"), \
+                mock.patch.object(self.bump, "git", side_effect=fake_git), \
+                mock.patch.object(self.bump.tempfile, "mkdtemp",
+                                  return_value=str(worktree.parent)), \
+                mock.patch.object(self.bump, "_prepare_worktree",
+                                  return_value=(worktree, temp_raven)), \
+                mock.patch.object(self.bump, "read_raven_version",
+                                  return_value="0.4.0"), \
+                mock.patch.object(self.bump, "rewrite_versions",
+                                  return_value=["README.md"]), \
+                mock.patch.object(self.bump, "run") as run_mock, \
+                mock.patch.object(self.bump, "_check_temp_status") as status, \
+                mock.patch.object(self.bump, "_apply_commit") as apply_mock, \
+                mock.patch.object(self.bump, "_cleanup") as cleanup:
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = self.bump.bump("origin/main", dry_run=True, root=root)
+        self.assertIsNone(result)
+        status.assert_called_once_with(worktree, temp_raven)
+        self.assertFalse(apply_mock.called)
+        self.assertTrue(cleanup.called)
+        git_commands = [args for _repo, args in calls]
+        self.assertNotIn(("commit", "-m",
+                          "build: bump Raven to origin/main\n\n"
+                          "Bindings version 0.4.0."), git_commands)
+        self.assertNotIn(("merge", "--ff-only", "base123"), git_commands)
+        self.assertTrue(any(args[:2] == ("status", "--short")
+                            for _repo, args in calls))
+        test_calls = [
+            call for call in run_mock.call_args_list
+            if "test-all.sh" in str(call.args[0])]
+        self.assertEqual(len(test_calls), 1)
+        env = test_calls[0].kwargs["env"]
+        self.assertNotIn("RAVEN_DIR", env)
+        self.assertEqual(env.get("PYTHONDONTWRITEBYTECODE"), "1")
+
+    def test_check_temp_status_allows_only_reviewed_paths(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        worktree = base / "worktree"
+        temp_raven = base / "raven"
+        for repo in (worktree, temp_raven):
+            repo.mkdir()
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+        (temp_raven / "README").write_text("raven\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(temp_raven), "add", "README"],
+                       check=True)
+        subprocess.run(
+            ["git", "-C", str(temp_raven), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"],
+            check=True)
+        (worktree / "README.md").write_text("changed\n", encoding="utf-8")
+        (worktree / "bindings" / "ocaml").mkdir(parents=True)
+        (worktree / "bindings" / "ocaml" / "raven-gui.opam").write_text(
+            "version: \"0.4.0\"\n", encoding="utf-8")
+        self.bump._check_temp_status(worktree, temp_raven)
+        (worktree / "scripts" / "__pycache__").mkdir(parents=True)
+        (worktree / "scripts" / "__pycache__" / "tool.pyc").write_bytes(b"x")
+        with self.assertRaisesRegex(self.bump.BumpError,
+                                    "unexpected changes"):
+            self.bump._check_temp_status(worktree, temp_raven)
+
+    def test_apply_commit_rolls_back_when_submodule_checkout_fails(self):
+        root = Path(tempfile.mkdtemp(prefix="bump-rollback-test-"))
+        self.addCleanup(lambda: shutil.rmtree(root, ignore_errors=True))
+        (root / "Raven").mkdir()
+        (root / "Raven" / "CMakeLists.txt").write_text(
+            "project(raven VERSION 0.4.0)\n", encoding="utf-8")
+        worktree = root / "worktree"
+        main_raven = root / "Raven"
+        calls = []
+
+        def fake_git(repo, *args, **kwargs):
+            calls.append((Path(repo), args))
+            if args == ("rev-parse", "HEAD") and Path(repo) == root:
+                return mock.Mock(stdout="base123\n")
+            if args == ("rev-parse", "HEAD") and Path(repo) == main_raven:
+                return mock.Mock(stdout="oldraven\n")
+            if (Path(repo) == main_raven and args[:2] == ("checkout", "--detach")
+                    and args[2] == "newraven"):
+                raise self.bump.BumpError("checkout blocked")
+            return mock.Mock(stdout="")
+
+        with mock.patch.object(self.bump, "ensure_main_clean"), \
+                mock.patch.object(self.bump, "git", side_effect=fake_git), \
+                mock.patch.object(self.bump, "run") as run_mock:
+            with self.assertRaisesRegex(self.bump.BumpError,
+                                        "checkout blocked"):
+                self.bump._apply_commit(
+                    root, "base123", worktree, "commit123", "newraven")
+        self.assertTrue(run_mock.called)
+        self.assertIn((root, ("merge", "--ff-only", "commit123")), calls)
+        self.assertIn((root, ("reset", "--hard", "base123")), calls)
+        self.assertIn(
+            (main_raven, ("checkout", "--detach", "oldraven")), calls)
+
+
+class CheckResultsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.check = load_script("ci/check-results.py")
+
+    def needs(self, outputs, overrides=None):
+        names = [
+            "changes", "bindgen", "raven", "fsharp", "ocaml", "luajit",
+            "c-nim", "portability",
+        ]
+        needs = {name: {"result": "skipped", "outputs": {}}
+                 for name in names}
+        needs["changes"] = {"result": "success", "outputs": outputs}
+        for name, result in (overrides or {}).items():
+            needs[name]["result"] = result
+        return needs
+
+    def all_outputs(self, value):
+        return {
+            "bindgen": value, "build": value, "fsharp": value,
+            "ocaml": value, "luajit": value, "c_nim": value,
+        }
+
+    def run_check(self, needs, jobs):
+        env = {
+            "NEEDS_JSON": json.dumps(needs),
+            "CI_WORKFLOW_JOBS_JSON": json.dumps(jobs),
+        }
+        with mock.patch.dict(os.environ, env, clear=False):
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.check.main()
+
+    def test_all_selected_requires_every_job(self):
+        outputs = self.all_outputs("true")
+        overrides = {name: "success" for name in (
+            "bindgen", "raven", "fsharp", "ocaml", "luajit", "c-nim",
+            "portability")}
+        jobs = ["changes", "bindgen", "raven", "fsharp", "ocaml", "luajit",
+                "c-nim", "portability (windows-latest)",
+                "portability (macos-latest)", "ci-ok"]
+        self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_portability_runs_when_one_supported_suite_is_selected(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["fsharp"] = "true"
+        outputs["build"] = "true"
+        overrides = {"raven": "success", "fsharp": "success",
+                     "portability": "success"}
+        jobs = ["changes", "raven", "fsharp", "portability (windows-latest)",
+                "portability (macos-latest)", "ci-ok"]
+        self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_missing_portability_when_selected_fails(self):
+        outputs = self.all_outputs("false")
+        outputs["luajit"] = "true"
+        outputs["build"] = "true"
+        overrides = {"raven": "success", "luajit": "success",
+                     "portability": "skipped"}
+        jobs = ["changes", "raven", "luajit", "portability (windows-latest)",
+                "portability (macos-latest)", "ci-ok"]
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_missing_portability_matrix_leg_fails_when_selected(self):
+        outputs = self.all_outputs("false")
+        outputs["c_nim"] = "true"
+        outputs["build"] = "true"
+        overrides = {"raven": "success", "c-nim": "success",
+                     "portability": "success"}
+        jobs = ["changes", "raven", "c-nim", "portability (windows-latest)",
+                "ci-ok"]
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_uncovered_workflow_job_is_rejected(self):
+        outputs = self.all_outputs("false")
+        jobs = ["changes", "ci-ok", "mystery"]
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs), jobs)
+
+    def test_workflow_job_list_can_be_empty_fixture(self):
+        outputs = self.all_outputs("false")
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs), [])
+
+    def test_fetch_jobs_from_api_paginates_and_authenticates(self):
+        pages = [
+            {"total_count": 3, "jobs": [{"name": "changes"},
+                                        {"name": "fsharp"}]},
+            {"total_count": 3, "jobs": [{"name": "ci-ok"}]},
+        ]
+        requests = []
+
+        class Response:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def __enter__(self):
+                return io.BytesIO(json.dumps(self.payload).encode("utf-8"))
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=30):
+            requests.append(request)
+            return Response(pages.pop(0))
+
+        env = {
+            "GITHUB_API_URL": "https://api.example.test",
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_RUN_ID": "42",
+            "GH_TOKEN": "secret-token",
+        }
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(self.check.urllib.request, "urlopen",
+                                  side_effect=fake_urlopen):
+            names = self.check.fetch_jobs_from_api()
+        self.assertEqual(names, ["changes", "fsharp", "ci-ok"])
+        self.assertEqual(len(requests), 2)
+        self.assertIn("page=2", requests[1].full_url)
+        self.assertEqual(requests[0].get_header("Authorization"),
+                         "Bearer secret-token")
+        self.assertEqual(requests[0].get_header("User-agent"),
+                         "raven-ci-check-results")
+
+    def test_fetch_jobs_from_api_reports_http_errors(self):
+        env = {
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_RUN_ID": "42",
+            "GH_TOKEN": "secret-token",
+        }
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(
+                    self.check.urllib.request, "urlopen",
+                    side_effect=urllib.error.URLError("offline")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                self.check.fetch_jobs_from_api()
+
+
+class PackagingDocsTest(unittest.TestCase):
+    def test_checkout_line_endings_are_pinned_to_lf(self):
+        attributes = Path(ROOT, ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("* text=auto eol=lf", attributes)
+        ignore = Path(ROOT, ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("__pycache__/", ignore)
+        self.assertIn("*.pyc", ignore)
+        for sample in ("c", "nim"):
+            ignore = Path(
+                ROOT, "samples", sample, "widget_factory", ".gitignore"
+            ).read_text(encoding="utf-8")
+            self.assertIn("/widget_factory.exe", ignore)
+            self.assertIn("/raven.dll", ignore)
+    def test_luajit_rockspec_requires_luajit_not_puc_lua(self):
+        rockspecs = sorted(
+            Path(ROOT, "bindings", "luajit").glob("raven-gui-*.rockspec"))
+        self.assertEqual(len(rockspecs), 1)
+        text = rockspecs[0].read_text(encoding="utf-8")
+        self.assertIn('"luajit >= 2.1"', text)
+        self.assertNotIn('"lua == 5.1"', text)
+
+    def test_elmish_readme_links_to_fsharp_limitations(self):
+        text = Path(
+            ROOT, "bindings", "fsharp-elmish", "README.md").read_text(
+                encoding="utf-8")
+        self.assertIn("../fsharp/README.md#elmish", text)
+        self.assertNotIn("Known limitations", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

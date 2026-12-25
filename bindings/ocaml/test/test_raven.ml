@@ -1401,6 +1401,52 @@ let () =
              stress_ok := false
      done;
      !stress_ok);
+  check "active event callback survives concurrent dispose"
+    (let stress_ok = ref true in
+     for _ = 1 to 8 do
+       match Window.create "event-dispose-race" ~width:120 ~height:80 with
+       | Error _ -> stress_ok := false
+       | Ok window ->
+           let entered = Atomic.make false in
+           let release = Atomic.make false in
+           let finished = Atomic.make false in
+           let handler, weak =
+             let marker = ref () in
+             let weak = Weak.create 1 in
+             Weak.set weak 0 (Some marker);
+             ((fun () ->
+                  ignore (Sys.opaque_identity marker);
+                  Atomic.set entered true;
+                  while not (Atomic.get release) do
+                    Domain.cpu_relax ()
+                  done;
+                  Gc.full_major ();
+                  Gc.compact ();
+                  Atomic.set finished true;
+                  true),
+              weak)
+           in
+           let subscription = Events.Window.on_close window handler in
+           let worker = Domain.spawn (fun () -> Testing.test_event_close window) in
+           while not (Atomic.get entered) do
+             Domain.cpu_relax ()
+           done;
+           Window.dispose window;
+           Subscription.dispose subscription;
+           Gc.full_major ();
+           Gc.compact ();
+           let alive_while_active = Weak.check weak 0 in
+           Atomic.set release true;
+           let decision = Domain.join worker in
+           Testing.test_event_prune ();
+           Gc.full_major ();
+           Gc.compact ();
+           let released = not (Weak.check weak 0) in
+           if not (decision && Atomic.get finished && alive_while_active
+                   && released) then
+             stress_ok := false
+     done;
+     !stress_ok);
   check "off-thread draw_frame does not prune callbacks"
     (let before = Testing.test_event_count () in
      match Window.create_from_xml
@@ -2323,7 +2369,55 @@ let () =
      && Types.Drag_operation.to_int Types.Drag_operation.Link = 4
      && Types.Drag_operation.of_int 3 = Types.Drag_operation.Unknown 3
      && Types.Drag_operation.to_int (Types.Drag_operation.Unknown 3) = 3
-     && Types.Drag_operation.to_int (Types.Drag_operation.of_int 99) = 99);
+     && Types.Drag_operation.to_int (Types.Drag_operation.of_int 99) = 99
+     && Types.Drag_operation.of_int (-1) = Types.Drag_operation.Unknown (-1)
+     && Types.Drag_operation.to_int (Types.Drag_operation.Unknown (-1)) = -1);
+  check "window flags roundtrip all values and combine"
+    (let module W = Types.Window_flags in
+     List.for_all
+       (fun (value, variant) ->
+          W.of_int value = variant && W.to_int variant = value)
+       [ (0, W.default); (1, W.no_resize); (2, W.hidden);
+         (4, W.borderless); (8, W.maximized); (16, W.custom_header);
+         (32, W.transparent); (64, W.splash_screen) ]
+     && W.to_int (W.(+) W.default W.hidden) = 2
+     && W.to_int (W.of_int 96) = 96);
+  check "modifier flags roundtrip all values and combine"
+    (let module M = Types.Modifier in
+     List.for_all
+       (fun (value, variant) ->
+          M.of_int value = variant && M.to_int variant = value)
+       [ (1, M.shift); (2, M.ctrl); (4, M.alt); (8, M.super) ]
+     && M.to_int (M.(+) M.shift M.ctrl) = 3
+     && M.to_int (M.of_int 15) = 15);
+  check "widget types roundtrip and keep unknown values"
+    (let module W = Types.Widget_type in
+     W.of_int 512 = W.Vbox
+     && W.to_int W.Vbox = 512
+     && W.of_int 527 = W.Label
+     && W.to_int W.Label = 527
+     && W.of_int 543 = W.Custom
+     && W.to_int W.Custom = 543
+     && W.of_int 7 = W.Unknown 7
+     && W.to_int (W.Unknown 7) = 7
+     && W.to_int (W.of_int 9999) = 9999);
+  check "key enum roundtrips and keeps unknown values"
+    (let module K = Types.Key in
+     K.of_int 0 = K.Unknown_
+     && K.to_int K.Unknown_ = 0
+     && K.of_int 32 = K.Space
+     && K.to_int K.Space = 32
+     && K.of_int 99999 = K.Unknown 99999
+     && K.to_int (K.Unknown 99999) = 99999);
+  check "backend enum roundtrips and keeps unknown values"
+    (let module B = Types.Backend in
+     B.of_int 0 = B.Default
+     && B.to_int B.Default = 0
+     && B.of_int 2 = B.Null
+     && B.to_int B.Null = 2
+     && B.of_int 5 = B.Metal
+     && B.to_int B.Metal = 5
+     && B.to_int (B.of_int 42) = 42);
   check "raw color and metric counts match the C headers"
     (Raw.Types.r_color_count = 43 && Raw.Types.r_metric_count = 20);
 

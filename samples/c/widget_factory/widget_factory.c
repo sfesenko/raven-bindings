@@ -30,6 +30,10 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 #define FRAME_COUNT 500
 #define SMALL_FRAME_COUNT 200
 #define APPEND_COUNT 10000
@@ -46,9 +50,21 @@ static double progress_value = 0.25;
 static size_t bench_action_len = 0;
 
 static double now_ms(void) {
+#if defined(_WIN32)
+	static LARGE_INTEGER frequency;
+	static int initialized = 0;
+	LARGE_INTEGER counter;
+	if (!initialized) {
+		QueryPerformanceFrequency(&frequency);
+		initialized = 1;
+	}
+	QueryPerformanceCounter(&counter);
+	return (double)counter.QuadPart * 1000.0 / (double)frequency.QuadPart;
+#else
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+#endif
 }
 
 static void format_bench(char* out, int value) {

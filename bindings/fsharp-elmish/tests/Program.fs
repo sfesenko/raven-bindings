@@ -1032,6 +1032,57 @@ let main _ =
                             (Controls.labelGetText label = "next")
                         Bindings.clear ())))
 
+            runTest "concurrent worker dispatch updates the host on the UI thread" (fun () ->
+                withTestWindow (fun window ->
+                    withRoot window (fun root ->
+                        let _label = addChild root WidgetType.Label "threads.label"
+                        pump ()
+                        let uiThread = Environment.CurrentManagedThreadId
+                        let mutable updates = 0
+                        let mutable offThreadUpdates = 0
+                        let mutable dispatch : Dispatch<Msg> = Unchecked.defaultof<_>
+                        let program : Raven.Elmish.RavenProgram<int, Msg> =
+                            { Init = (fun () -> 0, Elmish.Cmd.none)
+                              Update = (fun message count ->
+                                  match message with
+                                  | Increment ->
+                                      updates <- updates + 1
+                                      if Environment.CurrentManagedThreadId <> uiThread then
+                                          offThreadUpdates <- offThreadUpdates + 1
+                                      count + 1, Elmish.Cmd.none
+                                  | _ -> count, Elmish.Cmd.none)
+                              View = (fun _ _ -> ())
+                              Subscribe = (fun d _ -> dispatch <- d) }
+                        let host = Host.start program
+                        use start = new ManualResetEventSlim(false)
+                        let mutable workerErrors = 0
+                        let workers =
+                            [ for _ in 1 .. 4 ->
+                                Thread(ThreadStart(fun () ->
+                                    try
+                                        start.Wait()
+                                        for _ in 1 .. 25 do
+                                            dispatch Increment
+                                    with _ ->
+                                        Interlocked.Increment(&workerErrors) |> ignore)) ]
+                        for worker in workers do worker.Start()
+                        start.Set()
+                        let deadline = DateTime.UtcNow.AddSeconds 5.0
+                        while updates < 100 && DateTime.UtcNow < deadline do
+                            Host.step host
+                            if updates < 100 then Thread.Sleep 1
+                        for worker in workers do worker.Join()
+                        while updates < 100 && DateTime.UtcNow < deadline do
+                            Host.step host
+                            if updates < 100 then Thread.Sleep 1
+                        check "worker dispatch delivers every message"
+                            (updates = 100 && workerErrors = 0)
+                        check "worker dispatch applies updates on the UI thread"
+                            (offThreadUpdates = 0)
+                        check "worker dispatch leaves the model consistent"
+                            (Host.model host = 100)
+                        Host.stop host |> ignore)))
+
             runTest "live subscription refresh failure surfaces from Host.step" (fun () ->
                 withTestWindow (fun window ->
                     withRoot window (fun root ->

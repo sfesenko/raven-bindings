@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -475,6 +476,74 @@ class OcamlApiTablesTest(unittest.TestCase):
             self.assertIn("let %s_raw_rid handle =" % kind, internal)
             self.assertIn("let is_valid_%s handle =" % kind, internal)
             self.assertIn("let mark_%s_destroyed handle =" % kind, internal)
+
+    def test_every_enum_value_maps_both_ways(self):
+        text = gen_ocaml.emit_idiomatic_types_ml(self.api)
+        for enum in self.api.enums:
+            module = gen_ocaml.enum_module(enum.name)
+            start = text.index("module %s = struct" % module)
+            end = text.index("\nend\n", start)
+            block = text[start:end]
+            if not enum.flags:
+                self.assertIn("| value -> Unknown value", block, enum.name)
+            for item, value, _doc in enum.items:
+                variant = gen_ocaml.enum_variant(enum, item)
+                if enum.flags:
+                    self.assertIn("  let %s = %d" % (variant.lower(), value),
+                                  block, "%s.%s" % (enum.name, item))
+                else:
+                    self.assertIn("    | %d -> %s" % (value, variant),
+                                  block, "%s.%s" % (enum.name, item))
+                    self.assertIn("    | %s -> %d" % (variant, value),
+                                  block, "%s.%s" % (enum.name, item))
+
+
+def synthetic_enum_api(enum):
+    return SimpleNamespace(
+        version="test", enums=[enum], structs=[], callbacks=[], defines=[],
+        functions=[], opaque=[], typedefs={}, enum_items={})
+
+
+class OcamlEnumValidationTest(unittest.TestCase):
+    def test_duplicate_enum_values_are_rejected(self):
+        enum = cparse.Enum(
+            "RDemo", [("R_DEMO_FIRST", 7, ""), ("R_DEMO_SECOND", 7, "")],
+            "", "h")
+        api = synthetic_enum_api(enum)
+        with self.assertRaisesRegex(
+                ValueError,
+                r"RDemo: duplicate enum value 7 \(R_DEMO_FIRST, R_DEMO_SECOND\)"):
+            gen_ocaml.emit_idiomatic_types_ml(api)
+        real = cparse.parse(os.path.join(ROOT, "Raven", "include"))
+        real.enums.append(enum)
+        with self.assertRaisesRegex(ValueError, "duplicate enum value"):
+            gen_ocaml.generate(real)
+
+    def test_duplicate_variant_names_are_rejected(self):
+        enum = cparse.Enum(
+            "RDemo", [("R_DEMO_FOO", 1, ""), ("R_DEMO_foo", 2, "")],
+            "", "h")
+        api = synthetic_enum_api(enum)
+        with self.assertRaisesRegex(
+                ValueError,
+                r"RDemo: duplicate enum variant 'Foo' \(R_DEMO_FOO, R_DEMO_foo\)"):
+            gen_ocaml.emit_idiomatic_types_mli(api)
+        real = cparse.parse(os.path.join(ROOT, "Raven", "include"))
+        real.enums.append(enum)
+        with self.assertRaisesRegex(ValueError, "duplicate enum variant"):
+            gen_ocaml.generate(real)
+
+    def test_duplicate_flag_values_are_rejected(self):
+        enum = cparse.Enum(
+            "RDemoFlags", [("R_DEMO_FLAG_A", 1, ""), ("R_DEMO_FLAG_B", 1, "")],
+            "", "h")
+        enum.flags = True
+        with self.assertRaisesRegex(ValueError, "duplicate enum value 1"):
+            gen_ocaml.emit_idiomatic_types_ml(synthetic_enum_api(enum))
+
+    def test_real_enums_have_unique_values_and_variants(self):
+        api = cparse.parse(os.path.join(ROOT, "Raven", "include"))
+        gen_ocaml.validate_enum_mappings(api)
 
 
 if __name__ == "__main__":

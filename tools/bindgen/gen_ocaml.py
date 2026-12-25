@@ -1150,6 +1150,31 @@ def enum_variant(enum, item):
     return name
 
 
+def validate_enum_mappings(api):
+    """Reject C enums that the idiomatic OCaml mapping cannot represent.
+
+    [of_int] pattern-matches enum values and [to_int] matches variant names,
+    so two items sharing a value or a generated variant make the mapping
+    ambiguous (and the compiler rejects the duplicate cases). Fail generation
+    instead of emitting code that cannot round-trip.
+    """
+    for enum in api.enums:
+        seen_values = {}
+        seen_variants = {}
+        for item, value, _doc in enum.items:
+            if value in seen_values:
+                raise ValueError(
+                    "%s: duplicate enum value %d (%s, %s)"
+                    % (enum.name, value, seen_values[value], item))
+            seen_values[value] = item
+            variant = enum_variant(enum, item)
+            if variant in seen_variants:
+                raise ValueError(
+                    "%s: duplicate enum variant '%s' (%s, %s)"
+                    % (enum.name, variant, seen_variants[variant], item))
+            seen_variants[variant] = item
+
+
 def enum_type_name(enum):
     return "Types.%s.t" % enum_module(enum.name)
 
@@ -1173,6 +1198,7 @@ def emit_handle_doc_mli(w, doc):
 
 
 def emit_idiomatic_types_mli(api):
+    validate_enum_mappings(api)
     out = []
     w = out.append
     handles = handle_items()
@@ -1222,6 +1248,7 @@ def emit_idiomatic_types_mli(api):
 
 
 def emit_idiomatic_types_ml(api):
+    validate_enum_mappings(api)
     out = []
     w = out.append
     handles = handle_items()
@@ -1952,6 +1979,7 @@ def emit_layout_check(api):
 
 def generate(api):
     validate_handle_tables(api)
+    validate_enum_mappings(api)
     validate_boolean_metadata(api)
     check_nullable_tables(api)
     check_api_tables(api)

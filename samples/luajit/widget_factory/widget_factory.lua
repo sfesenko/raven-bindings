@@ -9,13 +9,29 @@
 local ffi = require("ffi")
 local r = require("raven")
 
-ffi.cdef[[ struct timespec { long tv_sec; long tv_nsec; }; int clock_gettime(int clk_id, struct timespec *tp); ]]
-local CLOCK_MONOTONIC = 1
-local _ts = ffi.new("struct timespec")
 local function now_ms()
-  ffi.C.clock_gettime(CLOCK_MONOTONIC, _ts)
-  return tonumber(_ts.tv_sec) * 1000 + tonumber(_ts.tv_nsec) / 1e6
+  if ffi.os == "Windows" then
+    ffi.cdef[[
+      int QueryPerformanceCounter(unsigned long long *counter);
+      int QueryPerformanceFrequency(unsigned long long *frequency);
+    ]]
+    local frequency = ffi.new("unsigned long long[1]")
+    local counter = ffi.new("unsigned long long[1]")
+    ffi.C.QueryPerformanceFrequency(frequency)
+    return function()
+      ffi.C.QueryPerformanceCounter(counter)
+      return tonumber(counter[0]) * 1000.0 / tonumber(frequency[0])
+    end
+  end
+  ffi.cdef[[ struct timespec { long tv_sec; long tv_nsec; }; int clock_gettime(int clk_id, struct timespec *tp); ]]
+  local clock_id = ffi.os == "OSX" and 6 or 1
+  local ts = ffi.new("struct timespec")
+  return function()
+    ffi.C.clock_gettime(clock_id, ts)
+    return tonumber(ts.tv_sec) * 1000.0 + tonumber(ts.tv_nsec) / 1e6
+  end
 end
+now_ms = now_ms()
 
 local function text(ptr)
   if ptr == nil then return "" end

@@ -1,2 +1,6 @@
 # Raven install prefix from scripts/build-raven.sh
 /.ci/
+
+# Python bytecode from generator/tests and ops scripts
+__pycache__/
+*.pyc

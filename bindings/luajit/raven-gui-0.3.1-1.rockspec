@@ -32,7 +32,7 @@ https://github.com/oscar-soirey/Raven/releases).
 }
 
 dependencies = {
-   "lua == 5.1",   -- LuaJIT reports itself as Lua 5.1; the FFI of LuaJIT is required
+   "luajit >= 2.1",   -- PUC Lua has no FFI; raven.raw requires LuaJIT
 }
 
 build = {

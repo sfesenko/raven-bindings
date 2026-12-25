@@ -8,6 +8,14 @@ candidate tried and the underlying error. At load time `Rget_version()` is
 checked against the generated header version; a mismatch fails with an ABI
 message and `RAVEN_LIBRARY` guidance before any wrapper is exposed.
 
+The rockspec depends on LuaJIT (`luajit >= 2.1`) because `raven.raw` uses its
+FFI; PUC Lua cannot load it. Linux x64 is validated; Windows and macOS shared
+library tests run in CI, while full platform parity is pending (see the
+top-level README). `raven.raw` is the raw C ABI (raw `Rid` values, C types and
+0-based indices) and is layout-coupled to the matching `libraven` build; the
+object layer provides validation, session/epoch checks, ownership cleanup and
+callback protection.
+
 ```sh
 cd bindings/luajit
 RAVEN_LIBRARY=/path/to/libraven.so luajit tests/run.lua
@@ -480,6 +488,9 @@ RAVEN_LIBRARY=/path/to/libraven.so luajit tests/run.lua
 RAVEN_LIBRARY=/path/to/libraven.so luajit example.lua --test
 ```
 
+`tests/generated_classes_test.lua` plus `tools/bindgen/test_*.py` are smoke
+coverage for generated classes, event registration/cleanup and the generator;
+`example.lua --test` is also run by `scripts/test-all.sh --suite luajit`.
 `tests/phase4_runtime_test.lua` covers runtime method/property/special-getter
 validation, strict native value/event conversion, boolean agreement and
 callback boolean metadata, handle kind validation (widget/TreeItem/Window),

@@ -41,11 +41,15 @@ jobs:
             libffi-dev \
             libvulkan-dev \
             libx11-dev \
-            luajit \
             pkg-config
-      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2
+      - name: Install LuaJIT and Fennel
+        run: |
+          tools="$RUNNER_TEMP/luajit-tools"
+          scripts/ci/install-luajit-tools.sh "$tools"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
         with:
-          nim-version: stable
+          nim-version: '2.2.4'
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: '11.0.x'

@@ -408,10 +408,24 @@ lock (one external crossing instead of copy/set/free); direct stubs handle
 through Cstubs with the same generated API; the dynamic implementation
 remains Ctypes/Cstubs-based.
 
+## Platforms and ABI
+
+Linux x64 is validated for dynamic and static builds. Windows and macOS are
+not yet in the CI matrix for OCaml (the cross-platform shared-library jobs
+cover F#, LuaJIT and C/Nim); OCaml static and platform parity there are
+pending; see the top-level README. The typed layer enforces session, ownership,
+UI-thread and error guarantees; `Raven.Raw` is the C ABI with raw `rid`
+handles, Ctypes layouts and 0-based indices and relies on the caller for
+ownership and callback retention. Both layers are generated for the matching
+Raven headers: the dynamic loader checks `Rget_version()` against the generated
+header version and rejects mismatches, while the static build checks Ctypes
+structure layouts against the headers at build time.
+
 ## Requirements and tests
 
 OCaml 5.1 or later, Dune 3.20 or later, `ctypes` and `ctypes-foreign`.
-`integers` is needed only by the raw layer.
+`integers` is needed only by the raw layer. The static implementation also
+needs `pkg-config` and an installed `raven.pc`.
 
 ```sh
 # dynamic tests

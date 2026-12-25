@@ -20,6 +20,15 @@ enums), `src/Generated/PublicApi.fs` (typed modules) and
 `tools/bindgen/gen_fsharp.py`. The Core/Window/Widget/Action/Error/Xml
 semantic layer in `src/Api.fs` is hand-written.
 
+The typed layer's session, ownership, UI-thread and callback guarantees are
+implemented in `Raven`; `Raven.Raw` mirrors the C ABI and its raw handles,
+pointers, structures and callbacks carry no such checks. Both layers are
+coupled to the headers they were generated from (`RAVEN_API_VERSION` and the
+C struct layouts): use a matching `libraven` build. The F# resolver reports
+every load candidate on failure and `Core.getVersion()` returns the native
+version, but F# does not negotiate `Rget_version()` at load time; OCaml and
+LuaJIT do.
+
 After changing a header, regenerate the F# files and check them in:
 
 ```sh
@@ -40,6 +49,9 @@ every push.
   toolchain for the target runtime identifier.
 
 The binding has no C# project reference and no C# runtime dependency.
+Linux x64 is validated for the full suite. Windows and macOS shared-library
+tests run in CI for the F# suite; static Native AOT publishing and full
+platform parity are pending validation there (see the top-level README).
 
 ## Loading the library
 
@@ -558,16 +570,19 @@ bindings/fsharp/tools/XmlGen/check.sh
 
 `tests/run.sh` sets `RAVEN_LIBRARY` from `RAVEN_LIB_DIR` (default
 `build-shared`) and covers typed handles, enums, `Result`/`voption`, actions,
-ownership, XML, tree/dock areas, resources, fonts, timers, typed events and
-the `App` helpers. The Elmish suite drives
-`Host.start`/`step`/`stop`, dispatch, binding caching and failure cleanup.
-`XmlGen/check.sh`
+ownership, XML, tree/dock areas, resources, fonts, timers, typed events,
+UTF-8 and by-value array marshalling and the `App` helpers. The Elmish suite
+drives `Host.start`/`step`/`stop`, dispatch, binding caching and failure
+cleanup. `XmlGen/check.sh`
 checks the generator fixture, collisions and XML drift.
 
 The samples in `samples/fsharp` are the end-to-end tests:
 `widget_factory/run.sh --test` (JIT and `--static --test` AOT) and
 `counter_elmish/run.sh --test` (Elmish, JIT and `--static --test` AOT). CI
-runs the full suite with `scripts/test-all.sh --full`.
+runs the full suite with `scripts/test-all.sh --full`, including
+`bindings/fsharp/tests/run.sh --static --test` for the static-linked unit
+suite. The static test build skips only the dynamic resolver subprocess probe
+and reflection-based surface checks; the runtime binding tests run unchanged.
 
 ## Package
 

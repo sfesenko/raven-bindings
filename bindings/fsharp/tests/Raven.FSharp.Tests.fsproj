@@ -4,8 +4,14 @@
     <AssemblyName>Raven.FSharp.Tests</AssemblyName>
     <TargetFramework>net11.0</TargetFramework>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <PublishTrimmed>true</PublishTrimmed>
     <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RavenStatic)' == 'true'">
+    <DefineConstants>$(DefineConstants);STATIC_TEST</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,4 +21,6 @@
   <ItemGroup>
     <ProjectReference Include="../Raven.FSharp.fsproj" />
   </ItemGroup>
+
+  <Import Project="../Raven.FSharp.Static.targets" />
 </Project>

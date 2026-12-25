@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   # Cancel superseded pull request runs in progress, but never a running push
@@ -259,17 +260,17 @@ jobs:
         with:
           name: raven-prefixes
           path: .ci
-      - name: Install LuaJIT and Fennel
+      - name: Install LuaJIT dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            luajit \
+            build-essential \
             libx11-dev
-          sudo curl -fsSL https://fennel-lang.org/downloads/fennel-1.6.1 -o /usr/local/bin/fennel
-          echo "8d0c1e838c5604b42151ea8696a41251bebacf299273c3c5b3c99c0c5ad7d6d7  /usr/local/bin/fennel" | sha256sum -c -
-          sudo sed -i '1s|^#!.*|#!/usr/bin/env luajit|' /usr/local/bin/fennel
-          sudo chmod +x /usr/local/bin/fennel
-          fennel --version
+      - name: Install LuaJIT and Fennel
+        run: |
+          tools="$RUNNER_TEMP/luajit-tools"
+          scripts/ci/install-luajit-tools.sh "$tools"
+          echo "$tools/bin" >> "$GITHUB_PATH"
       - name: Run LuaJIT suite
         run: scripts/test-all.sh --suite luajit
 
@@ -304,16 +305,89 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             libx11-dev
-      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2
+      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
         with:
-          nim-version: stable
+          nim-version: '2.2.4'
       - name: Run C and Nim suite
         run: scripts/test-all.sh --full --suite c-nim
+
+  portability:
+    needs: changes
+    if: needs.changes.outputs.fsharp == 'true' || needs.changes.outputs.luajit == 'true' || needs.changes.outputs.c_nim == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Configure Windows C toolchain
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          gcc --version
+          echo "CC=gcc" >> "$GITHUB_ENV"
+          echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
+      - name: Build Raven shared library
+        shell: bash
+        run: scripts/build-raven.sh shared "$(pwd)/.ci"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        if: needs.changes.outputs.fsharp == 'true'
+        with:
+          dotnet-version: '11.0.x'
+          check-latest: false
+          skip-lts-prepass: true
+      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
+        if: needs.changes.outputs.c_nim == 'true'
+        with:
+          nim-version: '2.2.4'
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        if: runner.os == 'Windows' && needs.changes.outputs.luajit == 'true'
+        with:
+          arch: x64
+      - name: Install LuaJIT and Fennel
+        if: needs.changes.outputs.luajit == 'true'
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/luajit-tools"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            tools=$(cygpath -u "$tools")
+          fi
+          scripts/ci/install-luajit-tools.sh "$tools"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            echo "$(cygpath -w "$tools/bin")" >> "$GITHUB_PATH"
+          else
+            echo "$tools/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Run selected suites
+        shell: bash
+        env:
+          RUN_FSHARP: ${{ needs.changes.outputs.fsharp }}
+          RUN_LUAJIT: ${{ needs.changes.outputs.luajit }}
+          RUN_C_NIM: ${{ needs.changes.outputs.c_nim }}
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            unset INCLUDE LIB LIBPATH
+          fi
+          suites=()
+          if [[ "$RUN_FSHARP" == "true" ]]; then suites+=(fsharp); fi
+          if [[ "$RUN_LUAJIT" == "true" ]]; then suites+=(luajit); fi
+          if [[ "$RUN_C_NIM" == "true" ]]; then suites+=(c-nim); fi
+          if [[ ${#suites[@]} -eq 0 ]]; then
+            echo "no portability suites selected"
+            exit 0
+          fi
+          list=$(IFS=,; echo "${suites[*]}")
+          scripts/test-all.sh --suite "$list"
 
   ci-ok:
     # Require this check in branch protection: a failed changes or raven job
     # skips the suite jobs, and skipped jobs report success.
-    needs: [changes, bindgen, raven, fsharp, ocaml, luajit, c-nim]
+    needs: [changes, bindgen, raven, fsharp, ocaml, luajit, c-nim, portability]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -324,4 +398,5 @@ jobs:
       - name: Check job results
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
         run: scripts/ci/check-results.py

@@ -13,15 +13,15 @@ let mutable failures = 0
 
 let check name condition =
     if condition then
-        printfn "ok   %s" name
+        Console.WriteLine("ok   " + name)
     else
         failures <- failures + 1
-        eprintfn "FAIL %s" name
+        Console.Error.WriteLine("FAIL " + name)
 
 let withTestWindow (body: Window -> unit) =
     match Window.create "event-test" 320 200 WindowFlags.Default with
     | Error error ->
-        eprintfn "FAIL test window: %s" (Error.toString error)
+        Console.Error.WriteLine("FAIL test window: " + Error.toString error)
         failures <- failures + 1
     | Ok window ->
         try
@@ -35,7 +35,7 @@ let withMountedWidget (kind: WidgetType) (name: string) (body: Widget -> unit) =
     withTestWindow (fun window ->
         match Widget.create kind with
         | Error error ->
-            eprintfn "FAIL test widget: %s" (Error.toString error)
+            Console.Error.WriteLine("FAIL test widget: " + Error.toString error)
             failures <- failures + 1
         | Ok widget ->
             Widget.setName widget name
@@ -44,6 +44,7 @@ let withMountedWidget (kind: WidgetType) (name: string) (body: Widget -> unit) =
             Core.waitFrame 0.0 |> ignore
             body widget)
 
+#if !STATIC_TEST
 let fsharpFuncDef =
     typeof<Microsoft.FSharp.Core.FSharpFunc<obj, obj>>.GetGenericTypeDefinition()
 
@@ -336,6 +337,8 @@ let runReflectionChecks () =
         requireSignature asm "TileView" "onDragData"
             [typeof<Widget>; typeof<unit -> string option>] typeof<IDisposable>)
 
+#endif
+
 let runCrossBindingFixtures () =
     match Widget.create WidgetType.Label with
     | Error _ -> check "cross-binding fixture stale_handles: widget setup" false
@@ -448,6 +451,7 @@ let runCrossBindingFixtures () =
          && rawSeverity = "RVN_SEVERITY_UNKNOWN")
 
 
+#if !STATIC_TEST
 let resolverProbePasses () =
     let processPath = Environment.ProcessPath
     if isNull processPath then false else
@@ -502,20 +506,26 @@ let runResolverProbe () =
             Console.Error.WriteLine message
             1
 
+#endif
+
 [<EntryPoint>]
 let main args =
+#if !STATIC_TEST
     if args.Length = 1 && args[0] = "--resolver-probe" then
         Environment.Exit(runResolverProbe ())
+#endif
     check "version" (not (String.IsNullOrEmpty(Core.getVersion())))
 
+#if !STATIC_TEST
     runReflectionChecks ()
+#endif
 
     match Core.init { Core.defaultInitDesc with
                         Backend = Backend.Null
                         Headless = true
                         WorkerThreads = 0 } with
     | Error error ->
-        eprintfn "cannot start Raven: %s" (Error.toString error)
+        Console.Error.WriteLine($"cannot start Raven: {Error.toString error}")
         1
     | Ok () ->
         check "initialized" (Core.isInitialized())
@@ -527,7 +537,7 @@ let main args =
         let mutable actions = 0
         match Action.bind "test.action" (fun _ _ -> actions <- actions + 1) with
         | Error error ->
-            eprintfn "FAIL Action.bind: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL Action.bind: {Error.toString error}")
             failures <- failures + 1
         | Ok subscription ->
             Action.fire "test.action"
@@ -539,12 +549,12 @@ let main args =
         let mutable rebound = 0
         match Action.bind "test.rebind" (fun _ _ -> rebound <- rebound + 1) with
         | Error error ->
-            eprintfn "FAIL Action.bind: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL Action.bind: {Error.toString error}")
             failures <- failures + 1
         | Ok first ->
             match Action.bind "test.rebind" (fun _ _ -> rebound <- rebound + 10) with
             | Error error ->
-                eprintfn "FAIL Action.bind: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL Action.bind: {Error.toString error}")
                 failures <- failures + 1
             | Ok second ->
                 first.Dispose()
@@ -596,7 +606,7 @@ let main args =
 
         match Window.create "tests" 320 200 WindowFlags.Default with
         | Error error ->
-            eprintfn "FAIL Window.create: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL Window.create: {Error.toString error}")
             failures <- failures + 1
         | Ok window ->
             check "new window has no content" ((Window.getContent window).IsNone)
@@ -708,7 +718,7 @@ let main args =
 
             match Widget.create WidgetType.Label with
             | Error error ->
-                eprintfn "FAIL Widget.create: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL Widget.create: {Error.toString error}")
                 failures <- failures + 1
             | Ok label ->
                 Widget.setName label "counter.label"
@@ -758,7 +768,7 @@ let main args =
             Core.timerStop timer
             check "timer start and stop" true
         | Error error ->
-            eprintfn "FAIL timerStart: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL timerStart: {Error.toString error}")
             failures <- failures + 1
 
         let mutable fired = 0
@@ -773,14 +783,14 @@ let main args =
                 Core.waitFrame 0.01 |> ignore
             check "one-shot timer fires" (fired = 1)
         | Error error ->
-            eprintfn "FAIL one-shot timerStart: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL one-shot timerStart: {Error.toString error}")
             failures <- failures + 1
 
         // The action delegate must survive a GC between bind and fire.
         let mutable gcActions = 0
         match Action.bind "test.gc" (fun _ _ -> gcActions <- gcActions + 1) with
         | Error error ->
-            eprintfn "FAIL Action.bind gc: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL Action.bind gc: {Error.toString error}")
             failures <- failures + 1
         | Ok subscription ->
             GC.Collect()
@@ -1136,7 +1146,7 @@ let main args =
 
         match Shell.trayCreate () with
         | Error error ->
-            eprintfn "FAIL trayCreate: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL trayCreate: {Error.toString error}")
             failures <- failures + 1
         | Ok tray ->
             check "tray handle is valid" (Shell.trayIsValid tray)
@@ -1551,7 +1561,7 @@ let main args =
             let mountLabel name =
                 match Widget.create WidgetType.Label with
                 | Error error ->
-                    eprintfn "FAIL test label: %s" (Error.toString error)
+                    Console.Error.WriteLine($"FAIL test label: {Error.toString error}")
                     failures <- failures + 1
                     None
                 | Ok label ->
@@ -1580,7 +1590,7 @@ let main args =
         withTestWindow (fun window ->
             match Widget.create WidgetType.TextInput with
             | Error error ->
-                eprintfn "FAIL test input: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL test input: {Error.toString error}")
                 failures <- failures + 1
             | Ok input ->
                 Window.setContent window input
@@ -1909,7 +1919,7 @@ let main args =
             let addPage title =
                 match Widget.create WidgetType.Label with
                 | Error error ->
-                    eprintfn "FAIL test page: %s" (Error.toString error)
+                    Console.Error.WriteLine($"FAIL test page: {Error.toString error}")
                     failures <- failures + 1
                     None
                 | Ok page ->
@@ -1970,7 +1980,7 @@ let main args =
         withMountedWidget WidgetType.Vbox "link" (fun box ->
             match Widget.create WidgetType.Label with
             | Error error ->
-                eprintfn "FAIL test label: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL test label: {Error.toString error}")
                 failures <- failures + 1
             | Ok label ->
                 Controls.labelSetText label "[task8](action:test.task8)"
@@ -2006,7 +2016,7 @@ let main args =
             let mutable got = ValueNone
             match Action.bindNumber "test.number" (fun value -> got <- ValueSome value) with
             | Error error ->
-                eprintfn "FAIL Action.bindNumber: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL Action.bindNumber: {Error.toString error}")
                 failures <- failures + 1
             | Ok subscription ->
                 Action.fireFrom slider "test.number"
@@ -2020,7 +2030,7 @@ let main args =
             let mutable got = ValueNone
             match Action.bindText "test.text" (fun value -> got <- ValueSome value) with
             | Error error ->
-                eprintfn "FAIL Action.bindText: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL Action.bindText: {Error.toString error}")
                 failures <- failures + 1
             | Ok subscription ->
                 Action.fireFrom input "test.text"
@@ -2034,7 +2044,7 @@ let main args =
             let mutable got = ValueNone
             match Action.bindFlag "test.flag" (fun value -> got <- ValueSome value) with
             | Error error ->
-                eprintfn "FAIL Action.bindFlag: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL Action.bindFlag: {Error.toString error}")
                 failures <- failures + 1
             | Ok subscription ->
                 Action.fireFrom checkbox "test.flag"
@@ -2048,12 +2058,12 @@ let main args =
             let mutable typed = 0
             match Action.bind "test.rebind.payload" (fun _ _ -> plain <- plain + 1) with
             | Error error ->
-                eprintfn "FAIL Action.bind: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL Action.bind: {Error.toString error}")
                 failures <- failures + 1
             | Ok plainSubscription ->
                 match Action.bindNumber "test.rebind.payload" (fun _ -> typed <- typed + 1) with
                 | Error error ->
-                    eprintfn "FAIL Action.bindNumber: %s" (Error.toString error)
+                    Console.Error.WriteLine($"FAIL Action.bindNumber: {Error.toString error}")
                     failures <- failures + 1
                 | Ok numberSubscription ->
                     plainSubscription.Dispose()
@@ -2066,12 +2076,12 @@ let main args =
             let mutable plain = 0
             match Action.bindNumber "test.reverse" (fun _ -> ()) with
             | Error error ->
-                eprintfn "FAIL Action.bindNumber: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL Action.bindNumber: {Error.toString error}")
                 failures <- failures + 1
             | Ok numberSubscription ->
                 match Action.bind "test.reverse" (fun _ _ -> plain <- plain + 1) with
                 | Error error ->
-                    eprintfn "FAIL Action.bind: %s" (Error.toString error)
+                    Console.Error.WriteLine($"FAIL Action.bind: {Error.toString error}")
                     failures <- failures + 1
                 | Ok plainSubscription ->
                     numberSubscription.Dispose()
@@ -2144,7 +2154,7 @@ let main args =
               Height = 2 }
         match Resources.textureCreateFromPixels twoByTwo with
         | Error error ->
-            eprintfn "FAIL textureCreateFromPixels: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL textureCreateFromPixels: {Error.toString error}")
             failures <- failures + 1
         | Ok texture ->
             check "textureCreateFromPixels is valid" (Resources.textureIsValid texture)
@@ -2162,7 +2172,7 @@ let main args =
                     (Resources.textureIsValid texture
                      && Resources.textureGetSize texture = (2, 2))
             with error ->
-                eprintfn "FAIL textureUpdate: %s" error.Message
+                Console.Error.WriteLine($"FAIL textureUpdate: {error.Message}")
                 failures <- failures + 1
             Resources.textureDestroy texture
 
@@ -2201,7 +2211,7 @@ let main args =
             rawPen.eraser <- 1
             rawPen.buttons <- uint32 (int Raven.Raw.PenButton.Barrel)
             rawPen.modifiers <- uint32 (int Raven.Raw.Modifier.Shift)
-            Marshal.StructureToPtr(rawPen, penPointer, false)
+            Marshal.StructureToPtr<Raven.Raw.PenEvent>(rawPen, penPointer, false)
             let pen = EventMarshal.pen penPointer
             check "EventMarshal.pen converts every field"
                 (pen.Phase = PenPhase.Move
@@ -2244,7 +2254,7 @@ let main args =
             rawGesture.total_y <- 12.0f
             rawGesture.rotation_delta <- 5.0f
             rawGesture.cancelled <- 1
-            Marshal.StructureToPtr(rawGesture, gesturePointer, false)
+            Marshal.StructureToPtr<Raven.Raw.GestureEvent>(rawGesture, gesturePointer, false)
             let gesture = EventMarshal.gesture gesturePointer
             check "EventMarshal.gesture converts every field"
                 (gesture.Phase = GesturePhase.Update
@@ -2289,7 +2299,7 @@ let main args =
             rawDrop.text <- dropTextPointer
             rawDrop.drag_type <- 0n
             rawDrop.drag_source <- 76u
-            Marshal.StructureToPtr(rawDrop, dropPointer, false)
+            Marshal.StructureToPtr<Raven.Raw.DropEvent>(rawDrop, dropPointer, false)
             let drop = EventMarshal.drop dropPointer
             check "EventMarshal.drop copies the paths"
                 (drop.Paths = ["/tmp/raven-one"; "/tmp/raven-two"])
@@ -2377,7 +2387,7 @@ let main args =
                         (enum<Modifier> 0) |> ignore) with
                 | Ok value -> Some value
                 | Error error ->
-                    eprintfn "FAIL openFileAsync timer: %s" (Error.toString error)
+                    Console.Error.WriteLine($"FAIL openFileAsync timer: {Error.toString error}")
                     failures <- failures + 1
                     None
             let desc = { parentDesc with Flags = FileDialogFlags.Raven }
@@ -2400,12 +2410,12 @@ let main args =
                     ((result = DeviceResult.Unsupported || result = DeviceResult.Cancelled)
                      && files.IsEmpty)
                 if result <> DeviceResult.Unsupported && result <> DeviceResult.Cancelled then
-                    eprintfn "openFileAsync returned %A with %d file(s)" result files.Length
+                    Console.Error.WriteLine($"openFileAsync returned {result} with {files.Length} file(s)")
             else
                 if task.IsFaulted then
-                    eprintfn "FAIL openFileAsync: %s" task.Exception.Message
+                    Console.Error.WriteLine($"FAIL openFileAsync: {task.Exception.Message}")
                 else
-                    eprintfn "FAIL openFileAsync: no completion before the timeout"
+                    Console.Error.WriteLine("FAIL openFileAsync: no completion before the timeout")
                 check "openFileAsync completes with Unsupported or Cancelled" false
 
             // The callback disposed the pin; no request stays active.
@@ -2525,7 +2535,7 @@ let main args =
                   Height = 2 }
             match Resources.textureCreateFromPixels pixels with
             | Error error ->
-                eprintfn "FAIL textureCreateFromPixels: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL textureCreateFromPixels: {Error.toString error}")
                 failures <- failures + 1
                 check "custom paint draws an image" false
             | Ok texture ->
@@ -2610,7 +2620,7 @@ let main args =
 
         match Window.create "destroy.recreate.old" 100 80 WindowFlags.Hidden with
         | Error error ->
-            eprintfn "FAIL destroy/recreate window: %s" (Error.toString error)
+            Console.Error.WriteLine($"FAIL destroy/recreate window: {Error.toString error}")
             failures <- failures + 1
         | Ok window ->
             match Widget.create WidgetType.Label with
@@ -2672,7 +2682,7 @@ let main args =
                              Backend = Backend.Null
                              Headless = true } with
          | Error error ->
-             eprintfn "FAIL re-init: %s" (Error.toString error)
+             Console.Error.WriteLine($"FAIL re-init: {Error.toString error}")
              failures <- failures + 1
          | Ok () ->
              match staleWindow, staleLabel with
@@ -2740,7 +2750,7 @@ let main args =
                                 WorkerThreads = 0 } with
             | Ok () -> true
             | Error error ->
-                eprintfn "FAIL Phase 1 init: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL Phase 1 init: {Error.toString error}")
                 failures <- failures + 1
                 false
 
@@ -2756,7 +2766,7 @@ let main args =
             // must keep its stale copies inert and must not report errors.
             match Window.create "collision.window" 80 60 WindowFlags.Hidden with
             | Error error ->
-                eprintfn "FAIL collision setup: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL collision setup: {Error.toString error}")
                 failures <- failures + 1
             | Ok collisionWindow ->
                 let windowLowBits = collisionWindow.Value &&& 0xFFFu
@@ -2799,7 +2809,7 @@ let main args =
             // Window Dispose: repeatable, prunes window tokens, disposed handle inert.
             match Window.create "dispose.window" 120 90 WindowFlags.Hidden with
             | Error error ->
-                eprintfn "FAIL dispose window: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL dispose window: {Error.toString error}")
                 failures <- failures + 1
             | Ok window ->
                 let windowTokensBefore = EventTestHooks.windowCount ()
@@ -2874,7 +2884,7 @@ let main args =
             // Resource (tray) Dispose: repeatable, prunes resource tokens.
             match Shell.trayCreate () with
             | Error error ->
-                eprintfn "FAIL tray dispose: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL tray dispose: {Error.toString error}")
                 failures <- failures + 1
             | Ok tray ->
                 let resourceTokensBefore = EventTestHooks.resourceCount ()
@@ -2899,7 +2909,7 @@ let main args =
             Error.setCallback (Some (fun _ -> timerErrors <- timerErrors + 1))
             match Core.timerStart 10.0 true (fun () -> ()) with
             | Error error ->
-                eprintfn "FAIL timer dispose: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL timer dispose: {Error.toString error}")
                 failures <- failures + 1
             | Ok timer ->
                 timer.Dispose()
@@ -2914,7 +2924,7 @@ let main args =
             match Resources.textureCreateFromPixels
                       { Data = [| 1uy; 2uy; 3uy; 255uy |]; Width = 1; Height = 1 } with
             | Error error ->
-                eprintfn "FAIL texture dispose: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL texture dispose: {Error.toString error}")
                 failures <- failures + 1
             | Ok texture ->
                 texture.Dispose()
@@ -2927,7 +2937,7 @@ let main args =
             // Document Dispose: repeatable and later document calls are inert.
             match Xml.documentCreate "Window" with
             | Error error ->
-                eprintfn "FAIL document dispose: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL document dispose: {Error.toString error}")
                 failures <- failures + 1
             | Ok document ->
                 document.Dispose()
@@ -3893,7 +3903,7 @@ let main args =
 
             match Window.create "phase3.close.throw" 120 80 WindowFlags.Hidden with
             | Error error ->
-                eprintfn "FAIL phase3 close setup: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL phase3 close setup: {Error.toString error}")
                 failures <- failures + 1
             | Ok window ->
                 let closeSub = WindowEvents.onClose window (fun () -> failwith "close failure")
@@ -4000,7 +4010,7 @@ let main args =
             match Window.createFromXml
                     "<Window Title='phase3.actions' Width='240' Height='120'><Label Name='out' Text='before'/></Window>" with
             | Error error ->
-                eprintfn "FAIL phase3 action window: %s" (Error.toString error)
+                Console.Error.WriteLine($"FAIL phase3 action window: {Error.toString error}")
                 failures <- failures + 1
             | Ok window ->
                 let label =
@@ -4018,7 +4028,7 @@ let main args =
                         lastName <- context.Name
                         context.ReturnNumber(context.GetNumber 0 + 1.0)) with
                 | Error error ->
-                    eprintfn "FAIL phase3 bindWithParameters: %s" (Error.toString error)
+                    Console.Error.WriteLine($"FAIL phase3 bindWithParameters: {Error.toString error}")
                     failures <- failures + 1
                 | Ok addSub ->
                     let scriptLoaded =
@@ -4045,7 +4055,7 @@ let main args =
                             let flag = context.GetFlag 1
                             context.ReturnText(text + (if flag then "!" else "."))) with
                     | Error error ->
-                        eprintfn "FAIL phase3 bind greet action: %s" (Error.toString error)
+                        Console.Error.WriteLine($"FAIL phase3 bind greet action: {Error.toString error}")
                         failures <- failures + 1
                     | Ok greetSub ->
                         let loaded =
@@ -4062,7 +4072,7 @@ let main args =
                     match Action.bindWithParameters "phase3.flag" "(flag: bool): bool" (fun context ->
                             context.ReturnFlag(context.GetFlag 0)) with
                     | Error error ->
-                        eprintfn "FAIL phase3 bind flag action: %s" (Error.toString error)
+                        Console.Error.WriteLine($"FAIL phase3 bind flag action: {Error.toString error}")
                         failures <- failures + 1
                     | Ok flagSub ->
                         let loaded =
@@ -4079,7 +4089,7 @@ let main args =
                     match Action.bindWithParameters "phase3.explicit_fail" "()" (fun context ->
                             context.Fail "phase3 explicit fail") with
                     | Error error ->
-                        eprintfn "FAIL phase3 bind explicit fail action: %s" (Error.toString error)
+                        Console.Error.WriteLine($"FAIL phase3 bind explicit fail action: {Error.toString error}")
                         failures <- failures + 1
                     | Ok explicitFailSub ->
                         let loaded =
@@ -4096,7 +4106,7 @@ let main args =
                     match Action.bindWithParameters "phase3.fail" "(value: number)" (fun _ ->
                             failwith "phase3 handler boom") with
                     | Error error ->
-                        eprintfn "FAIL phase3 bind failing action: %s" (Error.toString error)
+                        Console.Error.WriteLine($"FAIL phase3 bind failing action: {Error.toString error}")
                         failures <- failures + 1
                     | Ok failSub ->
                         let scriptLoaded =
@@ -4914,8 +4924,16 @@ let main args =
                 (diagnostic.Contains "/missing/libraven.so"
                  && diagnostic.Contains "RAVEN_LIBRARY"
                  && diagnostic.Contains "RAVEN_LIB_DIR")
+            let staticLinked =
+                Environment.GetEnvironmentVariable "RAVEN_STATIC_TEST" = "1"
+#if STATIC_TEST
+            check "static-linked binary uses Raven without the dynamic resolver"
+                (staticLinked && not (String.IsNullOrEmpty (Core.getVersion ())))
+#else
+            check "dynamic binary does not use a static test override" (not staticLinked)
             check "DllImport resolver failure names every candidate in a fresh process"
                 (resolverProbePasses ())
+#endif
             let error = {
                 Code = ErrorCode.Known Raven.Types.Error.ErrorInvalidValue
                 Severity = ErrorSeverity.Known Raven.Types.Severity.Warning
@@ -4956,6 +4974,168 @@ let main args =
                 (dialogText.Contains "Parent = Some Window(0x00000007)"
                  && dialogText.Contains "Filters = []")
 
+            // Phase 6 coverage: UTF-8 round-trip, ByValArray marshalling,
+            // capture failure, double shutdown and dispose-after-shutdown.
+            if initPhase1 () then begin
+                withMountedWidget WidgetType.Label "phase6.utf8" (fun label ->
+                    let samples =
+                        [ "héllo"
+                          "日本語"
+                          "😀 naïve café"
+                          String.replicate 700 "é"
+                          String.replicate 600 "a"
+                          "" ]
+                    let mutable roundTrip = true
+                    for sample in samples do
+                        Controls.labelSetText label sample
+                        if Controls.labelGetText label <> sample then
+                            roundTrip <- false
+                    check "label text round-trips UTF-8 across stack and heap buffers"
+                        roundTrip)
+
+                let lookSize = Marshal.SizeOf<Raven.Raw.ShaderLook>()
+                let radiusOffset = int64 (Marshal.OffsetOf<Raven.Raw.ShaderLook>("radius"))
+                check "ShaderLook ByValArray layout matches C"
+                    (lookSize = 72 && radiusOffset = 48L)
+                let lookPointer = Marshal.AllocHGlobal lookSize
+                try
+                    let mutable rawLook = Unchecked.defaultof<Raven.Raw.ShaderLook>
+                    rawLook.color <- [| 0.25f; 0.5f; 0.75f; 1.0f |]
+                    rawLook.color2 <- [| 1.0f; 0.5f; 0.25f; 0.125f |]
+                    rawLook.``params`` <- [| 1.0f; 2.0f; 3.0f; 4.0f |]
+                    rawLook.radius <- 3.0f
+                    rawLook.texture <- 7u
+                    rawLook.animate <- 1
+                    rawLook.pointer <- 0
+                    rawLook.hover <- 0.5f
+                    rawLook.press <- 0.25f
+                    Marshal.StructureToPtr<Raven.Raw.ShaderLook>(rawLook, lookPointer, false)
+                    let copied =
+                        Marshal.PtrToStructure<Raven.Raw.ShaderLook>(lookPointer)
+                    check "ShaderLook ByValArray fields marshal to native memory"
+                        (copied.color = rawLook.color
+                         && copied.color2 = rawLook.color2
+                         && copied.``params`` = rawLook.``params``
+                         && copied.texture = 7u
+                         && copied.radius = 3.0f
+                         && copied.hover = 0.5f
+                         && copied.press = 0.25f)
+                    Raven.Raw.Rshader_look_init lookPointer
+                    let initialized =
+                        Marshal.PtrToStructure<Raven.Raw.ShaderLook>(lookPointer)
+                    check "native ShaderLook initialization decodes ByValArray fields"
+                        (initialized.color = [| 1.0f; 1.0f; 1.0f; 1.0f |]
+                         && initialized.color2 = [| 1.0f; 1.0f; 1.0f; 1.0f |]
+                         && initialized.``params`` = [| 0.0f; 0.0f; 0.0f; 0.0f |]
+                         && initialized.radius = 0.0f
+                         && initialized.texture = Raven.Raw.R_INVALID_ID
+                         && initialized.animate = -1
+                         && initialized.pointer = 1
+                         && initialized.hover = -1.0f
+                         && initialized.press = -1.0f)
+                finally
+                    Marshal.FreeHGlobal lookPointer
+
+                let tileItemSize = Marshal.SizeOf<Raven.Raw.TileItem>()
+                let tileItemPointer = Marshal.AllocHGlobal tileItemSize
+                try
+                    let mutable rawTile = Unchecked.defaultof<Raven.Raw.TileItem>
+                    rawTile.text <- 1n
+                    rawTile.detail <- 2n
+                    rawTile.badge <- 3n
+                    rawTile.icon <- 4u
+                    rawTile.uv <- [| 0.0f; 0.0f; 1.0f; 1.0f |]
+                    rawTile.tint <- [| 1.0f; 0.5f; 0.25f; 1.0f |]
+                    rawTile.icon_radius <- 2.0f
+                    rawTile.text_color <- [| 0.9f; 0.8f; 0.7f; 1.0f |]
+                    rawTile.note <- 5n
+                    rawTile.detail_color <- [| 0.6f; 0.5f; 0.4f; 1.0f |]
+                    Marshal.StructureToPtr<Raven.Raw.TileItem>(
+                        rawTile, tileItemPointer, false)
+                    let copiedTile =
+                        Marshal.PtrToStructure<Raven.Raw.TileItem>(tileItemPointer)
+                    check "TileItem ByValArray fields marshal to native memory"
+                        (copiedTile.text = 1n
+                         && copiedTile.detail = 2n
+                         && copiedTile.badge = 3n
+                         && copiedTile.icon = 4u
+                         && copiedTile.uv = rawTile.uv
+                         && copiedTile.tint = rawTile.tint
+                         && copiedTile.icon_radius = 2.0f
+                         && copiedTile.text_color = rawTile.text_color
+                         && copiedTile.note = 5n
+                         && copiedTile.detail_color = rawTile.detail_color)
+                finally
+                    Marshal.FreeHGlobal tileItemPointer
+
+                let xmlErrorSize = Marshal.SizeOf<Raven.Raw.XmlError>()
+                let xmlErrorPointer = Marshal.AllocHGlobal xmlErrorSize
+                try
+                    for offset in 0 .. xmlErrorSize - 1 do
+                        Marshal.WriteByte(xmlErrorPointer, offset, 0uy)
+                    let invalidXml = "<Window><Button></Window>"
+                    let invalidBytes = Text.Encoding.UTF8.GetBytes invalidXml
+                    let parsed =
+                        Runtime.withUtf8 invalidXml (fun xmlPointer ->
+                            Raven.Raw.Rxml_document_parse(
+                                xmlPointer,
+                                unativeint invalidBytes.Length,
+                                xmlErrorPointer))
+                    let xmlError =
+                        Marshal.PtrToStructure<Raven.Raw.XmlError>(xmlErrorPointer)
+                    let message =
+                        if isNull xmlError.message then ""
+                        else
+                            let mutable length = 0
+                            while length < xmlError.message.Length
+                                  && xmlError.message[length] <> 0uy do
+                                length <- length + 1
+                            Text.Encoding.UTF8.GetString(xmlError.message, 0, length)
+                    check "XmlError ByValArray message decodes from native memory"
+                        (parsed = Raven.Raw.R_INVALID_ID
+                         && xmlError.line > 0
+                         && xmlError.column > 0
+                         && not (String.IsNullOrWhiteSpace message))
+                finally
+                    Marshal.FreeHGlobal xmlErrorPointer
+
+                match Window.create "phase6.capture" 80 60 WindowFlags.Hidden with
+                | Error _ -> check "Window.capture setup" false
+                | Ok window ->
+                    Window.destroy window
+                    check "Window.capture of a destroyed window returns ValueNone"
+                        ((Window.capture window).IsNone)
+                check "Window.capture of an invalid handle returns ValueNone"
+                    ((Window.capture (Window.FromRaw Raven.Raw.R_INVALID_ID)).IsNone)
+
+                let mutable liveWindow : Window option = None
+                let mutable liveWidget : Widget option = None
+                let mutable liveSubscription : IDisposable = null
+                match Window.create "phase6.dispose" 80 60 WindowFlags.Hidden with
+                | Error _ -> check "dispose-after-shutdown setup" false
+                | Ok window ->
+                    liveWindow <- Some window
+                    liveSubscription <- WindowEvents.onResize window (fun _ _ -> ())
+                    match Widget.create WidgetType.Label with
+                    | Error _ -> check "dispose-after-shutdown widget setup" false
+                    | Ok widget -> liveWidget <- Some widget
+
+                Core.shutdown ()
+                let mutable doubleShutdownThrew = false
+                try Core.shutdown ()
+                with _ -> doubleShutdownThrew <- true
+                check "double shutdown after a live session is a no-op"
+                    (not doubleShutdownThrew && not (Core.isInitialized()))
+                let mutable disposeThrew = false
+                try
+                    match liveWidget with Some widget -> widget.Dispose() | None -> ()
+                    match liveWindow with Some window -> window.Dispose() | None -> ()
+                    if not (isNull liveSubscription) then liveSubscription.Dispose()
+                with _ -> disposeThrew <- true
+                check "disposing handles and subscriptions after shutdown is inert"
+                    (not disposeThrew && Subscription.ActiveCount () = 0)
+            end
+
             if initPhase1 () then begin
                 check "DestroyImpl state stays cleared after re-init"
                     (DestroyImpl.stateCounts () = (0, 0))
@@ -4965,8 +5145,8 @@ let main args =
         end
 
         if failures = 0 then
-            printfn "raven F# tests: ok"
+            Console.WriteLine("raven F# tests: ok")
             0
         else
-            eprintfn "raven F# tests: %d failure(s)" failures
+            Console.Error.WriteLine($"raven F# tests: {failures} failure(s)")
             1

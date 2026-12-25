@@ -53,17 +53,28 @@ if ! dotnet build "$PROJECT" -c Release --nologo >"$TEMP/build.log" 2>&1; then
   exit 1
 fi
 
-# The checked-in fixture must match the generator, byte for byte.
+# The checked-in fixture must match the generator. Line-ending differences from
+# a Windows checkout are ignored by --check; generate always emits LF.
 cp -- "$EXPECTED" "$TEMP/Ui.current.fs"
 expect_ok "fixture matches generated output" \
   --input "$FIXTURE" \
   --output "$TEMP/Ui.current.fs" \
   --namespace Fixture \
   --check
+awk '{ printf "%s\r\n", $0 }' "$EXPECTED" >"$TEMP/Ui.crlf.fs"
+expect_ok "CRLF-checked-out fixture still matches generated output" \
+  --input "$FIXTURE" \
+  --output "$TEMP/Ui.crlf.fs" \
+  --namespace Fixture \
+  --check
+
+# Use an LF copy for the platform-independent shell line checks.
+EXPECTED_LF="$TEMP/Ui.expected.lf.fs"
+tr -d '\r' < "$EXPECTED" > "$EXPECTED_LF"
 
 # The fixture repeats counter.increment; it must appear once in name and once
 # in tryParse, not once per occurrence in the XML.
-occurrences=$(grep -cF '"counter.increment"' "$EXPECTED" || true)
+occurrences=$(grep -cF '"counter.increment"' "$EXPECTED_LF" || true)
 
 if [[ "$occurrences" -eq 2 ]]; then
   pass "repeated identical action names dedupe"
@@ -102,16 +113,16 @@ expect_error \
 # Every action in the fixture must have a DU case, a name branch and a
 # tryParse branch that returns that case.
 while IFS= read -r action; do
-  case_name=$(grep -F "| \"$action\" -> Some " "$EXPECTED" | head -n 1 | sed 's/.*Some //' || true)
+  case_name=$(grep -F "| \"$action\" -> Some " "$EXPECTED_LF" | head -n 1 | sed 's/.*Some //' || true)
 
   if [[ -z "$case_name" ]]; then
     fail "action '$action': tryParse has no branch"
     continue
   fi
 
-  if ! grep -Fxq "    | $case_name" "$EXPECTED"; then
+  if ! grep -Fxq "    | $case_name" "$EXPECTED_LF"; then
     fail "action '$action': UiAction is missing case '$case_name'"
-  elif ! grep -Fxq "        | $case_name -> \"$action\"" "$EXPECTED"; then
+  elif ! grep -Fxq "        | $case_name -> \"$action\"" "$EXPECTED_LF"; then
     fail "action '$action': name '$case_name' does not return '$action'"
   else
     pass "action '$action' round-trips through '$case_name'"

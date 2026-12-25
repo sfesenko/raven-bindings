@@ -57,6 +57,61 @@ has_suite() {
   return 1
 }
 
+is_windows() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+to_posix_path() {
+  local path=$1
+  if is_windows && command -v cygpath >/dev/null 2>&1; then
+    cygpath -u "$path"
+  else
+    printf '%s\n' "$path"
+  fi
+}
+
+to_native_path() {
+  local path=$1
+  if is_windows && command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$path"
+  else
+    printf '%s\n' "$path"
+  fi
+}
+
+find_shared_library() {
+  local root=$1 rel
+  for rel in \
+    lib/libraven.so \
+    lib/libraven.dylib \
+    bin/raven.dll \
+    lib/raven.dll \
+    libraven.so \
+    libraven.dylib \
+    raven.dll \
+    bin/Release/raven.dll; do
+    if [[ -f "$root/$rel" ]]; then
+      printf '%s\n' "$root/$rel"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_static_library() {
+  local root=$1 rel
+  for rel in lib/libraven.a lib/raven.lib lib/libraven.lib libraven.a raven.lib; do
+    if [[ -f "$root/$rel" ]]; then
+      printf '%s\n' "$root/$rel"
+      return 0
+    fi
+  done
+  return 1
+}
+
 need_shared=0
 need_static=0
 if has_suite luajit || has_suite fsharp || has_suite ocaml || has_suite c-nim; then
@@ -70,58 +125,76 @@ SHARED_LIB=""
 SHARED_INCLUDE_ROOT=""
 if ((need_shared)); then
   if [[ -n "${RAVEN_SHARED_PREFIX:-}" ]]; then
-    [[ -f "$RAVEN_SHARED_PREFIX/lib/libraven.so" ]] || {
-      echo "test-all.sh: no libraven.so in $RAVEN_SHARED_PREFIX" >&2
+    RAVEN_SHARED_PREFIX=$(to_posix_path "$RAVEN_SHARED_PREFIX")
+    SHARED_LIB=$(find_shared_library "$RAVEN_SHARED_PREFIX" || true)
+    [[ -n "$SHARED_LIB" ]] || {
+      echo "test-all.sh: no shared Raven library in $RAVEN_SHARED_PREFIX" >&2
       exit 1
     }
     SHARED_PREFIX=$RAVEN_SHARED_PREFIX
-    SHARED_LIB="$SHARED_PREFIX/lib/libraven.so"
     SHARED_INCLUDE_ROOT="$SHARED_PREFIX"
-  elif [[ -f "$RAVEN/build-shared/libraven.so" ]]; then
+  elif SHARED_LIB=$(find_shared_library "$RAVEN/build-shared"); then
     SHARED_PREFIX="$RAVEN/build-shared"
-    SHARED_LIB="$SHARED_PREFIX/libraven.so"
     SHARED_INCLUDE_ROOT="$RAVEN"
   else
     "$ROOT/scripts/build-raven.sh" shared "$ROOT/.ci"
     SHARED_PREFIX="$ROOT/.ci/raven-shared"
-    SHARED_LIB="$SHARED_PREFIX/lib/libraven.so"
     SHARED_INCLUDE_ROOT="$SHARED_PREFIX"
+    SHARED_LIB=$(find_shared_library "$SHARED_PREFIX")
   fi
-  RAVEN_LIB_DIR=$(dirname "$SHARED_LIB")
-  export RAVEN_LIBRARY="$SHARED_LIB"
-  export RAVEN_LIB_DIR
+  SHARED_LIB=$(cd -- "$(dirname -- "$SHARED_LIB")" && pwd)/$(basename -- "$SHARED_LIB")
+  SHARED_LIB_DIR=$(dirname "$SHARED_LIB")
+  SHARED_LINK_DIR=$SHARED_LIB_DIR
+  if is_windows; then
+    # DLLs are loaded from PATH on Windows.
+    export PATH="$SHARED_LIB_DIR:$PATH"
+    if [[ -d "$SHARED_PREFIX/lib" ]]; then
+      for import_lib in \
+        "$SHARED_PREFIX/lib/libraven.dll.a" \
+        "$SHARED_PREFIX/lib/raven.lib" \
+        "$SHARED_PREFIX/lib/libraven.a"; do
+        if [[ -e "$import_lib" ]]; then
+          SHARED_LINK_DIR=$(cd -- "$SHARED_PREFIX/lib" && pwd)
+          break
+        fi
+      done
+    fi
+  fi
+  export RAVEN_LIBRARY="$(to_native_path "$SHARED_LIB")"
+  export RAVEN_LIB_DIR="$(to_native_path "$SHARED_LINK_DIR")"
 fi
 
 STATIC_LIB=""
 STATIC_LIB_DIR=""
+STATIC_PREFIX=""
 if ((need_static)); then
   if [[ -n "${RAVEN_STATIC_PREFIX:-}" ]]; then
-    [[ -f "$RAVEN_STATIC_PREFIX/lib/libraven.a" ]] || {
-      echo "test-all.sh: no libraven.a in $RAVEN_STATIC_PREFIX" >&2
+    RAVEN_STATIC_PREFIX=$(to_posix_path "$RAVEN_STATIC_PREFIX")
+    STATIC_LIB=$(find_static_library "$RAVEN_STATIC_PREFIX" || true)
+    [[ -n "$STATIC_LIB" ]] || {
+      echo "test-all.sh: no static Raven library in $RAVEN_STATIC_PREFIX" >&2
       exit 1
     }
     STATIC_PREFIX=$RAVEN_STATIC_PREFIX
-    STATIC_LIB="$STATIC_PREFIX/lib/libraven.a"
-    STATIC_LIB_DIR="$STATIC_PREFIX/lib"
-    export RAVEN_STATIC_PREFIX="$STATIC_PREFIX"
-  elif [[ -f "$RAVEN/build/libraven.a" ]]; then
+    export RAVEN_STATIC_PREFIX="$(to_native_path "$STATIC_PREFIX")"
+  elif STATIC_LIB=$(find_static_library "$RAVEN/build"); then
     STATIC_PREFIX="$RAVEN/build"
-    STATIC_LIB="$STATIC_PREFIX/libraven.a"
-    STATIC_LIB_DIR="$STATIC_PREFIX"
     unset RAVEN_STATIC_PREFIX
   else
     "$ROOT/scripts/build-raven.sh" static "$ROOT/.ci"
     STATIC_PREFIX="$ROOT/.ci/raven-static"
-    STATIC_LIB="$STATIC_PREFIX/lib/libraven.a"
-    STATIC_LIB_DIR="$STATIC_PREFIX/lib"
-    export RAVEN_STATIC_PREFIX="$STATIC_PREFIX"
+    STATIC_LIB=$(find_static_library "$STATIC_PREFIX")
+    export RAVEN_STATIC_PREFIX="$(to_native_path "$STATIC_PREFIX")"
   fi
-  export RAVEN_STATIC_LIB="$STATIC_LIB"
+  STATIC_LIB=$(cd -- "$(dirname -- "$STATIC_LIB")" && pwd)/$(basename -- "$STATIC_LIB")
+  STATIC_LIB_DIR=$(dirname "$STATIC_LIB")
+  export RAVEN_STATIC_LIB="$(to_native_path "$STATIC_LIB")"
 fi
 
 run_bindgen() {
-  python3 "$ROOT/tools/bindgen/bindgen.py" --check
-  python3 -m unittest discover -s "$ROOT/tools/bindgen" -p 'test_*.py'
+  PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tools/bindgen/bindgen.py" --check
+  PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover \
+    -s "$ROOT/tools/bindgen" -p 'test_*.py'
 }
 
 run_fsharp() {
@@ -131,6 +204,7 @@ run_fsharp() {
   "$ROOT/samples/fsharp/widget_factory/run.sh" --test
   "$ROOT/samples/fsharp/counter_elmish/run.sh" --test
   if ((FULL)); then
+    "$ROOT/bindings/fsharp/tests/run.sh" --static --test
     "$ROOT/bindings/fsharp-elmish/tests/run.sh" --static --test
     "$ROOT/samples/fsharp/widget_factory/run.sh" --static --test
     "$ROOT/samples/fsharp/counter_elmish/run.sh" --static --test
@@ -146,6 +220,24 @@ run_ocaml() {
   "$ROOT/samples/ocaml/widget_factory/build.sh" --test
   "$ROOT/samples/ocaml/custom_widget/build.sh" --test
   if ((FULL)); then
+    local ocaml_static_prefix=$STATIC_PREFIX
+    if [[ ! -f "$ocaml_static_prefix/lib/pkgconfig/raven.pc" ]]; then
+      if [[ -f "$RAVEN/build/libraven.a" || -f "$RAVEN/build/raven.lib" ]]; then
+        ocaml_static_prefix="$ROOT/.ci/ocaml-static-prefix"
+        rm -rf "$ocaml_static_prefix"
+        cmake --install "$RAVEN/build" --prefix "$ocaml_static_prefix" >/dev/null
+      else
+        echo "test-all.sh: OCaml static tests need lib/pkgconfig/raven.pc in the static Raven prefix" >&2
+        exit 1
+      fi
+    fi
+    (
+      cd "$ROOT/bindings/ocaml"
+      eval "$(opam env 2>/dev/null || true)"
+      export PKG_CONFIG_PATH="$ocaml_static_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+      dune clean
+      env -u RAVEN_LIBRARY -u RAVEN_LIB_DIR RAVEN_STATIC_TESTS=1 dune runtest
+    )
     "$ROOT/samples/ocaml/widget_factory/build.sh" --static --test
     "$ROOT/samples/ocaml/custom_widget/build.sh" --static --test
   fi
@@ -155,6 +247,7 @@ run_luajit() {
   (
     cd "$ROOT/bindings/luajit"
     luajit tests/run.lua
+    luajit example.lua --test
   )
   "$ROOT/samples/luajit/widget_factory/run.sh" --test
   "$ROOT/samples/luajit/calc/run.sh" --test
@@ -163,19 +256,24 @@ run_luajit() {
 }
 
 run_c_nim() {
-  RAVEN_DIR="$SHARED_INCLUDE_ROOT" "$ROOT/samples/c/widget_factory/build.sh"
+  RAVEN_DIR="$(to_native_path "$SHARED_INCLUDE_ROOT")" \
+    "$ROOT/samples/c/widget_factory/build.sh"
+  local c_exe=widget_factory
+  if is_windows; then c_exe=widget_factory.exe; fi
   (
     cd "$ROOT/samples/c/widget_factory"
-    ./widget_factory --test
+    "./$c_exe" --test
   )
   (
     cd "$ROOT/samples/nim/widget_factory"
-    RAVEN_DIR="$RAVEN" RAVEN_LIB_DIR="$RAVEN_LIB_DIR" ./build.sh --test
+    RAVEN_DIR="$(to_native_path "$RAVEN")" \
+      RAVEN_LIB_DIR="$RAVEN_LIB_DIR" ./build.sh --test
   )
   if ((FULL)); then
     (
       cd "$ROOT/samples/nim/widget_factory"
-      RAVEN_DIR="$RAVEN" RAVEN_LIB_DIR="$STATIC_LIB_DIR" ./build.sh --static --test
+      RAVEN_DIR="$(to_native_path "$RAVEN")" \
+        RAVEN_LIB_DIR="$STATIC_LIB_DIR" ./build.sh --static --test
     )
   fi
 }
