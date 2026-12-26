@@ -84,6 +84,22 @@ class BumpRavenTest(unittest.TestCase):
         with self.assertRaises(self.bump.BumpError):
             self.bump.parse_cmake_version("project(raven VERSION 0.4 C)\n")
 
+    def test_command_argv_runs_shell_scripts_through_bash_on_windows(self):
+        with mock.patch.object(self.bump.os, "name", "nt"):
+            self.assertEqual(
+                self.bump.command_argv([r"D:\a\repo\tools\run.sh", "--full"]),
+                ["bash", "/d/a/repo/tools/run.sh", "--full"])
+            self.assertEqual(
+                self.bump.command_argv(["/tmp/tool.sh", "--x"]),
+                ["bash", "/tmp/tool.sh", "--x"])
+            self.assertEqual(
+                self.bump.command_argv(["git", "status"]),
+                ["git", "status"])
+        with mock.patch.object(self.bump.os, "name", "posix"):
+            self.assertEqual(
+                self.bump.command_argv(["/tmp/tool.sh", "--x"]),
+                ["/tmp/tool.sh", "--x"])
+
     def test_rewrite_versions_updates_every_metadata_location(self):
         root = self.make_repo()
         changed = self.bump.rewrite_versions(root, "0.4.0")
@@ -376,10 +392,12 @@ class CheckResultsTest(unittest.TestCase):
     def setUpClass(cls):
         cls.check = load_script("ci/check-results.py")
 
+    OSES = ("ubuntu-24.04", "windows-latest", "macos-latest")
+
     def needs(self, outputs, overrides=None):
         names = [
             "changes", "bindgen", "raven", "fsharp", "ocaml", "luajit",
-            "c-nim", "portability",
+            "c-nim",
         ]
         needs = {name: {"result": "skipped", "outputs": {}}
                  for name in names}
@@ -394,6 +412,13 @@ class CheckResultsTest(unittest.TestCase):
             "ocaml": value, "luajit": value, "c_nim": value,
         }
 
+    def matrix_legs(self, *names):
+        return [
+            f"{name} ({os_name})"
+            for name in names
+            for os_name in self.OSES
+        ]
+
     def run_check(self, needs, jobs):
         env = {
             "NEEDS_JSON": json.dumps(needs),
@@ -406,43 +431,91 @@ class CheckResultsTest(unittest.TestCase):
 
     def test_all_selected_requires_every_job(self):
         outputs = self.all_outputs("true")
-        overrides = {name: "success" for name in (
-            "bindgen", "raven", "fsharp", "ocaml", "luajit", "c-nim",
-            "portability")}
-        jobs = ["changes", "bindgen", "raven", "fsharp", "ocaml", "luajit",
-                "c-nim", "portability (windows-latest)",
-                "portability (macos-latest)", "ci-ok"]
+        names = ("bindgen", "raven", "fsharp", "ocaml", "luajit", "c-nim")
+        overrides = {name: "success" for name in names}
+        jobs = (
+            ["changes"]
+            + self.matrix_legs(*names)
+            + ["ci-ok"]
+        )
         self.run_check(self.needs(outputs, overrides), jobs)
 
-    def test_portability_runs_when_one_supported_suite_is_selected(self):
+    def test_selected_suite_runs_with_raven_on_every_os(self):
         outputs = {key: "false" for key in self.all_outputs("false")}
         outputs["fsharp"] = "true"
         outputs["build"] = "true"
-        overrides = {"raven": "success", "fsharp": "success",
-                     "portability": "success"}
-        jobs = ["changes", "raven", "fsharp", "portability (windows-latest)",
-                "portability (macos-latest)", "ci-ok"]
+        overrides = {"raven": "success", "fsharp": "success"}
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "fsharp")
+            + ["ci-ok"]
+        )
         self.run_check(self.needs(outputs, overrides), jobs)
 
-    def test_missing_portability_when_selected_fails(self):
+    def test_bindgen_only_runs_bindgen_on_every_os(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["bindgen"] = "true"
+        overrides = {"bindgen": "success"}
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("bindgen")
+            + ["ci-ok"]
+        )
+        self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_missing_suite_when_selected_fails(self):
         outputs = self.all_outputs("false")
         outputs["luajit"] = "true"
         outputs["build"] = "true"
-        overrides = {"raven": "success", "luajit": "success",
-                     "portability": "skipped"}
-        jobs = ["changes", "raven", "luajit", "portability (windows-latest)",
-                "portability (macos-latest)", "ci-ok"]
+        overrides = {"raven": "success", "luajit": "skipped"}
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "luajit")
+            + ["ci-ok"]
+        )
         with self.assertRaises(SystemExit):
             self.run_check(self.needs(outputs, overrides), jobs)
 
-    def test_missing_portability_matrix_leg_fails_when_selected(self):
+    def test_missing_suite_matrix_leg_fails_when_selected(self):
         outputs = self.all_outputs("false")
         outputs["c_nim"] = "true"
         outputs["build"] = "true"
-        overrides = {"raven": "success", "c-nim": "success",
-                     "portability": "success"}
-        jobs = ["changes", "raven", "c-nim", "portability (windows-latest)",
-                "ci-ok"]
+        overrides = {"raven": "success", "c-nim": "success"}
+        c_nim_legs = self.matrix_legs("c-nim")
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven")
+            + c_nim_legs[:-1]
+            + ["ci-ok"]
+        )
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_missing_raven_matrix_leg_fails_when_selected(self):
+        outputs = self.all_outputs("false")
+        outputs["luajit"] = "true"
+        outputs["build"] = "true"
+        overrides = {"raven": "success", "luajit": "success"}
+        raven_legs = self.matrix_legs("raven")
+        jobs = (
+            ["changes"]
+            + raven_legs[:-1]
+            + self.matrix_legs("luajit")
+            + ["ci-ok"]
+        )
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_unexpected_matrix_leg_fails_when_selected(self):
+        outputs = self.all_outputs("false")
+        outputs["luajit"] = "true"
+        outputs["build"] = "true"
+        overrides = {"raven": "success", "luajit": "success"}
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "luajit")
+            + ["luajit (ubuntu-22.04)", "ci-ok"]
+        )
         with self.assertRaises(SystemExit):
             self.run_check(self.needs(outputs, overrides), jobs)
 

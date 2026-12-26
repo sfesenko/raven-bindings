@@ -20,6 +20,10 @@ env:
   RAVEN_SHARED_PREFIX: ${{ github.workspace }}/.ci/raven-shared
   RAVEN_STATIC_PREFIX: ${{ github.workspace }}/.ci/raven-static
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   changes:
     runs-on: ubuntu-24.04
@@ -44,9 +48,14 @@ jobs:
         run: scripts/changed-suites.sh
 
   bindgen:
+    name: bindgen (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.bindgen == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -57,27 +66,34 @@ jobs:
         with:
           python-version: '3.12'
       - name: Run bindgen suite
-        run: scripts/test-all.sh --suite bindgen
+        run: scripts/test-all.sh --full --suite bindgen
 
   raven:
+    name: raven (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.build == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs:
-      cache-key: ${{ steps.cache-key.outputs.key }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # One key for the raven job and every suite job, so the revision and the
-      # build script hash cannot drift between them.
+      - name: Configure Windows C toolchain
+        if: runner.os == 'Windows'
+        run: |
+          gcc --version
+          echo "CC=gcc" >> "$GITHUB_ENV"
+          echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
       - name: Compute Raven cache key
         id: cache-key
         run: |
-          build_hash=$(sha256sum scripts/build-raven.sh | cut -d' ' -f1)
+          build_hash=$(git rev-parse HEAD:scripts/build-raven.sh)
           revision=$(git rev-parse HEAD:Raven)
-          echo "key=raven-v2-ubuntu-24.04-${RUNNER_ARCH}-${revision}-${build_hash}" >> "$GITHUB_OUTPUT"
+          echo "key=raven-v3-${{ matrix.os }}-${{ runner.arch }}-${revision}-${build_hash}" >> "$GITHUB_OUTPUT"
       - name: Restore Raven prefixes
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -88,7 +104,7 @@ jobs:
             .ci/raven-static
           key: ${{ steps.cache-key.outputs.key }}
       - name: Install build dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -99,20 +115,35 @@ jobs:
             pkg-config
       - name: Build Raven
         if: steps.cache.outputs.cache-hit != 'true'
-        run: scripts/build-raven.sh both "$GITHUB_WORKSPACE/.ci"
+        run: scripts/build-raven.sh both "$(pwd)/.ci"
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        if: runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          arch: x64
+      - name: Build MSVC static Raven for F# Native AOT
+        if: runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true'
+        env:
+          CC: cl
+        run: scripts/build-raven.sh static-msvc "$(pwd)/.ci"
       - name: Verify Raven prefixes
         run: |
-          test -f .ci/raven-shared/lib/libraven.so
+          case "$RUNNER_OS" in
+            Linux) test -f .ci/raven-shared/lib/libraven.so ;;
+            macOS) test -f .ci/raven-shared/lib/libraven.dylib ;;
+            Windows)
+              test -f .ci/raven-shared/bin/raven.dll
+              test -f .ci/raven-static/msvc/lib/raven.lib
+              ;;
+            *) echo "unsupported runner: $RUNNER_OS" >&2; exit 1 ;;
+          esac
           test -f .ci/raven-static/lib/libraven.a
       # Uploaded even on a cache hit: a suite job can miss its own cache while
       # this job hits, and it needs the artifact as the fallback.
       - name: Upload Raven prefixes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        # The cache alone can serve suite jobs; only a job that actually misses
-        # its cache needs this artifact, and that download will fail loudly.
         continue-on-error: true
         with:
-          name: raven-prefixes
+          name: raven-prefixes-${{ matrix.os }}
           path: |
             .ci/raven-shared
             .ci/raven-static
@@ -131,14 +162,25 @@ jobs:
           key: ${{ steps.cache-key.outputs.key }}
 
   fsharp:
+    name: fsharp (${{ matrix.os }})
     needs: [changes, raven]
     if: needs.changes.outputs.fsharp == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Compute Raven cache key
+        id: cache-key
+        run: |
+          build_hash=$(git rev-parse HEAD:scripts/build-raven.sh)
+          revision=$(git rev-parse HEAD:Raven)
+          echo "key=raven-v3-${{ matrix.os }}-${{ runner.arch }}-${revision}-${build_hash}" >> "$GITHUB_OUTPUT"
       - name: Restore Raven prefixes
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -147,14 +189,15 @@ jobs:
           path: |
             .ci/raven-shared
             .ci/raven-static
-          key: ${{ needs.raven.outputs.cache-key }}
+          key: ${{ steps.cache-key.outputs.key }}
       - name: Download Raven prefixes
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: raven-prefixes
+          name: raven-prefixes-${{ matrix.os }}
           path: .ci
       - name: Install F# dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -167,12 +210,27 @@ jobs:
           check-latest: false
           skip-lts-prepass: true
       - name: Run F# suite
-        run: scripts/test-all.sh --full --suite fsharp
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export RAVEN_STATIC_PREFIX="${GITHUB_WORKSPACE}/.ci/raven-static/msvc"
+          fi
+          scripts/test-all.sh --full --suite fsharp
 
   ocaml:
+    name: ocaml (${{ matrix.os }})
     needs: [changes, raven]
     if: needs.changes.outputs.ocaml == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            opam_root: ~/.opam
+          - os: windows-latest
+            opam_root: C:/.opam
+          - os: macos-latest
+            opam_root: ~/.opam
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       OCAML_VERSION: '5.2.1'
@@ -180,6 +238,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Compute Raven cache key
+        id: cache-key
+        run: |
+          build_hash=$(git rev-parse HEAD:scripts/build-raven.sh)
+          revision=$(git rev-parse HEAD:Raven)
+          echo "key=raven-v3-${{ matrix.os }}-${{ runner.arch }}-${revision}-${build_hash}" >> "$GITHUB_OUTPUT"
       - name: Restore Raven prefixes
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -188,14 +252,15 @@ jobs:
           path: |
             .ci/raven-shared
             .ci/raven-static
-          key: ${{ needs.raven.outputs.cache-key }}
+          key: ${{ steps.cache-key.outputs.key }}
       - name: Download Raven prefixes
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: raven-prefixes
+          name: raven-prefixes-${{ matrix.os }}
           path: .ci
       - name: Install OCaml dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -203,23 +268,50 @@ jobs:
             libffi-dev \
             libx11-dev \
             pkg-config
+      - name: Install OCaml dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install pkg-config libffi
+          libffi_prefix=$(brew --prefix libffi)
+          echo "PKG_CONFIG_PATH=$libffi_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "CPPFLAGS=-I$libffi_prefix/include${CPPFLAGS:+ $CPPFLAGS}" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$libffi_prefix/lib${LDFLAGS:+ $LDFLAGS}" >> "$GITHUB_ENV"
+      - name: Add MSYS2 MINGW64 tools to PATH
+        if: runner.os == 'Windows'
+        run: echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+      - name: Install OCaml dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed \
+            mingw-w64-x86_64-libffi \
+            mingw-w64-x86_64-pkgconf
+      - name: Configure OCaml compiler flags (Windows)
+        if: runner.os == 'Windows'
+        run: echo "CFLAGS=-O2 -std=gnu11" >> "$GITHUB_ENV"
       - name: Restore opam switch
         id: opam-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
           path: |
-            ~/.opam
+            ${{ matrix.opam_root }}
             _opam
-          key: opam-v1-ubuntu-24.04-${{ runner.arch }}-ocaml-${{ env.OCAML_VERSION }}-${{ hashFiles('bindings/ocaml/*.opam.locked') }}
+          key: opam-v2-${{ matrix.os }}-${{ runner.arch }}-ocaml-${{ env.OCAML_VERSION }}-${{ hashFiles('bindings/ocaml/*.opam.locked') }}
       - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3
         with:
           ocaml-compiler: ${{ env.OCAML_VERSION }}
+          windows-environment: msys2
           cache: false
           opam-local-packages: bindings/ocaml/*.opam
         env:
           OPAMLOCKED: locked
+      - name: Install opam dependencies
+        run: scripts/ci/install-opam-deps.sh
       - name: Verify opam lock files
+        # Windows adds platform-specific libffi/toolchain dependencies to the
+        # resolution, so the checked-in Unix lock files are verified on Linux
+        # and macOS.
+        if: runner.os != 'Windows'
         run: scripts/ci/check-opam-locks.sh
       - name: Clean opam caches
         if: steps.opam-cache.outputs.cache-hit != 'true'
@@ -230,60 +322,32 @@ jobs:
         continue-on-error: true
         with:
           path: |
-            ~/.opam
+            ${{ matrix.opam_root }}
             _opam
-          key: opam-v1-ubuntu-24.04-${{ runner.arch }}-ocaml-${{ env.OCAML_VERSION }}-${{ hashFiles('bindings/ocaml/*.opam.locked') }}
+          key: opam-v2-${{ matrix.os }}-${{ runner.arch }}-ocaml-${{ env.OCAML_VERSION }}-${{ hashFiles('bindings/ocaml/*.opam.locked') }}
       - name: Run OCaml suite
         run: scripts/test-all.sh --full --suite ocaml
 
   luajit:
+    name: luajit (${{ matrix.os }})
     needs: [changes, raven]
     if: needs.changes.outputs.luajit == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Restore Raven prefixes
-        id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        continue-on-error: true
-        with:
-          path: |
-            .ci/raven-shared
-            .ci/raven-static
-          key: ${{ needs.raven.outputs.cache-key }}
-      - name: Download Raven prefixes
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: raven-prefixes
-          path: .ci
-      - name: Install LuaJIT dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            libx11-dev
-      - name: Install LuaJIT and Fennel
-        run: |
-          tools="$RUNNER_TEMP/luajit-tools"
-          scripts/ci/install-luajit-tools.sh "$tools"
-          echo "$tools/bin" >> "$GITHUB_PATH"
-      - name: Run LuaJIT suite
-        run: scripts/test-all.sh --suite luajit
-
-  c-nim:
-    needs: [changes, raven]
-    if: needs.changes.outputs.c_nim == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: recursive
           persist-credentials: false
+      - name: Compute Raven cache key
+        id: cache-key
+        run: |
+          build_hash=$(git rev-parse HEAD:scripts/build-raven.sh)
+          revision=$(git rev-parse HEAD:Raven)
+          echo "key=raven-v3-${{ matrix.os }}-${{ runner.arch }}-${revision}-${build_hash}" >> "$GITHUB_OUTPUT"
       - name: Restore Raven prefixes
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -292,66 +356,25 @@ jobs:
           path: |
             .ci/raven-shared
             .ci/raven-static
-          key: ${{ needs.raven.outputs.cache-key }}
+          key: ${{ steps.cache-key.outputs.key }}
       - name: Download Raven prefixes
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: raven-prefixes
+          name: raven-prefixes-${{ matrix.os }}
           path: .ci
-      - name: Install C dependencies
+      - name: Install LuaJIT dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             libx11-dev
-      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-        with:
-          nim-version: '2.2.4'
-      - name: Run C and Nim suite
-        run: scripts/test-all.sh --full --suite c-nim
-
-  portability:
-    needs: changes
-    if: needs.changes.outputs.fsharp == 'true' || needs.changes.outputs.luajit == 'true' || needs.changes.outputs.c_nim == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - name: Configure Windows C toolchain
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          gcc --version
-          echo "CC=gcc" >> "$GITHUB_ENV"
-          echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
-      - name: Build Raven shared library
-        shell: bash
-        run: scripts/build-raven.sh shared "$(pwd)/.ci"
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        if: needs.changes.outputs.fsharp == 'true'
-        with:
-          dotnet-version: '11.0.x'
-          check-latest: false
-          skip-lts-prepass: true
-      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-        if: needs.changes.outputs.c_nim == 'true'
-        with:
-          nim-version: '2.2.4'
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-        if: runner.os == 'Windows' && needs.changes.outputs.luajit == 'true'
+        if: runner.os == 'Windows'
         with:
           arch: x64
       - name: Install LuaJIT and Fennel
-        if: needs.changes.outputs.luajit == 'true'
-        shell: bash
         run: |
           tools="$RUNNER_TEMP/luajit-tools"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
@@ -363,31 +386,67 @@ jobs:
           else
             echo "$tools/bin" >> "$GITHUB_PATH"
           fi
-      - name: Run selected suites
-        shell: bash
-        env:
-          RUN_FSHARP: ${{ needs.changes.outputs.fsharp }}
-          RUN_LUAJIT: ${{ needs.changes.outputs.luajit }}
-          RUN_C_NIM: ${{ needs.changes.outputs.c_nim }}
+      - name: Run LuaJIT suite
+        run: scripts/test-all.sh --full --suite luajit
+
+  c-nim:
+    name: c-nim (${{ matrix.os }})
+    needs: [changes, raven]
+    if: needs.changes.outputs.c_nim == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Compute Raven cache key
+        id: cache-key
         run: |
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            unset INCLUDE LIB LIBPATH
-          fi
-          suites=()
-          if [[ "$RUN_FSHARP" == "true" ]]; then suites+=(fsharp); fi
-          if [[ "$RUN_LUAJIT" == "true" ]]; then suites+=(luajit); fi
-          if [[ "$RUN_C_NIM" == "true" ]]; then suites+=(c-nim); fi
-          if [[ ${#suites[@]} -eq 0 ]]; then
-            echo "no portability suites selected"
-            exit 0
-          fi
-          list=$(IFS=,; echo "${suites[*]}")
-          scripts/test-all.sh --suite "$list"
+          build_hash=$(git rev-parse HEAD:scripts/build-raven.sh)
+          revision=$(git rev-parse HEAD:Raven)
+          echo "key=raven-v3-${{ matrix.os }}-${{ runner.arch }}-${revision}-${build_hash}" >> "$GITHUB_OUTPUT"
+      - name: Restore Raven prefixes
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        continue-on-error: true
+        with:
+          path: |
+            .ci/raven-shared
+            .ci/raven-static
+          key: ${{ steps.cache-key.outputs.key }}
+      - name: Download Raven prefixes
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: raven-prefixes-${{ matrix.os }}
+          path: .ci
+      - name: Configure Windows C toolchain
+        if: runner.os == 'Windows'
+        run: |
+          gcc --version
+          echo "CC=gcc" >> "$GITHUB_ENV"
+      - name: Install C dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libx11-dev
+      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
+        with:
+          nim-version: '2.2.4'
+      - name: Run C and Nim suite
+        run: scripts/test-all.sh --full --suite c-nim
 
   ci-ok:
     # Require this check in branch protection: a failed changes or raven job
     # skips the suite jobs, and skipped jobs report success.
-    needs: [changes, bindgen, raven, fsharp, ocaml, luajit, c-nim, portability]
+    needs: [changes, bindgen, raven, fsharp, ocaml, luajit, c-nim]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -167,7 +167,7 @@ if [[ "$STATIC" -eq 1 ]]; then
   unset RAVEN_LIBRARY RAVEN_LIB_DIR
   export BENCH_VARIANT=${BENCH_VARIANT:-static}
   echo "static: running $BINARY"
-  exec "$BINARY" "${ARGS[@]}"
+  exec "$BINARY" ${ARGS[@]+"${ARGS[@]}"}
 fi
 
 if [[ -n "${RAVEN_LIBRARY:-}" ]]; then
@@ -215,4 +215,4 @@ fi
 export RAVEN_LIBRARY="$LIBRARY"
 # A project targeting .NET 11 also runs on a later installed runtime.
 export DOTNET_ROLL_FORWARD=${DOTNET_ROLL_FORWARD:-Major}
-exec dotnet "$OUTPUT/CounterElmish.dll" "${ARGS[@]}"
+exec dotnet "$OUTPUT/CounterElmish.dll" ${ARGS[@]+"${ARGS[@]}"}

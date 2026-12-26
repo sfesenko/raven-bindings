@@ -160,7 +160,7 @@ if [[ "$STATIC" -eq 1 ]]; then
 
   unset RAVEN_LIBRARY RAVEN_LIB_DIR
   echo "static: running $BINARY"
-  exec "$BINARY" "${ARGS[@]}"
+  exec "$BINARY" ${ARGS[@]+"${ARGS[@]}"}
 fi
 
 if [[ -n "${RAVEN_LIBRARY:-}" ]]; then
@@ -205,4 +205,4 @@ fi
 
 export RAVEN_LIBRARY="$LIBRARY"
 export DOTNET_ROLL_FORWARD=${DOTNET_ROLL_FORWARD:-Major}
-exec dotnet "$OUTPUT/Raven.FSharp.Elmish.Tests.dll" "${ARGS[@]}"
+exec dotnet "$OUTPUT/Raven.FSharp.Elmish.Tests.dll" ${ARGS[@]+"${ARGS[@]}"}

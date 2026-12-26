@@ -82,6 +82,16 @@ to_native_path() {
   fi
 }
 
+path_list_sep() {
+  if is_windows; then printf ';'; else printf ':'; fi
+}
+
+prefer_msys2_toolchain() {
+  if is_windows && [[ -d /c/msys64/mingw64/bin ]]; then
+    export PATH="/c/msys64/mingw64/bin:$PATH"
+  fi
+}
+
 find_shared_library() {
   local root=$1 rel
   for rel in \
@@ -192,8 +202,12 @@ if ((need_static)); then
 fi
 
 run_bindgen() {
-  PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tools/bindgen/bindgen.py" --check
-  PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover \
+  local python=python3
+  if ! command -v python3 >/dev/null 2>&1; then
+    python=python
+  fi
+  PYTHONDONTWRITEBYTECODE=1 "$python" "$ROOT/tools/bindgen/bindgen.py" --check
+  PYTHONDONTWRITEBYTECODE=1 "$python" -m unittest discover \
     -s "$ROOT/tools/bindgen" -p 'test_*.py'
 }
 
@@ -215,6 +229,7 @@ run_ocaml() {
   (
     cd "$ROOT/bindings/ocaml"
     eval "$(opam env 2>/dev/null || true)"
+    prefer_msys2_toolchain
     dune runtest
   )
   "$ROOT/samples/ocaml/widget_factory/build.sh" --test
@@ -234,7 +249,13 @@ run_ocaml() {
     (
       cd "$ROOT/bindings/ocaml"
       eval "$(opam env 2>/dev/null || true)"
-      export PKG_CONFIG_PATH="$ocaml_static_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+      prefer_msys2_toolchain
+      local pkg_config_path
+      pkg_config_path=$(to_native_path "$ocaml_static_prefix/lib/pkgconfig")
+      if [[ -n "${PKG_CONFIG_PATH:-}" ]]; then
+        pkg_config_path="$pkg_config_path$(path_list_sep)$PKG_CONFIG_PATH"
+      fi
+      export PKG_CONFIG_PATH="$pkg_config_path"
       dune clean
       env -u RAVEN_LIBRARY -u RAVEN_LIB_DIR RAVEN_STATIC_TESTS=1 dune runtest
     )

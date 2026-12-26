@@ -136,11 +136,14 @@
    ; Generated call-site casts match the header's pointer types, so
    ; incompatible-pointer-types stays an error. Cstubs still exposes returned
    ; texts as char* where the header says const char*; that qualifier warning
-   ; stays suppressed. Generated layout_check.ml asserts sizeof/offsetof of
-   ; every Ctypes structure view against Raven.h at build time.
-   -Wno-discarded-qualifiers
+   ; stays suppressed (GCC and Clang spell the warning differently). The
+   ; -Wno flags must follow -Werror=incompatible-pointer-types on Clang.
+   ; Generated layout_check.ml asserts sizeof/offsetof of every Ctypes
+   ; structure view against Raven.h at build time.
    -Werror=incompatible-pointer-types
-   -Werror=implicit-function-declaration))
+   -Werror=implicit-function-declaration
+   -Wno-discarded-qualifiers
+   -Wno-incompatible-pointer-types-discards-qualifiers))
  (foreign_stubs
   (language c)
   (names
@@ -154,7 +157,9 @@
    :standard
    (:include c_flags.sexp)
    -Werror=incompatible-pointer-types
-   -Werror=implicit-function-declaration))
+   -Werror=implicit-function-declaration
+   -Wno-discarded-qualifiers
+   -Wno-incompatible-pointer-types-discards-qualifiers))
  (c_library_flags
   :standard
   (:include c_library_flags.sexp)))

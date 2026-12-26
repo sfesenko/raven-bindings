@@ -49,9 +49,8 @@ every push.
   toolchain for the target runtime identifier.
 
 The binding has no C# project reference and no C# runtime dependency.
-Linux x64 is validated for the full suite. Windows and macOS shared-library
-tests run in CI for the F# suite; static Native AOT publishing and full
-platform parity are pending validation there (see the top-level README).
+The full suite, including static Native AOT publishing, runs in CI on Linux,
+Windows and macOS.
 
 ## Loading the library
 
@@ -124,10 +123,10 @@ dotnet publish -c Release -r linux-x64 --self-contained \
 `RavenStatic=true` requires `PublishAot=true`, a `RuntimeIdentifier` and an
 existing archive; the targets file reports a missing value before the native
 link. It links `-lX11 -lm -ldl -lpthread` on Linux, the AppKit/QuartzCore/Metal/UserNotifications
-frameworks on macOS, and the Windows system libraries on Windows. Linux x64 is
-validated; macOS and Windows need their own AOT validation. Add more `LinkerArg`
-items in the application project if the archive was built with extra platform
-dependencies.
+frameworks on macOS, and the Windows system libraries on Windows. Static
+Native AOT publishing is validated in CI on Linux, Windows and macOS. Add more
+`LinkerArg` items in the application project if the archive was built with
+extra platform dependencies.
 
 The published program contains Raven and does not need `libraven.so` beside
 it. The sample wraps this flow in `./run.sh --static --test`. Static archives
@@ -516,7 +515,7 @@ App.run initDesc (fun () ->
 
 `samples/fsharp/counter_elmish` is the complete sample. Elmish is a pinned
 dependency, and the Elmish package and sample also publish with Native AOT
-(validated on linux-x64).
+(validated in CI on Linux, Windows and macOS).
 
 ### Known limitations
 

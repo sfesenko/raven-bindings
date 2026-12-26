@@ -170,9 +170,39 @@ def commit_message(ref, version):
     return f"build: bump Raven to {ref}\n\nBindings version {version}."
 
 
+def command_argv(command):
+    argv = [str(item) for item in command]
+    if os.name == "nt" and argv and argv[0].lower().endswith(".sh"):
+        script = argv[0].replace("\\", "/")
+        if len(script) >= 2 and script[1] == ":":
+            script = "/" + script[0].lower() + script[2:]
+        argv = ["bash", script, *argv[1:]]
+    return argv
+
+
+def bash_executable():
+    candidates = []
+    git = shutil.which("git")
+    if git:
+        git_root = Path(git).resolve().parent.parent
+        candidates.extend([git_root / "bin" / "bash.exe",
+                           git_root / "usr" / "bin" / "bash.exe"])
+    found = shutil.which("bash")
+    if found and "system32" not in found.lower():
+        candidates.append(Path(found))
+    candidates.append(Path(r"C:\Program Files\Git\bin\bash.exe"))
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return "bash"
+
+
 def run(command, cwd=None, env=None, capture=False):
+    argv = command_argv(command)
+    if os.name == "nt" and argv and argv[0] == "bash":
+        argv[0] = bash_executable()
     result = subprocess.run(
-        [str(item) for item in command], cwd=cwd, env=env, text=True,
+        argv, cwd=cwd, env=env, text=True,
         capture_output=capture)
     if result.returncode != 0:
         detail = ""

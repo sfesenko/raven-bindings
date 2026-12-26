@@ -24,16 +24,13 @@ JOB_TRIGGERS = {
     "ocaml": ("ocaml",),
     "luajit": ("luajit",),
     "c-nim": ("c_nim",),
-    # The Windows/macOS shared-library jobs run when any of their suites is
-    # selected.
-    "portability": ("fsharp", "luajit", "c_nim"),
 }
 EXPECTED_JOBS = {"changes", *JOB_TRIGGERS}
+MATRIX_OSES = ("ubuntu-24.04", "windows-latest", "macos-latest")
+MATRIX_JOBS = set(JOB_TRIGGERS)
 MATRIX_LEGS = {
-    "portability": {
-        "portability (windows-latest)",
-        "portability (macos-latest)",
-    },
+    job: {f"{job} ({os_name})" for os_name in MATRIX_OSES}
+    for job in MATRIX_JOBS
 }
 
 
@@ -153,9 +150,17 @@ def main():
             selected.append(expected == "true")
         expected_run = any(selected)
         if expected_run and job in MATRIX_LEGS:
-            missing_legs = MATRIX_LEGS[job] - raw_jobs
-            if missing_legs:
-                fail(f"{job} is missing workflow legs: {sorted(missing_legs)}")
+            expected_legs = MATRIX_LEGS[job]
+            missing_legs = expected_legs - raw_jobs
+            extra_legs = {
+                name for name in raw_jobs
+                if name.startswith(job + " (") and name not in expected_legs
+            }
+            if missing_legs or extra_legs:
+                fail(
+                    f"{job} has wrong workflow legs: "
+                    f"missing {sorted(missing_legs)}, extra {sorted(extra_legs)}"
+                )
         actual = needs[job].get("result")
         if expected_run and actual != "success":
             fail(f"{job} was expected to run but was {actual}")

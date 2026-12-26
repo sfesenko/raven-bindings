@@ -27,13 +27,11 @@ Run all suites with `scripts/test-all.sh --full`.
 
 ## Platforms
 
-- **Linux x64** is the validated platform: `scripts/test-all.sh --full` covers
-  the shared-library dynamic paths, the OCaml static build and tests, and F#
-  Native AOT static builds/tests.
-- **Windows and macOS** run shared-library `--test` CI jobs for the F#, LuaJIT
-  and C/Nim suites. OCaml, static linking and F# Native AOT are not yet
-  validated there; full platform parity is pending. Treat those paths as
-  best-effort until the corresponding CI coverage is green.
+- CI runs the full `--full` suite matrix on **Linux (`ubuntu-24.04` x64),
+  Windows (`windows-latest` x64) and macOS (`macos-latest` arm64)**.
+- Each OS builds Raven shared + static once per revision and runs the same
+  bindgen, F#, OCaml, LuaJIT and C/Nim suites, including the OCaml static
+  build/tests and F# Native AOT static builds/tests.
 
 ## Layers and guarantees
 

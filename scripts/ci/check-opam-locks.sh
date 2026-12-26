@@ -3,20 +3,14 @@
 #
 #   scripts/ci/check-opam-locks.sh
 #
-# Expects an opam switch with the compiler version recorded in the lock files.
+# Expects an opam switch with the compiler version recorded in the lock files
+# and the dependencies already installed by scripts/ci/install-opam-deps.sh.
+# This script does not install or upgrade packages.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 
 cd "$ROOT/bindings/ocaml"
-# Sync the switch to the locked dependencies first, then install the local
-# package itself: `opam lock` records the versions that are installed, so
-# without --locked a cold switch would lock newer repository versions and the
-# check would fail on a clean machine. The path form also works when setup-ocaml
-# has not pinned the local packages.
-opam install . --deps-only --with-test --locked -y
-opam install ./raven-gui.opam --locked -y
-
 # Regenerate every lock from scratch. `opam lock` prints `[ERROR] Skipping ...`
 # and exits 0 when the installed dependencies do not match an opam file; the
 # stale file would otherwise stay in place and pass the diff check. With the

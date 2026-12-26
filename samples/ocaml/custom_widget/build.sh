@@ -14,6 +14,36 @@ BINDING_DIR="$HERE/../../../bindings/ocaml"
 TEST=()
 STATIC=0
 
+native_path() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$1"
+      else
+        printf '%s\n' "$1"
+      fi
+      ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+path_list_sep() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) printf ';' ;;
+    *) printf ':' ;;
+  esac
+}
+
+prefer_msys2_toolchain() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if [[ -d /c/msys64/mingw64/bin ]]; then
+        export PATH="/c/msys64/mingw64/bin:$PATH"
+      fi
+      ;;
+  esac
+}
+
 for arg in "$@"; do
   case "$arg" in
     --test) TEST=(--test) ;;
@@ -24,6 +54,7 @@ for arg in "$@"; do
 done
 
 eval "$(opam env 2>/dev/null || true)"
+prefer_msys2_toolchain
 
 if [[ "$STATIC" == 1 ]]; then
   PREFIX="$HERE/_build/ocaml-prefix-static"
@@ -40,7 +71,11 @@ if [[ "$STATIC" == 1 ]]; then
     rm -rf "$RAVEN_STATIC_PREFIX"
     cmake --install "$RAVEN_DIR/build" --prefix "$RAVEN_STATIC_PREFIX" >/dev/null
   fi
-  export PKG_CONFIG_PATH="$RAVEN_STATIC_PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+  pkg_config_path=$(native_path "$RAVEN_STATIC_PREFIX/lib/pkgconfig")
+  if [[ -n "${PKG_CONFIG_PATH:-}" ]]; then
+    pkg_config_path="$pkg_config_path$(path_list_sep)$PKG_CONFIG_PATH"
+  fi
+  export PKG_CONFIG_PATH="$pkg_config_path"
   (cd "$BINDING_DIR" && dune clean && dune build @install)
   if [[ ${#TEST[@]} -gt 0 ]]; then
     (cd "$BINDING_DIR" && RAVEN_STATIC_TESTS=1 dune runtest)
@@ -63,8 +98,13 @@ else
   EXE=custom_widget
 fi
 
-export OCAMLPATH="$PREFIX/lib:${OCAMLPATH:-}"
+ocaml_path=$(native_path "$PREFIX/lib")
+if [[ -n "${OCAMLPATH:-}" ]]; then
+  ocaml_path="$ocaml_path$(path_list_sep)$OCAMLPATH"
+fi
+export OCAMLPATH="$ocaml_path"
 cd "$HERE"
 eval "$(opam env 2>/dev/null || true)"
+prefer_msys2_toolchain
 dune build --root "$HERE" --build-dir "$HERE/_build/dune-$EXE" "./$EXE.exe"
-exec "$HERE/_build/dune-$EXE/default/$EXE.exe" "${TEST[@]}"
+exec "$HERE/_build/dune-$EXE/default/$EXE.exe" ${TEST[@]+"${TEST[@]}"}

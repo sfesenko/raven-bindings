@@ -489,10 +489,8 @@ remains Ctypes/Cstubs-based.
 
 ## Platforms and ABI
 
-Linux x64 is validated for dynamic and static builds. Windows and macOS are
-not yet in the CI matrix for OCaml (the cross-platform shared-library jobs
-cover F#, LuaJIT and C/Nim); OCaml static and platform parity there are
-pending; see the top-level README. The typed layer enforces session, ownership,
+The full suite, including dynamic and static builds, runs in CI on Linux,
+Windows and macOS. The typed layer enforces session, ownership,
 UI-thread and error guarantees; `Raven.Raw` is the C ABI with raw `rid`
 handles, Ctypes layouts and 0-based indices and relies on the caller for
 ownership and callback retention. Both layers are generated for the matching

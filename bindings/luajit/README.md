@@ -9,9 +9,8 @@ checked against the generated header version; a mismatch fails with an ABI
 message and `RAVEN_LIBRARY` guidance before any wrapper is exposed.
 
 The rockspec depends on LuaJIT (`luajit >= 2.1`) because `raven.raw` uses its
-FFI; PUC Lua cannot load it. Linux x64 is validated; Windows and macOS shared
-library tests run in CI, while full platform parity is pending (see the
-top-level README). `raven.raw` is the raw C ABI (raw `Rid` values, C types and
+FFI; PUC Lua cannot load it. The full LuaJIT suite runs in CI on Linux, Windows
+and macOS. `raven.raw` is the raw C ABI (raw `Rid` values, C types and
 0-based indices) and is layout-coupled to the matching `libraven` build; the
 object layer provides validation, session/epoch checks, ownership cleanup and
 callback protection.

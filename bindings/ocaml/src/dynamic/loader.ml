@@ -14,16 +14,18 @@ let library =
         failwith ("Raven library not found (set RAVEN_LIBRARY); tried:\n  "
                   ^ String.concat "\n  " (List.rev tried))
     | path :: rest ->
-        try Dl.dlopen ~filename:path ~flags:[Dl.RTLD_NOW; Dl.RTLD_GLOBAL]
+        try
+          (path, Dl.dlopen ~filename:path ~flags:[Dl.RTLD_NOW; Dl.RTLD_GLOBAL])
         with Dl.DL_error message -> open_first ((path ^ " (" ^ message ^ ")") :: tried) rest
   in
-  let handle = open_first [] (candidates ()) in
+  let loaded_path, handle = open_first [] (candidates ()) in
   let version_address =
     try Dl.dlsym ~handle ~symbol:"Rget_version"
     with Dl.DL_error message ->
       failwith
-        ("Raven library ABI mismatch: Rget_version() is missing (" ^ message
-         ^ "); set RAVEN_LIBRARY to a matching libraven build")
+        (Printf.sprintf
+           "Raven library ABI mismatch: Rget_version() is missing in %s (%s); set RAVEN_LIBRARY to a matching libraven build"
+           loaded_path message)
   in
   let expected =
     Printf.sprintf "%d.%d.%d"

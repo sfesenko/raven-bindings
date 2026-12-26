@@ -111,7 +111,6 @@ if [[ "$MODE" == shared ]]; then
   fi
   # Link against libraven normally (not -d:ravenDynlib): ldd shows it,
   # and the rpath added by config.nims finds it at run time.
-  NIM_MODE=()
   LINK_FLAGS=()
 else
   LIB_DIR=${RAVEN_LIB_DIR:-"$RAVEN_DIR/build"}
@@ -120,9 +119,40 @@ else
     echo "          build Raven as a static library, or set RAVEN_LIB_DIR." >&2
     exit 1
   fi
-  NIM_MODE=()
   # A static archive does not carry its dependencies.
-  LINK_FLAGS=(--passL:-lX11 --passL:-lm --passL:-ldl)
+  case "$(uname -s)" in
+    Linux)
+      LINK_FLAGS=(--passL:-lX11 --passL:-lm --passL:-ldl --passL:-lpthread)
+      ;;
+    Darwin)
+      LINK_FLAGS=(
+        --passL:-framework --passL:AppKit
+        --passL:-framework --passL:QuartzCore
+        --passL:-framework --passL:Metal
+        --passL:-framework --passL:UserNotifications
+        --passL:-framework --passL:Foundation
+        --passL:-framework --passL:CoreFoundation
+        --passL:-lobjc
+      )
+      ;;
+    MINGW*|MSYS*|CYGWIN*)
+      LINK_FLAGS=(
+        --passL:-lwinhttp
+        --passL:-luser32
+        --passL:-lgdi32
+        --passL:-lshell32
+        --passL:-lcomdlg32
+        --passL:-lole32
+        --passL:-loleaut32
+        --passL:-luuid
+        --passL:-ladvapi32
+      )
+      ;;
+    *)
+      echo "build.sh: set static link dependencies on this platform" >&2
+      exit 1
+      ;;
+  esac
 fi
 
 export RAVEN_DIR="$(native_path "$RAVEN_DIR")"
@@ -131,7 +161,11 @@ NATIVE_HERE="$(native_path "$HERE")"
 
 NIM_FLAGS=(-d:"$BUILD_TYPE" --out:"$NATIVE_HERE/$EXE")
 echo "build.sh: $MODE build, Raven in $LIB_DIR"
-nim c "${NIM_FLAGS[@]}" "${NIM_MODE[@]}" "${LINK_FLAGS[@]}" "$NATIVE_HERE/widget_factory.nim"
+if [[ "$MODE" == shared ]]; then
+  nim c "${NIM_FLAGS[@]}" "$NATIVE_HERE/widget_factory.nim"
+else
+  nim c "${NIM_FLAGS[@]}" "${LINK_FLAGS[@]}" "$NATIVE_HERE/widget_factory.nim"
+fi
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)

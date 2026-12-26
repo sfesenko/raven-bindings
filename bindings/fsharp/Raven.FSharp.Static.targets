@@ -52,6 +52,10 @@
     <LinkerArg Include="shell32.lib" />
     <LinkerArg Include="comdlg32.lib" />
     <LinkerArg Include="ole32.lib" />
+    <LinkerArg Include="oleaut32.lib" />
+    <LinkerArg Include="uuid.lib" />
+    <LinkerArg Include="advapi32.lib" />
+    <LinkerArg Include="winspool.lib" />
     <LinkerArg Include="winhttp.lib" />
   </ItemGroup>
 
