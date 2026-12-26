@@ -270,6 +270,7 @@ module internal DestroyImpl =
         | 8u -> R.Rxml_node_is_valid raw = 0
         | 10u -> R.Rshader_is_valid raw = 0
         | 11u -> R.Rtray_is_valid raw = 0
+        | 13u -> R.Rmedia_player_is_valid raw = 0
         | _ -> true
 
     let rec private collectTreeItemInto (set: HashSet<uint64>) (raw: uint32) =
@@ -297,6 +298,13 @@ module internal DestroyImpl =
                     collectTreeItemInto set item
                 index <- index + 1
 
+    let private collectVideoViewPlayerInto (set: HashSet<uint64>) (raw: uint32) =
+        if raw <> R.R_INVALID_ID && R.Rwidget_is_valid raw <> 0
+           && R.Rwidget_get_type raw = R.WidgetType.VideoView then
+            let player = R.Rvideo_view_get_player raw
+            if player <> R.R_INVALID_ID then
+                set.Add(packCurrent player) |> ignore
+
     let rec private collectWidgetTreeInto (set: HashSet<uint64>) (excludeRaw: uint32)
             (raw: uint32) =
         if raw <> R.R_INVALID_ID && raw <> excludeRaw
@@ -304,6 +312,7 @@ module internal DestroyImpl =
             let packed = packCurrent raw
             if set.Add packed then
                 collectTreeViewItemsInto set raw
+                collectVideoViewPlayerInto set raw
                 let count = R.Rwidget_get_child_count raw
                 let mutable index = 0
                 while index < count do
@@ -467,6 +476,7 @@ module internal DestroyImpl =
         let set = HashSet<uint64>()
         if raw <> R.R_INVALID_ID && R.Rwidget_is_valid raw <> 0 then
             collectTreeViewItemsInto set raw
+            collectVideoViewPlayerInto set raw
             let count = R.Rwidget_get_child_count raw
             let mutable index = 0
             while index < count do

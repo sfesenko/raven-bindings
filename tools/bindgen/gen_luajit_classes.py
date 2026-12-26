@@ -240,6 +240,13 @@ INDEX_PARAMS = {
     "Rtext_editor_get_fold_end": {"line"},
     "Rtext_editor_get_token": {"line", "column"},
     "Rtext_editor_add_marker": {"line", "from_column", "to_column"},
+    "Rrich_text_editor_get_paragraph_text": {"paragraph"},
+    "Rrich_text_editor_get_paragraph_block": {"paragraph"},
+    "Rrich_text_editor_get_paragraph_indent": {"paragraph"},
+    "Rrich_text_editor_get_style_at": {"paragraph", "offset"},
+    "Rrich_text_editor_set_selection": {
+        "anchor_paragraph", "anchor_offset", "caret_paragraph", "caret_offset",
+    },
     "Rtext_editor_select_match": {"index"},
     "Rtile_view_get_section_of": {"index"},
     "Rtile_view_set_section_folded": {"section"},
@@ -503,13 +510,18 @@ OUT_INDEX_FIELDS = {
     "Rtext_editor_get_selection": {
         "from_line", "from_column", "to_line", "to_column",
     },
+    "Rrich_text_editor_get_selection": {
+        "anchor_paragraph", "anchor_offset", "caret_paragraph", "caret_offset",
+    },
 }
 
 # Out-getter functions that also return a C boolean; the property table gets an
 # extra boolean field with this name reflecting the return value (e.g. whether
-# the editor actually has a selection).
+# the editor actually has a selection or the date picker a range).
 OUT_RESULT_FLAGS = {
     "Rtext_editor_get_selection": "selected",
+    "Rdate_picker_get_selection": "selected",
+    "Rdate_picker_get_selection_instants": "selected",
 }
 
 # Index getters whose C value is meaningless when the related count is zero

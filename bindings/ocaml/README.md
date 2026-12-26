@@ -61,7 +61,10 @@ Semantics:
   that accept a window or a widget use `Types.target` (`Window_target` /
   `Widget_target`). Use `Types.resource` for tray and PDF document handles, and
   for the APIs whose C contract says “any resource”; media players use
-  `Types.media_player`. Built-in effects are `Types.shader` handles, like
+  `Types.media_player`. `Controls.video_view_get_player` returns a borrowed
+  player owned by its VideoView: destroying the player is refused, and
+  destroying the VideoView invalidates the borrowed handle without a native
+  query. Built-in effects are `Types.shader` handles, like
   shaders created by the application. Tree items share
   `Types.widget` (there is no separate tree-item type):
   `Controls.tree_item_*` take a widget handle, and `Widget.is_valid`,

@@ -187,7 +187,9 @@ Ownership follows the factory:
   and `Core.timerStart`. Dispose them, or call the specific destroy function,
   when done. A `MediaPlayer` created by `Controls.videoViewGetPlayer` belongs
   to its VideoView: native destroy refuses it and `Dispose` leaves the handle
-  valid.
+  alone while the view lives; destroying the VideoView invalidates the borrowed
+  player handle and makes later calls and `Dispose` inert without a native
+  query.
 - Borrowed: handles returned by lookups such as `Widget.find`,
   `Window.getContent`, `Widget.getChild` / `getParent` / `getWindow`,
   `Controls.videoViewGetPlayer`, `Xml.nodeGetWidget`, and the built-in fonts

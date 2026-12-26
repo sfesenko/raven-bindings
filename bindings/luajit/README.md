@@ -71,9 +71,18 @@ normalise keys with `gsub` on every lookup. `TreeItem` objects expose `id`, `tex
 `rate`, `frame_count`, transport methods (`play`, `pause`, `stop`, `seek`,
 `close`, `load_file`, `load_url`), `is_valid()` and `destroy()`. A `VideoView`'s
 internal player is owned by the view: its `destroy()` is refused and the view
-destruction invalidates the player wrapper. The media-event callback
+destruction (or a window/content destroy that removes the view) immediately
+invalidates and prunes the player wrapper. The media-event callback
 (`Rmedia_player_set_event_callback`) remains raw-only with the other
-render/worker callbacks; `Rsound_play` also stays in `raven.raw`.
+render/worker callbacks; `Rsound_play` also stays in `raven.raw`. `Label` exposes
+`code_copy` for the Markdown fenced-code copy button.
+
+A few new C entry points intentionally remain raw-only in `raven.raw`:
+`Rwindow_get_count`/`Rwindow_get_at` (the global 0-based window list; `App`
+owns wrappers rather than a numeric window table), `Rnode_graph_get_group_rect`
+(`float*` out parameters), and `Rtree_table_get_node_icon` (returns a texture
+`Rid`; LuaJIT has no texture wrapper). `tests/new_api_test.lua` exercises these
+raw calls; object-model equivalents can be added if applications need them.
 
 The hand-written class specs are in `raven/classes.lua`; the generator emits
 `raven/generated_classes.lua` for the remaining widgets that have a C API.
@@ -156,8 +165,10 @@ and `widget` are accepted), malformed/duplicate `color_outputs` names and
 `color_outputs` on non-color events, and a property with a generic
 getter/setter must declare a valid kind. Out-parameter property getters declare
 explicit `out_kinds` (finite integer/`index`/number conversions per field);
-TextEditor `cursor` and `selection` fields are converted to 1-based values,
-and `selection.selected` reflects the C `R_FALSE`/no-selection result.
+TextEditor `cursor` and `selection` fields and RichTextEditor paragraph/offset
+selection fields are converted to 1-based values, and `selection.selected`
+(TextEditor and DatePicker `selection`/`selection_instants`) reflects the C
+`R_FALSE`/absence result instead of indistinguishable zeros.
 
 ## Indexing convention
 
@@ -173,6 +184,8 @@ segments, cells, markers, frames, matches, cursors) while `raven.raw` remains
 | `chart:set_slice_value(2, 5)` | `raw.Rchart_set_slice_value(id, 1, 5)` |
 | `plot:set_series_color(1, ...)` | `raw.Rplot_set_series_color(id, 0, ...)` |
 | `editor:set_cursor(2, 2)` | `raw.Rtext_editor_set_cursor(id, 1, 1)` |
+| `rich:get_paragraph_text(1)` | `raw.Rrich_text_editor_get_paragraph_text(id, 0)` |
+| `rich:set_selection(1, 1, 2, 2)` | `raw.Rrich_text_editor_set_selection(id, 0, 0, 1, 1)` |
 | `tile:set_selected(1, true)` | `raw.Rtile_view_set_selected(id, 0, 1)` |
 | `table:on_cell_edited(...)` receives row `1` | C callback receives `0` |
 
@@ -183,9 +196,10 @@ This applies to the audited metadata tables `INDEX_PARAMS`, `INDEX_RETURNS`,
 `ID_PARAMS`, `ID_RETURNS`, `EVENT_INDEX_ARGS`, `EVENT_ID_ARGS`,
 `OUT_INDEX_FIELDS`, `INDEX_EMPTY_COUNTS`, `TREE_ITEM_PARAMS` and
 `WINDOW_PARAMS` in `tools/bindgen/gen_luajit_classes.py` (Table, TreeView,
-Chart, Plot, TextEditor including `cursor`/`selection` out fields, TileView,
-Timeline dense lookups, Carousel, Pagination, PdfView, TabView, Switcher,
-Image frame, DiffView rows/changes, Breadcrumb, Grid, FileBrowser,
+Chart, Plot, TextEditor including `cursor`/`selection` out fields,
+RichTextEditor paragraph arguments and selection paragraph/offset fields,
+TileView, Timeline dense lookups, Carousel, Pagination, PdfView, TabView,
+Switcher, Image frame, DiffView rows/changes, Breadcrumb, Grid, FileBrowser,
 BlockEditor mouth/slot/kind indices, and the corresponding events). Index
 getters for empty widgets return `nil` instead of wrapping C's default 0:
 `Image.frame`, `TabView.active` and `PdfView.page` check their audited count

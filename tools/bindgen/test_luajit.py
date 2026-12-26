@@ -1204,6 +1204,7 @@ end
         self.assertIn("is_valid", player["methods"])
         self.assertIn("destroy", player["methods"])
         self.assertEqual(player["events"], {})
+        self.assertIn("code_copy", parsed["Label"]["properties"])
 
         specs = self.generated_map()
         self.assertEqual(specs["VideoView"]["properties"]["player"], {
@@ -1351,6 +1352,20 @@ end
         self.assertEqual(editor["selection"]["out"][3],
                          ["index", "index", "index", "index"])
         self.assertEqual(editor["selection"]["out_result"], "selected")
+        rich = specs["RichTextEditor"]
+        self.assertEqual(rich["properties"]["selection"]["out"][3],
+                         ["index", "index", "index", "index"])
+        for name in ("get_paragraph_text", "get_paragraph_block",
+                     "get_paragraph_indent"):
+            self.assertEqual(rich["methods"][name]["args"], ["index"], name)
+        self.assertEqual(rich["methods"]["get_style_at"]["args"],
+                         ["index", "index"])
+        self.assertEqual(rich["methods"]["set_selection"]["args"],
+                         ["index", "index", "index", "index"])
+        date_picker = specs["DatePicker"]["properties"]
+        self.assertEqual(date_picker["selection"]["out_result"], "selected")
+        self.assertEqual(date_picker["selection_instants"]["out_result"],
+                         "selected")
         self.assertEqual(specs["DatePicker"]["properties"]["date"]["out"][3],
                          ["int", "int", "int"])
         self.assertEqual(specs["Chart"]["properties"]["range"]["out"][3],

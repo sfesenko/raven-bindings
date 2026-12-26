@@ -232,6 +232,11 @@ return {
 				set = { fn = "Rlabel_set_selectable" },
 				kind = "bool",
 			},
+			code_copy = {
+				get = { fn = "Rlabel_get_code_copy" },
+				set = { fn = "Rlabel_set_code_copy" },
+				kind = "bool",
+			},
 			plain_text = { get = { fn = "Rlabel_get_plain_text" }, kind = "string" },
 			selected_text = { get = { fn = "Rlabel_get_selected_text" }, kind = "string" },
 		},

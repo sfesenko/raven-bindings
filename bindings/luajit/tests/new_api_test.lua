@@ -9,6 +9,11 @@ return function(h)
 	h.test("MediaPlayer wrapper supports lifecycle, properties and methods", function()
 		local raw = require("raven.raw")
 		h.with_app({ backend = "null", headless = true }, function(app)
+			local native_errors = {}
+			app:on_error(function(info)
+				native_errors[#native_errors + 1] = info
+			end)
+			app:last_error()
 			local player = assert(app:media_player())
 			local player_id = player.id
 			h.eq(player._class.name, "MediaPlayer", "media player class")
@@ -59,6 +64,9 @@ return function(h)
 			player:stop()
 			player:seek(0)
 			player:close()
+			app:step(0)
+			h.eq(#native_errors, 0,
+				"media player operations do not report native errors")
 			h.eq(player:is_valid(), true, "empty player survives transport calls")
 
 			h.eq(player:destroy(), player, "destroy returns wrapper")
@@ -102,10 +110,196 @@ return function(h)
 
 			view:destroy()
 			h.eq(view:is_valid(), false, "video view destroyed")
+			h.eq(app._wrappers[player_id], nil,
+				"destroyed internal player wrapper pruned immediately")
+			h.eq(player._disposed, true,
+				"destroyed internal player wrapper marked disposed")
+			h.raises(function() player:play() end, "is gone")
 			h.eq(player:is_valid(), false, "internal player invalid after view destroy")
 			h.eq(app:wrap(player_id), nil, "destroyed internal player does not wrap")
 			h.eq(app:wrap(raw.R_INVALID_ID), nil, "R_INVALID_ID wraps as nil")
 			h.eq(app:wrap(0), nil, "zero handle wraps as nil")
+		end)
+	end)
+
+	h.test("window destroy prunes VideoView-owned MediaPlayer wrappers", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local window = assert(app:window(
+				"<Window Title='video-prune' Width='120' Height='80'/>"))
+			local view = assert(app:wrap(raw.Rvideo_view_create()))
+			window.content = view
+			local player_id = raw.Rvideo_view_get_player(view.id)
+			local player = assert(view.player)
+			local snapshot_calls = 0
+			local original_popup_count = raw.Rwindow_get_popup_count
+			raw.Rwindow_get_popup_count = function(id)
+				snapshot_calls = snapshot_calls + 1
+				return original_popup_count(id)
+			end
+			local ok, err = pcall(function() player:play() end)
+			raw.Rwindow_get_popup_count = original_popup_count
+			if not ok then error(err, 0) end
+			h.eq(snapshot_calls > 0, true,
+				"view-owned player snapshots its owner window popups")
+			window:destroy()
+			h.eq(app._wrappers[player_id], nil,
+				"window destroy prunes VideoView player wrapper")
+			h.raises(function() player:play() end, "is gone")
+		end)
+	end)
+
+	h.test("RichTextEditor paragraphs and selection use 1-based positions", function()
+		local raw = require("raven.raw")
+		local ffi = require("ffi")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local editor = assert(app:wrap(raw.Rrich_text_editor_create()))
+			editor.text = "first\nsecond"
+			h.eq(editor.paragraph_count, 2, "plain text creates paragraphs")
+			h.eq(editor:get_paragraph_text(1), "first",
+				"get_paragraph_text(1) is first paragraph")
+			h.eq(editor:get_paragraph_text(2), "second",
+				"get_paragraph_text(2) is second paragraph")
+			h.eq(editor:get_paragraph_block(1), "paragraph",
+				"get_paragraph_block converts paragraph index")
+			h.eq(editor:get_paragraph_indent(2), 0,
+				"get_paragraph_indent converts paragraph index")
+			h.raises(function() editor:get_paragraph_text(0) end,
+				"positive integer")
+			h.raises(function() editor:get_paragraph_block(0) end,
+				"positive integer")
+			h.raises(function() editor:get_paragraph_indent(0) end,
+				"positive integer")
+			h.raises(function() editor:get_style_at(1, 0) end,
+				"positive integer")
+			h.raises(function() editor:set_selection(0, 1, 2, 2) end,
+				"positive integer")
+			editor:set_selection(1, 1, 2, 2)
+			local selection = editor.selection
+			h.eq(selection.anchor_paragraph, 1,
+				"selection anchor paragraph is 1-based")
+			h.eq(selection.anchor_offset, 1,
+				"selection anchor offset is 1-based")
+			h.eq(selection.caret_paragraph, 2,
+				"selection caret paragraph is 1-based")
+			h.eq(selection.caret_offset, 2,
+				"selection caret offset is 1-based")
+			local ap, ao, cp, co = ffi.new("int[1]"), ffi.new("int[1]"),
+				ffi.new("int[1]"), ffi.new("int[1]")
+			raw.Rrich_text_editor_get_selection(editor.id, ap, ao, cp, co)
+			h.eq(ap[0], 0, "converted selection sets raw anchor paragraph 0")
+			h.eq(ao[0], 0, "converted selection sets raw anchor offset 0")
+			h.eq(cp[0], 1, "converted selection sets raw caret paragraph 1")
+			h.eq(co[0], 1, "converted selection sets raw caret offset 1")
+			editor:destroy()
+		end)
+	end)
+
+	h.test("DatePicker selection properties report whether a range exists", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local picker = assert(app:wrap(raw.Rwidget_create(raw.R_WIDGET_DATE_PICKER)))
+			local selection = picker.selection
+			h.eq(selection.selected, false, "no selection initially")
+			h.eq(picker.selection_instants.selected, false,
+				"no selection instants initially")
+			picker.selection_mode = "range"
+			picker:set_selection(2024, 2, 28, 2024, 3, 1)
+			selection = picker.selection
+			h.eq(selection.selected, true, "selection reports present range")
+			h.eq(selection.start_year, 2024, "selection start year")
+			h.eq(selection.start_month, 2, "selection start month")
+			h.eq(selection.start_day, 28, "selection start day")
+			h.eq(selection.end_year, 2024, "selection end year")
+			h.eq(selection.end_month, 3, "selection end month")
+			h.eq(selection.end_day, 1, "selection end day")
+			local instants = picker.selection_instants
+			h.eq(instants.selected, true, "selection instants report present range")
+			h.eq(instants.end_utc > instants.start_utc, true,
+				"selection instants are ordered")
+			picker:clear_selection()
+			h.eq(picker.selection.selected, false, "cleared selection reports false")
+			h.eq(picker.selection_instants.selected, false,
+				"cleared selection instants report false")
+			picker:destroy()
+		end)
+	end)
+
+	h.test("Label code_copy and LottieView properties are exposed", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local label = assert(app:wrap(raw.Rlabel_create("`code`")))
+			h.eq(label.code_copy, true, "Label.code_copy defaults on")
+			label.code_copy = false
+			h.eq(label.code_copy, false, "Label.code_copy accepts false")
+			label.code_copy = 1
+			h.eq(label.code_copy, true, "Label.code_copy accepts 1")
+			h.raises(function() label.code_copy = "yes" end, "boolean or 0/1")
+			label:destroy()
+
+			local lottie = assert(app:wrap(raw.Rwidget_create(raw.R_WIDGET_LOTTIE_VIEW)))
+			h.eq(lottie.loaded, false, "LottieView starts unloaded")
+			h.eq(lottie.playing, false, "LottieView starts stopped")
+			h.eq(lottie.frame, 0, "LottieView starts at frame 0")
+			h.eq(lottie.progress, 0, "LottieView starts at progress 0")
+			h.eq(lottie.duration, 0, "LottieView duration starts 0")
+			lottie.loop = true
+			h.eq(lottie.loop, true, "LottieView.loop setter/getter")
+			lottie.speed = 2
+			h.eq(lottie.speed, 2, "LottieView.speed setter/getter")
+			lottie.frame = 1
+			h.eq(lottie.frame, 0, "empty LottieView frame clamps to frame_count")
+			lottie.progress = 0.5
+			h.eq(lottie.progress, 0, "empty LottieView progress clamps to frame_range")
+			local segment = lottie.segment
+			h.eq(segment.from_frame, 0, "LottieView.segment from_frame")
+			h.eq(segment.to_frame, 0, "LottieView.segment to_frame")
+			lottie:set_segment(1, 5)
+			segment = lottie.segment
+			h.eq(segment.from_frame, 0, "empty LottieView segment starts at 0")
+			h.eq(segment.to_frame, 0, "empty LottieView segment ends at 0")
+			h.eq(lottie.frame_count, 0, "LottieView frame_count defaults 0")
+			h.eq(lottie.frame_rate, 0, "LottieView frame_rate defaults 0")
+			lottie:destroy()
+		end)
+	end)
+
+	h.test("raw-only new APIs cover window list, group rect and node icon", function()
+		local raw = require("raven.raw")
+		local ffi = require("ffi")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local window = assert(app:window(
+				"<Window Title='raw-window-list' Width='100' Height='80'/>"))
+			local count = raw.Rwindow_get_count()
+			local found = false
+			for index = 0, count - 1 do
+				if raw.Rwindow_get_at(index) == window.id then found = true end
+			end
+			h.eq(found, true, "raw Rwindow_get_at finds window by 0-based index")
+			h.eq(raw.Rwindow_get_at(count), raw.R_INVALID_ID,
+				"raw Rwindow_get_at out of range is R_INVALID_ID")
+
+			local graph = assert(app:wrap(raw.Rnode_graph_create()))
+			local group = graph:add_group("G", 10, 20, 100, 80)
+			local rect = ffi.new("float[4]")
+			raw.Rnode_graph_get_group_rect(graph.id, group,
+				rect, rect + 1, rect + 2, rect + 3)
+			h.eq(rect[0], 10, "raw group rect x")
+			h.eq(rect[1], 20, "raw group rect y")
+			h.eq(rect[2], 100, "raw group rect width")
+			h.eq(rect[3], 80, "raw group rect height")
+			graph:destroy()
+
+			local tree = assert(app:wrap(raw.Rwidget_create(raw.R_WIDGET_TREE_TABLE)))
+			raw.Rtable_add_column(tree.id, "Name", 160)
+			local node = tree:add_node(0, "docs|")
+			local icon = raw.Ricon_get("folder")
+			h.eq(icon ~= raw.R_INVALID_ID, true, "raw icon texture available")
+			raw.Rtree_table_set_node_icon(tree.id, node, icon)
+			h.eq(raw.Rtree_table_get_node_icon(tree.id, node), icon,
+				"raw Rtree_table_get_node_icon returns the texture")
+			tree:destroy()
+			window:destroy()
 		end)
 	end)
 

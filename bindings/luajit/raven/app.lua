@@ -86,6 +86,8 @@ function M.init(options)
 		_classes = app_classes(raw),
 		_callbacks = {},
 		_seen_popups = {},
+		_player_views = {},
+		_player_owner_views = {},
 		_actions = {},
 		_to_free = {},
 		_wrappers = setmetatable({}, { __mode = "v" }),
@@ -198,6 +200,8 @@ function App:_finish_pending_shutdown()
 	self._callbacks = {}
 	self._actions = {}
 	self._seen_popups = {}
+	self._player_views = {}
+	self._player_owner_views = {}
 	self._wrappers = setmetatable({}, { __mode = "v" })
 	self._frame = nil
 	self._epoch = 0

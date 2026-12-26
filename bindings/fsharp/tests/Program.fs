@@ -6156,8 +6156,29 @@ let main args =
                         player.Dispose()
                         check "video view player Dispose is refused"
                             (Controls.mediaPlayerIsValid player)
-                    | ValueNone -> check "video view exposes its player" false
-                    Widget.destroy view
+                        Widget.destroy view
+                        check "video view destroy invalidates its player"
+                            (not player.IsCurrent)
+                        ignore (Error.getLast ())
+                        player.Dispose()
+                        check "invalidated video view player Dispose is inert"
+                            ((Error.getLast ()).IsNone)
+                    | ValueNone ->
+                        check "video view exposes its player" false
+                        Widget.destroy view
+                match Window.create "video-window" 120 80 WindowFlags.Hidden,
+                      Controls.videoViewCreate () with
+                | Ok window, Ok view ->
+                    Window.setContent window view
+                    match Controls.videoViewGetPlayer view with
+                    | ValueSome player ->
+                        Window.destroy window
+                        check "window destroy invalidates its VideoView player"
+                            (not player.IsCurrent)
+                    | ValueNone ->
+                        check "window VideoView exposes its player" false
+                        Window.destroy window
+                | _ -> check "window VideoView player setup" false
                 match Controls.lottieViewCreate () with
                 | Error _ -> check "Controls.lottieViewCreate" false
                 | Ok view ->

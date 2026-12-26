@@ -4817,7 +4817,8 @@ let () =
    | Ok _ -> check "sound_play rejects missing file" false);
   (match Controls.video_view_create () with
    | Ok view ->
-       (match Controls.video_view_get_player view with
+       let player = Controls.video_view_get_player view in
+       (match player with
         | Some player ->
             check "video view player is valid"
               (Controls.media_player_is_valid player);
@@ -4825,8 +4826,29 @@ let () =
             check "video view player destroy is refused"
               (Controls.media_player_is_valid player)
         | None -> check "video view exposes player" false);
-       Widget.destroy view
+       Widget.destroy view;
+       (match player with
+        | Some player ->
+            ignore (Error.get_last ());
+            Controls.media_player_destroy player;
+            check "video view destroy invalidates player without native error"
+              (not (Controls.media_player_is_valid player)
+               && Error.get_last () = None)
+        | None -> ())
    | Error _ -> check "video view create" false);
+  (match Window.create "video-window" ~width:120 ~height:80,
+         Controls.video_view_create () with
+   | Ok window, Ok view ->
+       Window.set_content ~window ~widget:view;
+       (match Controls.video_view_get_player view with
+        | Some player ->
+            Window.destroy window;
+            check "window destroy invalidates VideoView player"
+              (not (Controls.media_player_is_valid player))
+        | None ->
+            check "window VideoView exposes player" false;
+            Window.destroy window)
+   | _ -> check "window VideoView player setup" false);
   (match Controls.lottie_view_create () with
    | Ok view ->
        check "lottie view starts unloaded"

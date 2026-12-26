@@ -83,12 +83,14 @@ let widget_handle_type = 2
 let window_handle_type = 1
 let tray_handle_type = 11
 let pdf_document_handle_type = 12
+let media_player_handle_type = 13
 
 let is_tree_item_rid rid = handle_type_tag rid = tree_item_handle_type
 let is_widget_rid rid = handle_type_tag rid = widget_handle_type
 let is_window_rid rid = handle_type_tag rid = window_handle_type
 let is_tray_rid rid = handle_type_tag rid = tray_handle_type
 let is_pdf_document_rid rid = handle_type_tag rid = pdf_document_handle_type
+let is_media_player_rid rid = handle_type_tag rid = media_player_handle_type
 
 (* Windows observed through the typed API (created by typed constructors or
    passed to a typed window wrapper). Event-loop entry points have no window
@@ -164,10 +166,17 @@ let collect_widget_subtrees ?exclude roots =
       end
     end
   in
+  let add_video_view_player rid =
+    if Raw_widget.rwidget_get_type rid
+       = Types.Widget_type.to_int Types.Widget_type.Video_view then
+      let player = Raw_controls.rvideo_view_get_player rid in
+      if is_valid_rid player then add player
+  in
   let rec visit_widget rid =
     if is_valid_rid rid && not (excluded rid)
        && not (Hashtbl.mem seen (Unsigned.UInt32.to_int rid)) then begin
       add rid;
+      add_video_view_player rid;
       if Raw_widget.rwidget_get_type rid
          = Types.Widget_type.to_int Types.Widget_type.Tree_view then
         visit_tree_view rid;
@@ -275,13 +284,23 @@ let mark_widget_raw_destroyed rid =
       Event_registry.forget_widget rid
   end
 
+let raw_handle_native_valid rid =
+  if is_media_player_rid rid then Raw_controls.rmedia_player_is_valid rid
+  else raw_widget_native_valid rid
+
+let mark_raw_handle_destroyed rid =
+  if is_media_player_rid rid then
+    mark_media_player_destroyed (media_player_of_rid rid)
+  else
+    mark_widget_raw_destroyed rid
+
 let prune_widget_rids rids =
-  List.iter mark_widget_raw_destroyed rids
+  List.iter mark_raw_handle_destroyed rids
 
 let prune_destroyed_widget_rids rids =
   List.iter
     (fun rid ->
-       if not (raw_widget_native_valid rid) then mark_widget_raw_destroyed rid)
+       if not (raw_handle_native_valid rid) then mark_raw_handle_destroyed rid)
     rids
 
 let prune_destroyed_widgets = prune_destroyed_widget_rids

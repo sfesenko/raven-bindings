@@ -475,11 +475,37 @@ local function handle_is_valid(app, id)
 	return is_handle_valid(raw, id)
 end
 
+local function forget_player_owner(app, id)
+	local by_player = app and app._player_views
+	local by_view = app and app._player_owner_views
+	if not by_player then return end
+	local view_id = by_player[id]
+	if view_id ~= nil then
+		by_player[id] = nil
+		if by_view then by_view[view_id] = nil end
+	end
+	local player_id = by_view and by_view[id]
+	if player_id ~= nil then
+		by_view[id] = nil
+		by_player[player_id] = nil
+	end
+end
+
+local function remember_video_view_player(raw, app, view_id)
+	if not app or not app._player_views or not raw.Rvideo_view_get_player then return end
+	if raw.Rwidget_is_valid and raw.Rwidget_is_valid(view_id) == 0 then return end
+	local player_id = raw.Rvideo_view_get_player(view_id)
+	if player_id == nil or player_id == 0 or player_id == raw.R_INVALID_ID then return end
+	app._player_views[player_id] = view_id
+	if app._player_owner_views then app._player_owner_views[view_id] = player_id end
+end
+
 local function forget_id(app, id)
 	release_registry(app, id)
 	local cached = app._wrappers[id]
 	if cached then set_internal(cached, "_disposed", true) end
 	app._wrappers[id] = nil
+	forget_player_owner(app, id)
 	local seen = app._seen_popups
 	if seen then
 		for window_id, entries in pairs(seen) do
@@ -555,9 +581,15 @@ local function collect_widget_subtree(raw, id, skip_id, out)
 		return out
 	end
 	out[id] = true
-	if raw.R_WIDGET_TREE_VIEW ~= nil and raw.Rwidget_get_type ~= nil
-			and raw.Rwidget_get_type(id) == raw.R_WIDGET_TREE_VIEW then
+	local widget_type = raw.Rwidget_get_type and raw.Rwidget_get_type(id) or nil
+	if raw.R_WIDGET_TREE_VIEW ~= nil and widget_type == raw.R_WIDGET_TREE_VIEW then
 		collect_tree_items_of_view(raw, id, out)
+	elseif raw.R_WIDGET_VIDEO_VIEW ~= nil and widget_type == raw.R_WIDGET_VIDEO_VIEW
+			and raw.Rvideo_view_get_player then
+		local player_id = raw.Rvideo_view_get_player(id)
+		if player_id ~= nil and player_id ~= 0 and player_id ~= raw.R_INVALID_ID then
+			out[player_id] = true
+		end
 	end
 	local count = raw.Rwidget_get_child_count(id)
 	for index = 0, count - 1 do
@@ -628,15 +660,31 @@ local function collect_popups_for_widget(raw, widget_id, skip_id, out, app)
 			or not raw.Rwidget_get_window then
 		return out
 	end
+	if raw.Rwidget_is_valid and raw.Rwidget_is_valid(widget_id) == 0 then
+		return out
+	end
 	local window = raw.Rwidget_get_window(widget_id)
 	return collect_popups_for_window(raw, window, skip_id, out, app)
+end
+
+local function collect_popups_for_media_player(raw, app, player_id, out)
+	out = out or {}
+	local view_id = app and app._player_views and app._player_views[player_id]
+	if view_id ~= nil and raw.Rwidget_is_valid and raw.Rwidget_is_valid(view_id) ~= 0
+			and raw.Rvideo_view_get_player
+			and raw.Rvideo_view_get_player(view_id) == player_id then
+		return collect_popups_for_widget(raw, view_id, nil, out, app)
+	end
+	return out
 end
 
 local function collect_popups_for_target(raw, class, id, out, extra_windows, app)
 	out = out or {}
 	if class.kind == "window" then
 		collect_popups_for_window(raw, id, nil, out, app)
-	else
+	elseif class.kind == "media_player" then
+		collect_popups_for_media_player(raw, app, id, out)
+	elseif class.kind == nil or class.kind == "widget" then
 		collect_popups_for_widget(raw, id, nil, out, app)
 	end
 	for _, window_id in ipairs(extra_windows or {}) do
@@ -2283,6 +2331,9 @@ function M.wrap(app, id)
 
 	local object = M.new_object(app, id, class)
 	app._wrappers[id] = object
+	if raw.R_WIDGET_VIDEO_VIEW ~= nil and class.widget_type == raw.R_WIDGET_VIDEO_VIEW then
+		remember_video_view_player(raw, app, id)
+	end
 	if class.kind ~= "window" and class.kind ~= "tree_item"
 			and class.kind ~= "media_player"
 			and raw.Rwidget_get_window then
