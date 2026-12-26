@@ -6179,6 +6179,23 @@ let main args =
                         check "window VideoView exposes its player" false
                         Window.destroy window
                 | _ -> check "window VideoView player setup" false
+                match Window.create "video-replace" 120 80 WindowFlags.Hidden with
+                | Error _ -> check "window VideoView replacement setup" false
+                | Ok window ->
+                    match Controls.videoViewCreate () with
+                    | Error _ ->
+                        Window.destroy window
+                        check "window VideoView replacement setup" false
+                    | Ok view ->
+                        Window.setContent window view
+                        let replacement = Widget.create WidgetType.Label
+                        match Controls.videoViewGetPlayer view, replacement with
+                        | ValueSome player, Ok replacementWidget ->
+                            Window.setContent window replacementWidget
+                            check "content replacement invalidates VideoView player"
+                                (not player.IsCurrent)
+                        | _ -> check "window VideoView replacement setup" false
+                        Window.destroy window
                 match Controls.lottieViewCreate () with
                 | Error _ -> check "Controls.lottieViewCreate" false
                 | Ok view ->

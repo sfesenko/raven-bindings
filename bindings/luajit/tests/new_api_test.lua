@@ -146,6 +146,47 @@ return function(h)
 			h.eq(app._wrappers[player_id], nil,
 				"window destroy prunes VideoView player wrapper")
 			h.raises(function() player:play() end, "is gone")
+
+			local cleared = assert(app:window(
+				"<Window Title='video-clear' Width='120' Height='80'/>"))
+			local cleared_view = assert(app:wrap(raw.Rvideo_view_create()))
+			cleared.content = cleared_view
+			local cleared_player_id = raw.Rvideo_view_get_player(cleared_view.id)
+			local cleared_player = assert(cleared_view.player)
+			cleared.content = nil
+			h.eq(app._wrappers[cleared_player_id], nil,
+				"content replacement prunes VideoView player wrapper")
+			h.raises(function() cleared_player:play() end, "is gone")
+			cleared:destroy()
+		end)
+	end)
+
+	h.test("VideoView ownership maps prune stale entries", function()
+		local raw = require("raven.raw")
+		h.with_app({ backend = "null", headless = true }, function(app)
+			local view = assert(app:wrap(raw.Rvideo_view_create()))
+			local player = assert(view.player)
+			local view_id, player_id = view.id, player.id
+			h.eq(app._player_views[player_id], view_id,
+				"player ownership recorded by wrapper")
+			app._wrappers[view_id] = nil
+			app._wrappers[player_id] = nil
+			raw.Rwidget_destroy(view_id)
+			for _ = 1, 60 do app:step(0) end
+			h.eq(app._player_views[player_id], nil,
+				"periodic sweep prunes stale player owner")
+			h.eq(app._player_owner_views[view_id], nil,
+				"periodic sweep prunes stale view owner")
+
+			local view2 = assert(app:wrap(raw.Rvideo_view_create()))
+			local player2 = assert(view2.player)
+			local view2_id, player2_id = view2.id, player2.id
+			raw.Rwidget_destroy(view2_id)
+			h.eq(player2:is_valid(), false, "native destroyed player invalid")
+			h.eq(app._player_views[player2_id], nil,
+				"is_valid retirement prunes player owner")
+			h.eq(app._player_owner_views[view2_id], nil,
+				"is_valid retirement prunes view owner")
 		end)
 	end)
 

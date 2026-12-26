@@ -4849,6 +4849,22 @@ let () =
             check "window VideoView exposes player" false;
             Window.destroy window)
    | _ -> check "window VideoView player setup" false);
+  (match Window.create "video-clear" ~width:120 ~height:80 with
+   | Error _ -> check "window VideoView clear setup" false
+   | Ok window ->
+       (match Controls.video_view_create () with
+        | Error _ ->
+            Window.destroy window;
+            check "window VideoView clear setup" false
+        | Ok view ->
+            Window.set_content ~window ~widget:view;
+            (match Controls.video_view_get_player view with
+             | Some player ->
+                 Window.clear_content window;
+                 check "window content clear invalidates VideoView player"
+                   (not (Controls.media_player_is_valid player))
+             | None -> check "window VideoView clear exposes player" false);
+            Window.destroy window));
   (match Controls.lottie_view_create () with
    | Ok view ->
        check "lottie view starts unloaded"

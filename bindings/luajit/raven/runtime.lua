@@ -745,6 +745,25 @@ local function sweep_dead(app)
 	end
 	for id in pairs(dead) do forget_id(app, id) end
 	local changed = next(dead) ~= nil
+	-- Ownership maps can outlive weak wrapper entries. Drop pairs whose
+	-- VideoView or media-player native handle is gone.
+	local owners = app._player_views
+	if owners then
+		local raw = app._raw
+		local stale_players = {}
+		for player_id, view_id in pairs(owners) do
+			if (raw.Rmedia_player_is_valid
+					and raw.Rmedia_player_is_valid(player_id) == 0)
+					or (raw.Rwidget_is_valid
+						and raw.Rwidget_is_valid(view_id) == 0) then
+				stale_players[#stale_players + 1] = player_id
+			end
+		end
+		for index = 1, #stale_players do
+			forget_id(app, stale_players[index])
+			changed = true
+		end
+	end
 	local seen = app._seen_popups
 	if seen then
 		local window_ids = {}
@@ -1883,9 +1902,9 @@ M.specials.is_valid = function(self)
 	if not is_valid(app._raw, get_internal(self, "_class"), get_internal(self, "_id")) then
 		-- The explicit validity query noticed native destruction; keep later
 		-- per-access checks local by retiring this wrapper now.
-		set_internal(self, "_disposed", true)
 		local id = get_internal(self, "_id")
-		if app._wrappers and app._wrappers[id] == self then app._wrappers[id] = nil end
+		set_internal(self, "_disposed", true)
+		forget_id(app, id)
 		return false
 	end
 	return true
