@@ -254,6 +254,30 @@ module Window =
             let raw_value = R.Rwindow_is_valid(window.Value)
             (raw_value <> 0)
 
+    /// Number of windows of the application: every window made with
+    /// Rwindow_create or from XML that is not destroyed yet, the hidden ones,
+    /// the splash screen, owned windows (Rwindow_set_owner), the floating
+    /// windows of dock areas and a window Raven opened to show a dialog
+    /// included. The window of an inspector (Rwindow_get_inspector) and the
+    /// one that shows an island in the camera housing are not counted: they
+    /// belong to their window. A window is no longer counted from the moment
+    /// it starts to be destroyed (Rwindow_destroy, closed, or with its
+    /// owner). Menus, lists and popups are inside their window
+    /// (Rwindow_get_popup_count).
+    let getCount () : int =
+        let raw_value = R.Rwindow_get_count()
+        raw_value
+
+    /// Returns: The index-th window, from 0 to Rwindow_get_count() - 1, in the
+    /// order they were created; R_INVALID_ID out of range. Destroying a window
+    /// moves the ones after it down, and takes the windows it owns with it:
+    /// to destroy several, read the handles first, then destroy the ones that
+    /// are still valid (Rwindow_is_valid).
+    let getAt (index: int) : Raven.Types.Window voption =
+        let raw_value = R.Rwindow_get_at(index)
+        if raw_value = R.R_INVALID_ID then ValueNone
+        else ValueSome (Raven.Types.Window.FromRaw raw_value)
+
     let getContent (window: Raven.Types.Window) : Raven.Types.Widget voption =
         if not ((window.IsCurrent)) then
             ValueNone
@@ -2766,6 +2790,22 @@ module Controls =
             let raw_value = R.Rlabel_get_mermaid(label.Value)
             (raw_value <> 0)
 
+    /// Markdown: shows a floating copy button in the top-right corner
+    /// of fenced code blocks (on by default; CodeCopy="false" in XML turns it
+    /// off). Clicking it copies the raw code of the block to the clipboard.
+    let labelSetCodeCopy (label: Raven.Types.Widget) (enabled: bool) : unit =
+        if not ((label.IsCurrent)) then
+            ()
+        else
+            R.Rlabel_set_code_copy(label.Value, (if enabled then 1 else 0))
+
+    let labelGetCodeCopy (label: Raven.Types.Widget) : bool =
+        if not ((label.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rlabel_get_code_copy(label.Value)
+            (raw_value <> 0)
+
     /// The text of a Markdown label without its marks, as a reader sees it. Valid until the next call.
     let labelGetPlainText (label: Raven.Types.Widget) : string =
         if not ((label.IsCurrent)) then
@@ -3018,6 +3058,197 @@ module Controls =
         else
             let raw_value = R.Rimage_get_loop_count(image.Value)
             raw_value
+
+    /// A LottieView with no animation; it plays the one it is given (Rlottie_view_load_file).
+    let lottieViewCreate () : Result<Raven.Types.Widget, RavenError> =
+        let raw_value = R.Rlottie_view_create()
+        if raw_value = R.R_INVALID_ID then
+            Error (Raven.Error.lastOr "Rlottie_view_create")
+        else Ok (Raven.Types.Widget.FromRaw raw_value)
+
+    /// Loads a Lottie file (.json) and plays it from its start unless
+    /// autoplay is off. XML: Source (relative to the XML file).
+    /// Returns: R_FALSE when it cannot be read or is not a Lottie animation (Rlottie_view_get_error); the view is then empty.
+    let lottieViewLoadFile (view: Raven.Types.Widget) (path: string) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rlottie_view_load_file(view.Value, path)
+            (raw_value <> 0)
+
+    /// R_TRUE when the view holds an animation.
+    let lottieViewIsLoaded (view: Raven.Types.Widget) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rlottie_view_is_loaded(view.Value)
+            (raw_value <> 0)
+
+    /// Returns: Why the last load failed (with the byte of the JSON where it went wrong), or "".
+    let lottieViewGetError (view: Raven.Types.Widget) : string =
+        if not ((view.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rlottie_view_get_error(view.Value)
+            Runtime.text raw_value
+
+    /// Returns: The name the file gives the animation ("nm"), or "".
+    let lottieViewGetName (view: Raven.Types.Widget) : string =
+        if not ((view.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rlottie_view_get_name(view.Value)
+            Runtime.text raw_value
+
+    /// Plays from the frame it is on (from the start of its segment again when it had completed).
+    let lottieViewPlay (view: Raven.Types.Widget) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_play(view.Value)
+
+    /// Stops on the frame it is on.
+    let lottieViewPause (view: Raven.Types.Widget) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_pause(view.Value)
+
+    /// Stops and goes back to the start of its segment (its end, played backwards).
+    let lottieViewStop (view: Raven.Types.Widget) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_stop(view.Value)
+
+    let lottieViewIsPlaying (view: Raven.Types.Widget) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rlottie_view_is_playing(view.Value)
+            (raw_value <> 0)
+
+    /// R_FALSE: an animation loaded waits for Rlottie_view_play (default R_TRUE). XML: AutoPlay.
+    let lottieViewSetAutoplay (view: Raven.Types.Widget) (autoplay: bool) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_set_autoplay(view.Value, (if autoplay then 1 else 0))
+
+    /// Shows a frame (from 0 to Rlottie_view_get_frame_count; fractions allowed), playing on from it if it plays. XML: Frame.
+    let lottieViewSetFrame (view: Raven.Types.Widget) (frame: float) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_set_frame(view.Value, frame)
+
+    let lottieViewGetFrame (view: Raven.Types.Widget) : float =
+        if not ((view.IsCurrent)) then
+            0.0
+        else
+            let raw_value = R.Rlottie_view_get_frame(view.Value)
+            raw_value
+
+    /// Shows the frame at `progress` (0..1) of its segment. XML: Progress.
+    let lottieViewSetProgress (view: Raven.Types.Widget) (progress: float) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_set_progress(view.Value, progress)
+
+    let lottieViewGetProgress (view: Raven.Types.Widget) : float =
+        if not ((view.IsCurrent)) then
+            0.0
+        else
+            let raw_value = R.Rlottie_view_get_progress(view.Value)
+            raw_value
+
+    /// R_TRUE (the default): it starts its segment again when it reaches its end; R_FALSE: it stops there. XML: Loop.
+    let lottieViewSetLoop (view: Raven.Types.Widget) (loop: bool) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_set_loop(view.Value, (if loop then 1 else 0))
+
+    let lottieViewGetLoop (view: Raven.Types.Widget) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rlottie_view_get_loop(view.Value)
+            (raw_value <> 0)
+
+    /// Speed of the playback (1: as the file says, 2: twice as fast, negative: backwards). XML: Speed.
+    let lottieViewSetSpeed (view: Raven.Types.Widget) (speed: float32) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_set_speed(view.Value, speed)
+
+    let lottieViewGetSpeed (view: Raven.Types.Widget) : float32 =
+        if not ((view.IsCurrent)) then
+            0.0f
+        else
+            let raw_value = R.Rlottie_view_get_speed(view.Value)
+            raw_value
+
+    /// Plays only the frames from `from_frame` to `to_frame` (an intro,
+    /// then a loop of its middle). `to_frame` &lt;= `from_frame` plays the whole
+    /// animation again. XML: Segment="from, to".
+    let lottieViewSetSegment (view: Raven.Types.Widget) (from_frame: float) (to_frame: float) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_set_segment(view.Value, from_frame, to_frame)
+
+    let lottieViewGetSegment (view: Raven.Types.Widget) : float * float =
+        if not ((view.IsCurrent)) then
+            (0.0, 0.0)
+        else
+            let mutable out_from_frame = 0.0
+            let mutable out_to_frame = 0.0
+            R.Rlottie_view_get_segment(view.Value, NativePtr.toNativeInt &&out_from_frame, NativePtr.toNativeInt &&out_to_frame)
+            out_from_frame, out_to_frame
+
+    /// Returns: The frames of the animation (its end frame); 0 without an animation.
+    let lottieViewGetFrameCount (view: Raven.Types.Widget) : float =
+        if not ((view.IsCurrent)) then
+            0.0
+        else
+            let raw_value = R.Rlottie_view_get_frame_count(view.Value)
+            raw_value
+
+    /// Returns: The frames per second of the animation.
+    let lottieViewGetFrameRate (view: Raven.Types.Widget) : float32 =
+        if not ((view.IsCurrent)) then
+            0.0f
+        else
+            let raw_value = R.Rlottie_view_get_frame_rate(view.Value)
+            raw_value
+
+    /// Returns: The seconds one play of the whole animation lasts at speed 1.
+    let lottieViewGetDuration (view: Raven.Types.Widget) : float =
+        if not ((view.IsCurrent)) then
+            0.0
+        else
+            let raw_value = R.Rlottie_view_get_duration(view.Value)
+            raw_value
+
+    /// The size of the animation, in its units (the size the view asks for unless it is given one).
+    let lottieViewGetSize (view: Raven.Types.Widget) : float32 * float32 =
+        if not ((view.IsCurrent)) then
+            (0.0f, 0.0f)
+        else
+            let mutable out_width = 0.0f
+            let mutable out_height = 0.0f
+            R.Rlottie_view_get_size(view.Value, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)
+            out_width, out_height
+
+    /// How the animation fits the view (default R_STRETCH_FIT), as an Image. XML: Stretch.
+    let lottieViewSetStretch (view: Raven.Types.Widget) (stretch: Raven.Types.Stretch) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rlottie_view_set_stretch(view.Value, enum<R.Stretch> (int stretch))
 
     let textInputSetText (text_input: Raven.Types.Widget) (text: string) : unit =
         if not ((text_input.IsCurrent)) then
@@ -4208,6 +4439,223 @@ module Controls =
         else
             R.Rtable_set_cell_checked(table.Value, row, column, (if checked then 1 else 0))
 
+    /// Adds a node at the end of the children of `parent` (0: the top
+    /// level), with its cells separated by '|' as in Rtable_add_row (NULL:
+    /// empty). Returns: The number naming the node (&gt; 0), or 0 on error.
+    let treeTableAddNode (tree_table: Raven.Types.Widget) (parent: int) (cells: string option) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_add_node(tree_table.Value, parent, Option.toObj cells)
+            raw_value
+
+    /// Adds a node among the children of `parent` at `index` (from 0; -1 or past the end: last).
+    let treeTableInsertNode (tree_table: Raven.Types.Widget) (parent: int) (index: int) (cells: string option) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_insert_node(tree_table.Value, parent, index, Option.toObj cells)
+            raw_value
+
+    /// Removes a node and every node under it.
+    let treeTableRemoveNode (tree_table: Raven.Types.Widget) (node: int) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_remove_node(tree_table.Value, node)
+
+    /// Moves a node, with its subtree, among the children of `parent` at
+    /// `index` (-1: last). A node cannot go under itself. Returns: R_TRUE when moved.
+    let treeTableMoveNode (tree_table: Raven.Types.Widget) (node: int) (parent: int) (index: int) : bool =
+        if not ((tree_table.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rtree_table_move_node(tree_table.Value, node, parent, index)
+            (raw_value <> 0)
+
+    /// R_TRUE for a node of the tree table (0, the root, included). Virtual: a node expanded or shown.
+    let treeTableIsNodeValid (tree_table: Raven.Types.Widget) (node: int) : bool =
+        if not ((tree_table.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rtree_table_is_node_valid(tree_table.Value, node)
+            (raw_value <> 0)
+
+    /// Stored nodes, shown or not (the root not counted).
+    let treeTableGetNodeCount (tree_table: Raven.Types.Widget) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_get_node_count(tree_table.Value)
+            raw_value
+
+    /// The parent of a node (0 at the top level), -1 for none. Virtual: of a node expanded or shown.
+    let treeTableGetParent (tree_table: Raven.Types.Widget) (node: int) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_get_parent(tree_table.Value, node)
+            raw_value
+
+    /// Children of a node (0: the top-level nodes). Virtual: asks the application.
+    let treeTableGetChildCount (tree_table: Raven.Types.Widget) (node: int) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_get_child_count(tree_table.Value, node)
+            raw_value
+
+    /// The child of a node at `index`, or 0. Virtual: asks the application.
+    let treeTableGetChild (tree_table: Raven.Types.Widget) (node: int) (index: int) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_get_child(tree_table.Value, node, index)
+            raw_value
+
+    /// Level of a node: 0 at the top, -1 for none. Virtual: of a node expanded or shown.
+    let treeTableGetDepth (tree_table: Raven.Types.Widget) (node: int) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_get_depth(tree_table.Value, node)
+            raw_value
+
+    /// The text of a cell of a stored node, shown or not.
+    let treeTableSetNodeCell (tree_table: Raven.Types.Widget) (node: int) (column: int) (text: string) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_set_node_cell(tree_table.Value, node, column, text)
+
+    /// The text of a cell of a node (virtual: asks the application). "" for none.
+    let treeTableGetNodeCell (tree_table: Raven.Types.Widget) (node: int) (column: int) : string =
+        if not ((tree_table.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rtree_table_get_node_cell(tree_table.Value, node, column)
+            Runtime.text raw_value
+
+    /// An icon before the text of the first column (Ricon_get("folder"), any texture), R_INVALID_ID for none.
+    let treeTableSetNodeIcon (tree_table: Raven.Types.Widget) (node: int) (texture: Raven.Types.Texture option) : unit =
+        if not ((tree_table.IsCurrent) && ((match texture with None -> true | Some value -> value.IsCurrent))) then
+            ()
+        else
+            R.Rtree_table_set_node_icon(tree_table.Value, node, (match texture with Some value -> value.Value | None -> R.R_INVALID_ID))
+
+    let treeTableGetNodeIcon (tree_table: Raven.Types.Widget) (node: int) : Raven.Types.Texture voption =
+        if not ((tree_table.IsCurrent)) then
+            ValueNone
+        else
+            let raw_value = R.Rtree_table_get_node_icon(tree_table.Value, node)
+            if raw_value = R.R_INVALID_ID then ValueNone
+            else ValueSome (Raven.Types.Texture.FromRaw raw_value)
+
+    /// A stored node shows a chevron before it has children
+    /// (HasChildren="true"): opening it calls the expanded callback, where the
+    /// application adds them (now, or later when they are loaded).
+    let treeTableSetNodeHasChildren (tree_table: Raven.Types.Widget) (node: int) (has_children: bool) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_set_node_has_children(tree_table.Value, node, (if has_children then 1 else 0))
+
+    /// Opens or closes a node (a node inside a closed one keeps the state it is given).
+    let treeTableSetExpanded (tree_table: Raven.Types.Widget) (node: int) (expanded: bool) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_set_expanded(tree_table.Value, node, (if expanded then 1 else 0))
+
+    let treeTableIsExpanded (tree_table: Raven.Types.Widget) (node: int) : bool =
+        if not ((tree_table.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rtree_table_is_expanded(tree_table.Value, node)
+            (raw_value <> 0)
+
+    /// Opens a node and every node under it (0: the whole tree). Virtual: asks for every node under it.
+    let treeTableExpandAll (tree_table: Raven.Types.Widget) (node: int) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_expand_all(tree_table.Value, node)
+
+    /// Closes a node and every node under it (0: the whole tree).
+    let treeTableCollapseAll (tree_table: Raven.Types.Widget) (node: int) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_collapse_all(tree_table.Value, node)
+
+    /// The node shown at a row, 0 for none.
+    let treeTableGetRowNode (tree_table: Raven.Types.Widget) (row: int) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_get_row_node(tree_table.Value, row)
+            raw_value
+
+    /// The row a node is shown at, -1 when it is inside a closed node (or does not exist).
+    let treeTableGetNodeRow (tree_table: Raven.Types.Widget) (node: int) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_get_node_row(tree_table.Value, node)
+            raw_value
+
+    /// Opens the parents of a stored node and scrolls to it.
+    let treeTableRevealNode (tree_table: Raven.Types.Widget) (node: int) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_reveal_node(tree_table.Value, node)
+
+    /// Reveals a node and makes it the selection (0: none); the selection callback is not called.
+    let treeTableSelectNode (tree_table: Raven.Types.Widget) (node: int) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_select_node(tree_table.Value, node)
+
+    /// The node of the selected row (the last one clicked in multiple selection), 0 for none.
+    let treeTableGetSelectedNode (tree_table: Raven.Types.Widget) : int =
+        if not ((tree_table.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rtree_table_get_selected_node(tree_table.Value)
+            raw_value
+
+    /// Virtual tree: the children of `node` changed (0: anything, after a
+    /// sort for instance). Their counts are asked again; the nodes that were
+    /// open stay open, found again by their numbers.
+    let treeTableRefresh (tree_table: Raven.Types.Widget) (node: int) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_refresh(tree_table.Value, node)
+
+    /// Vertical lines that join the children of a node (GuideLines="true").
+    let treeTableSetGuideLines (tree_table: Raven.Types.Widget) (visible: bool) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_set_guide_lines(tree_table.Value, (if visible then 1 else 0))
+
+    let treeTableGetGuideLines (tree_table: Raven.Types.Widget) : bool =
+        if not ((tree_table.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rtree_table_get_guide_lines(tree_table.Value)
+            (raw_value <> 0)
+
+    /// Typing the first letters of a name goes to it (TypeSearch, on by default).
+    let treeTableSetTypeSearch (tree_table: Raven.Types.Widget) (enabled: bool) : unit =
+        if not ((tree_table.IsCurrent)) then
+            ()
+        else
+            R.Rtree_table_set_type_search(tree_table.Value, (if enabled then 1 else 0))
+
     /// Sets the date (today when the picker is created). An invalid date is refused.
     let datePickerSetDate (date_picker: Raven.Types.Widget) (year: int) (month: int) (day: int) : unit =
         if not ((date_picker.IsCurrent)) then
@@ -4289,6 +4737,119 @@ module Controls =
             0.0
         else
             let raw_value = R.Rdate_picker_get_instant(date_picker.Value)
+            raw_value
+
+    /// One date (default) or a range of two. In the range mode the field
+    /// shows "first – last" in the Format of the picker (the placeholder while
+    /// there is no range) and the calendar shows two months unless
+    /// Rdate_picker_set_month_count says another number.
+    let datePickerSetSelectionMode (date_picker: Raven.Types.Widget) (mode: Raven.Types.DateSelectionMode) : unit =
+        if not ((date_picker.IsCurrent)) then
+            ()
+        else
+            R.Rdate_picker_set_selection_mode(date_picker.Value, enum<R.DateSelectionMode> (int mode))
+
+    let datePickerGetSelectionMode (date_picker: Raven.Types.Widget) : Raven.Types.DateSelectionMode =
+        if not ((date_picker.IsCurrent)) then
+            enum<Raven.Types.DateSelectionMode> 0
+        else
+            let raw_value = R.Rdate_picker_get_selection_mode(date_picker.Value)
+            enum<Raven.Types.DateSelectionMode> (int raw_value)
+
+    /// Sets the range (no callback is called): the ends are swapped if the
+    /// first is the later, and kept inside the bounds of Rdate_picker_set_range.
+    /// The date (Rdate_picker_get_date) becomes the first day. Selection="YYYY-MM-DD/YYYY-MM-DD" in XML.
+    let datePickerSetSelection (date_picker: Raven.Types.Widget) (start_year: int) (start_month: int) (start_day: int) (end_year: int) (end_month: int) (end_day: int) : unit =
+        if not ((date_picker.IsCurrent)) then
+            ()
+        else
+            R.Rdate_picker_set_selection(date_picker.Value, start_year, start_month, start_day, end_year, end_month, end_day)
+
+    /// The range, first and last day included; R_FALSE (and zeros) when there is none. Any pointer may be NULL.
+    let datePickerGetSelection (date_picker: Raven.Types.Widget) : bool * int * int * int * int * int * int =
+        if not ((date_picker.IsCurrent)) then
+            (false, 0, 0, 0, 0, 0, 0)
+        else
+            let mutable out_start_year = 0
+            let mutable out_start_month = 0
+            let mutable out_start_day = 0
+            let mutable out_end_year = 0
+            let mutable out_end_month = 0
+            let mutable out_end_day = 0
+            let raw_value = R.Rdate_picker_get_selection(date_picker.Value, NativePtr.toNativeInt &&out_start_year, NativePtr.toNativeInt &&out_start_month, NativePtr.toNativeInt &&out_start_day, NativePtr.toNativeInt &&out_end_year, NativePtr.toNativeInt &&out_end_month, NativePtr.toNativeInt &&out_end_day)
+            (raw_value <> 0), out_start_year, out_start_month, out_start_day, out_end_year, out_end_month, out_end_day
+
+    /// No range any more: the field shows its placeholder.
+    let datePickerClearSelection (date_picker: Raven.Types.Widget) : unit =
+        if not ((date_picker.IsCurrent)) then
+            ()
+        else
+            R.Rdate_picker_clear_selection(date_picker.Value)
+
+    /// The range as instants of the time zone of the picker: the first
+    /// instant of the first day, and the first instant of the day after the
+    /// last one (an end excluded, so that the range holds its last day whole).
+    /// R_FALSE (and zeros) when there is no range.
+    let datePickerGetSelectionInstants (date_picker: Raven.Types.Widget) : bool * float * float =
+        if not ((date_picker.IsCurrent)) then
+            (false, 0.0, 0.0)
+        else
+            let mutable out_start_utc = 0.0
+            let mutable out_end_utc = 0.0
+            let raw_value = R.Rdate_picker_get_selection_instants(date_picker.Value, NativePtr.toNativeInt &&out_start_utc, NativePtr.toNativeInt &&out_end_utc)
+            (raw_value <> 0), out_start_utc, out_end_utc
+
+    /// The months the calendar shows side by side, 1 to 3; 0 (default): 2 for a range, 1 for a date. Months="2" in XML.
+    let datePickerSetMonthCount (date_picker: Raven.Types.Widget) (months: int) : unit =
+        if not ((date_picker.IsCurrent)) then
+            ()
+        else
+            R.Rdate_picker_set_month_count(date_picker.Value, months)
+
+    /// The months the calendar shows (the default resolved).
+    let datePickerGetMonthCount (date_picker: Raven.Types.Widget) : int =
+        if not ((date_picker.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rdate_picker_get_month_count(date_picker.Value)
+            raw_value
+
+    /// The fewest and the most days a range chosen by the user can have,
+    /// both ends counted (2 days = 1 night); 0: no limit. The days that would
+    /// break them cannot be clicked as the second end. MinDays, MaxDays in XML.
+    let datePickerSetSelectionLimits (date_picker: Raven.Types.Widget) (min_days: int) (max_days: int) : unit =
+        if not ((date_picker.IsCurrent)) then
+            ()
+        else
+            R.Rdate_picker_set_selection_limits(date_picker.Value, min_days, max_days)
+
+    /// Shown, dimmed, while a range picker has no range; NULL: "Start date – End date" (Raven.DateRangePlaceholder).
+    let datePickerSetPlaceholder (date_picker: Raven.Types.Widget) (text: string option) : unit =
+        if not ((date_picker.IsCurrent)) then
+            ()
+        else
+            R.Rdate_picker_set_placeholder(date_picker.Value, Option.toObj text)
+
+    /// Adds a preset to the column at the left of the calendar: a click
+    /// chooses its range at once. Presets="Today|Yesterday|Last7Days|Last30Days|ThisMonth|LastMonth"
+    /// in XML adds those computed from the day they are used (their names: Raven.DatePresetToday...).
+    let datePickerAddPreset (date_picker: Raven.Types.Widget) (label: string) (start_year: int) (start_month: int) (start_day: int) (end_year: int) (end_month: int) (end_day: int) : unit =
+        if not ((date_picker.IsCurrent)) then
+            ()
+        else
+            R.Rdate_picker_add_preset(date_picker.Value, label, start_year, start_month, start_day, end_year, end_month, end_day)
+
+    let datePickerClearPresets (date_picker: Raven.Types.Widget) : unit =
+        if not ((date_picker.IsCurrent)) then
+            ()
+        else
+            R.Rdate_picker_clear_presets(date_picker.Value)
+
+    let datePickerGetPresetCount (date_picker: Raven.Types.Widget) : int =
+        if not ((date_picker.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rdate_picker_get_preset_count(date_picker.Value)
             raw_value
 
     let timePickerSetTime (time_picker: Raven.Types.Widget) (hour: int) (minute: int) (second: int) : unit =
@@ -5811,6 +6372,345 @@ module Controls =
             let raw_value = R.Rsystem_web_view_get_error(view.Value)
             Runtime.text raw_value
 
+    /// Returns: R_TRUE when the system can play media here (the framework is there).
+    let mediaIsSupported () : bool =
+        let raw_value = R.Rmedia_is_supported()
+        (raw_value <> 0)
+
+    /// Returns: The framework that plays: "AVFoundation", "Media Foundation", "GStreamer"; "" where none.
+    let mediaGetBackendName () : string =
+        let raw_value = R.Rmedia_get_backend_name()
+        Runtime.text raw_value
+
+    /// A player with nothing loaded, for sound or for pictures drawn by the application.
+    let mediaPlayerCreate () : Result<Raven.Types.MediaPlayer, RavenError> =
+        let raw_value = R.Rmedia_player_create()
+        if raw_value = R.R_INVALID_ID then
+            Error (Raven.Error.lastOr "Rmedia_player_create")
+        else Ok (Raven.Types.MediaPlayer.FromRaw raw_value)
+
+    /// Stops and deletes a player made by Rmedia_player_create (the one of a VideoView goes with it).
+    let mediaPlayerDestroy (player: Raven.Types.MediaPlayer) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            Runtime.destroyHandle Runtime.HandleKind.MediaPlayer player.Packed player.Value |> ignore
+
+    /// Returns: R_TRUE while the player exists (a sound of Rsound_play is gone once it ended).
+    let mediaPlayerIsValid (player: Raven.Types.MediaPlayer) : bool =
+        if not ((player.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rmedia_player_is_valid(player.Value)
+            (raw_value <> 0)
+
+    /// Opens a file; it is then paused at its start (R_MEDIA_LOADING,
+    /// then R_MEDIA_PAUSED). What was loaded before is stopped.
+    /// Returns: R_FALSE when it cannot even be opened (the state is then R_MEDIA_ERROR).
+    let mediaPlayerLoadFile (player: Raven.Types.MediaPlayer) (path: string) : bool =
+        if not ((player.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rmedia_player_load_file(player.Value, path)
+            (raw_value <> 0)
+
+    /// Opens an address ("https://...", "file:///..."), where the system streams it.
+    let mediaPlayerLoadUrl (player: Raven.Types.MediaPlayer) (url: string) : bool =
+        if not ((player.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rmedia_player_load_url(player.Value, url)
+            (raw_value <> 0)
+
+    /// Stops and lets go of what is loaded (R_MEDIA_EMPTY).
+    let mediaPlayerClose (player: Raven.Types.MediaPlayer) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_close(player.Value)
+
+    /// Returns: The file or address loaded, "" when none.
+    let mediaPlayerGetSource (player: Raven.Types.MediaPlayer) : string =
+        if not ((player.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rmedia_player_get_source(player.Value)
+            Runtime.text raw_value
+
+    /// Plays. While it loads, it plays as soon as it can; at its end, it starts again.
+    let mediaPlayerPlay (player: Raven.Types.MediaPlayer) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_play(player.Value)
+
+    let mediaPlayerPause (player: Raven.Types.MediaPlayer) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_pause(player.Value)
+
+    /// Pauses and goes back to the start.
+    let mediaPlayerStop (player: Raven.Types.MediaPlayer) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_stop(player.Value)
+
+    /// Goes to a time, in seconds from the start (playing or paused, it stays so).
+    let mediaPlayerSeek (player: Raven.Types.MediaPlayer) (seconds: float) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_seek(player.Value, seconds)
+
+    let mediaPlayerGetState (player: Raven.Types.MediaPlayer) : Raven.Types.MediaState =
+        if not ((player.IsCurrent)) then
+            enum<Raven.Types.MediaState> 0
+        else
+            let raw_value = R.Rmedia_player_get_state(player.Value)
+            enum<Raven.Types.MediaState> (int raw_value)
+
+    /// Returns: Seconds from the start.
+    let mediaPlayerGetPosition (player: Raven.Types.MediaPlayer) : float =
+        if not ((player.IsCurrent)) then
+            0.0
+        else
+            let raw_value = R.Rmedia_player_get_position(player.Value)
+            raw_value
+
+    /// Returns: Seconds; 0 while it loads, and for a live stream.
+    let mediaPlayerGetDuration (player: Raven.Types.MediaPlayer) : float =
+        if not ((player.IsCurrent)) then
+            0.0
+        else
+            let raw_value = R.Rmedia_player_get_duration(player.Value)
+            raw_value
+
+    /// Returns: R_TRUE when it has a picture; `width` and `height` (may be NULL) receive its size in pixels.
+    let mediaPlayerGetVideoSize (player: Raven.Types.MediaPlayer) : bool * int * int =
+        if not ((player.IsCurrent)) then
+            (false, 0, 0)
+        else
+            let mutable out_width = 0
+            let mutable out_height = 0
+            let raw_value = R.Rmedia_player_get_video_size(player.Value, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)
+            (raw_value <> 0), out_width, out_height
+
+    let mediaPlayerHasAudio (player: Raven.Types.MediaPlayer) : bool =
+        if not ((player.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rmedia_player_has_audio(player.Value)
+            (raw_value <> 0)
+
+    /// Returns: Why it cannot be played, "" when all is well.
+    let mediaPlayerGetError (player: Raven.Types.MediaPlayer) : string =
+        if not ((player.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rmedia_player_get_error(player.Value)
+            Runtime.text raw_value
+
+    /// The loudness, 0 (silent) to 1 (as recorded, the default).
+    let mediaPlayerSetVolume (player: Raven.Types.MediaPlayer) (volume: float32) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_set_volume(player.Value, volume)
+
+    let mediaPlayerGetVolume (player: Raven.Types.MediaPlayer) : float32 =
+        if not ((player.IsCurrent)) then
+            0.0f
+        else
+            let raw_value = R.Rmedia_player_get_volume(player.Value)
+            raw_value
+
+    let mediaPlayerSetMuted (player: Raven.Types.MediaPlayer) (muted: bool) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_set_muted(player.Value, (if muted then 1 else 0))
+
+    let mediaPlayerIsMuted (player: Raven.Types.MediaPlayer) : bool =
+        if not ((player.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rmedia_player_is_muted(player.Value)
+            (raw_value <> 0)
+
+    /// R_TRUE: at its end it starts again (R_MEDIA_EVENT_ENDED is not sent).
+    let mediaPlayerSetLoop (player: Raven.Types.MediaPlayer) (loop: bool) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_set_loop(player.Value, (if loop then 1 else 0))
+
+    let mediaPlayerGetLoop (player: Raven.Types.MediaPlayer) : bool =
+        if not ((player.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rmedia_player_get_loop(player.Value)
+            (raw_value <> 0)
+
+    /// The speed: 1 normal, 0.5 half, 2 twice (0.25 to 4; the sound follows where the system can).
+    let mediaPlayerSetRate (player: Raven.Types.MediaPlayer) (rate: float32) : unit =
+        if not ((player.IsCurrent)) then
+            ()
+        else
+            R.Rmedia_player_set_rate(player.Value, rate)
+
+    let mediaPlayerGetRate (player: Raven.Types.MediaPlayer) : float32 =
+        if not ((player.IsCurrent)) then
+            0.0f
+        else
+            let raw_value = R.Rmedia_player_get_rate(player.Value)
+            raw_value
+
+    /// The picture of now, as a texture to draw (Rdraw_image, an
+    /// Image): brought up to date by this call, so call it each time you
+    /// draw, from the UI thread. The same texture all along, while the size of
+    /// the picture stays the same. R_INVALID_ID before the first picture.
+    let mediaPlayerGetTexture (player: Raven.Types.MediaPlayer) : Raven.Types.Texture voption =
+        if not ((player.IsCurrent)) then
+            ValueNone
+        else
+            let raw_value = R.Rmedia_player_get_texture(player.Value)
+            if raw_value = R.R_INVALID_ID then ValueNone
+            else ValueSome (Raven.Types.Texture.FromRaw raw_value)
+
+    /// Returns: The pictures taken from the stream since it was loaded (a measure of the frame rate, a test).
+    let mediaPlayerGetFrameCount (player: Raven.Types.MediaPlayer) : int =
+        if not ((player.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rmedia_player_get_frame_count(player.Value)
+            raw_value
+
+    /// Plays a sound once, for the interface (a click, a chime), and
+    /// forgets it: the player it makes deletes itself at the end, or on an
+    /// error. Several play at once.
+    /// volume 0 to 1.
+    /// Returns: That player, valid until the sound ends (to stop it sooner);
+    /// R_INVALID_ID when it cannot be played.
+    let soundPlay (path: string) (volume: float32) : Result<Raven.Types.MediaPlayer, RavenError> =
+        let raw_value = R.Rsound_play(path, volume)
+        if raw_value = R.R_INVALID_ID then
+            Error (Raven.Error.lastOr "Rsound_play")
+        else Ok (Raven.Types.MediaPlayer.FromRaw raw_value)
+
+    /// Stops every sound of Rsound_play.
+    let soundStopAll () : unit =
+        R.Rsound_stop_all()
+
+    /// VideoView: the picture of a media player, fitted in the widget as an
+    /// Image (Rvideo_view_set_stretch), with controls over it when asked:
+    /// play / pause, the time, a bar to go anywhere in it, the sound and its
+    /// loudness, and full screen when the application handles it. The
+    /// keyboard: Space or K plays and pauses, Left / Right go 5 seconds back
+    /// and forth, Home / End to the start and the end, Up / Down change the
+    /// loudness, M turns the sound off and on. A sound without picture shows
+    /// its name. Where media cannot be played (Rmedia_is_supported) it shows
+    /// why.
+    ///
+    /// The action of the widget (Rwidget_set_action, OnChanged in XML) is
+    /// fired each time its state changes.
+    let videoViewCreate () : Result<Raven.Types.Widget, RavenError> =
+        let raw_value = R.Rvideo_view_create()
+        if raw_value = R.R_INVALID_ID then
+            Error (Raven.Error.lastOr "Rvideo_view_create")
+        else Ok (Raven.Types.Widget.FromRaw raw_value)
+
+    /// Returns: Its player, for every Rmedia_player_* function (they also take the VideoView itself).
+    let videoViewGetPlayer (view: Raven.Types.Widget) : Raven.Types.MediaPlayer voption =
+        if not ((view.IsCurrent)) then
+            ValueNone
+        else
+            let raw_value = R.Rvideo_view_get_player(view.Value)
+            if raw_value = R.R_INVALID_ID then ValueNone
+            else ValueSome (Raven.Types.MediaPlayer.FromRaw raw_value)
+
+    /// Shortcuts for Rmedia_player_load_file / _load_url on its player; with AutoPlay, it plays.
+    let videoViewLoadFile (view: Raven.Types.Widget) (path: string) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rvideo_view_load_file(view.Value, path)
+            (raw_value <> 0)
+
+    let videoViewLoadUrl (view: Raven.Types.Widget) (url: string) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rvideo_view_load_url(view.Value, url)
+            (raw_value <> 0)
+
+    /// R_TRUE: what is loaded plays at once (XML AutoPlay). Default R_FALSE.
+    let videoViewSetAutoplay (view: Raven.Types.Widget) (autoplay: bool) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rvideo_view_set_autoplay(view.Value, (if autoplay then 1 else 0))
+
+    let videoViewGetAutoplay (view: Raven.Types.Widget) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rvideo_view_get_autoplay(view.Value)
+            (raw_value <> 0)
+
+    /// How the picture fills the widget, as an Image: R_STRETCH_FIT (the default) keeps all of it.
+    let videoViewSetStretch (view: Raven.Types.Widget) (stretch: Raven.Types.Stretch) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rvideo_view_set_stretch(view.Value, enum<R.Stretch> (int stretch))
+
+    let videoViewGetStretch (view: Raven.Types.Widget) : Raven.Types.Stretch =
+        if not ((view.IsCurrent)) then
+            enum<Raven.Types.Stretch> 0
+        else
+            let raw_value = R.Rvideo_view_get_stretch(view.Value)
+            enum<Raven.Types.Stretch> (int raw_value)
+
+    /// R_TRUE shows the controls over the bottom of the picture (XML
+    /// Controls): always while it does not play, while the pointer moves
+    /// over it or the keyboard uses them; they hide 3 seconds after. Default R_FALSE.
+    let videoViewSetControls (view: Raven.Types.Widget) (shown: bool) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rvideo_view_set_controls(view.Value, (if shown then 1 else 0))
+
+    let videoViewGetControls (view: Raven.Types.Widget) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rvideo_view_get_controls(view.Value)
+            (raw_value <> 0)
+
+    /// Returns: R_TRUE while the controls are shown (they hide while it plays).
+    let videoViewAreControlsVisible (view: Raven.Types.Widget) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rvideo_view_are_controls_visible(view.Value)
+            (raw_value <> 0)
+
+    /// The state the button shows (also set by its clicks).
+    let videoViewSetFullscreen (view: Raven.Types.Widget) (fullscreen: bool) : unit =
+        if not ((view.IsCurrent)) then
+            ()
+        else
+            R.Rvideo_view_set_fullscreen(view.Value, (if fullscreen then 1 else 0))
+
+    let videoViewIsFullscreen (view: Raven.Types.Widget) : bool =
+        if not ((view.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rvideo_view_is_fullscreen(view.Value)
+            (raw_value <> 0)
+
     let pdfDocumentCreate () : Result<Raven.Types.Resource, RavenError> =
         let raw_value = R.Rpdf_document_create()
         if raw_value = R.R_INVALID_ID then
@@ -6510,6 +7410,14 @@ module TextEditor =
             let raw_value = R.Rtext_editor_get_search_flags(editor.Value)
             enum<Raven.Types.SearchFlags> (int raw_value)
 
+    /// Returns: What is wrong with the regular expression searched for (R_SEARCH_REGEX), in English; "" when it is valid. An expression that is not valid finds nothing.
+    let getSearchError (editor: Raven.Types.Widget) : string =
+        if not ((editor.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rtext_editor_get_search_error(editor.Value)
+            Runtime.text raw_value
+
     /// Selects the next match after the selection (or the cursor),
     /// going on from the start of the text after its end, and scrolls to it.
     /// Returns R_FALSE when the text has no match.
@@ -6564,8 +7472,9 @@ module TextEditor =
             let raw_value = R.Rtext_editor_select_match(editor.Value, index)
             (raw_value <> 0)
 
-    /// Replaces the selected match by `replacement`, as one step of
-    /// the history, then selects the next match. When the selection is not a
+    /// Replaces the selected match by `replacement` (where $1 is a
+    /// group of a regular expression: R_SEARCH_REGEX), as one step of the
+    /// history, then selects the next match. When the selection is not a
     /// match, only selects the next one (the user sees what will be replaced).
     /// Returns R_TRUE when something was replaced. As with
     /// Rtext_editor_insert_text, the changed callback is called.
@@ -6641,6 +7550,322 @@ module TextEditor =
     /// Back to the colors Raven picks.
     let themeClearTokenColors () : unit =
         R.Rtheme_clear_token_colors()
+
+    let richTextEditorCreate () : Result<Raven.Types.Widget, RavenError> =
+        let raw_value = R.Rrich_text_editor_create()
+        if raw_value = R.R_INVALID_ID then
+            Error (Raven.Error.lastOr "Rrich_text_editor_create")
+        else Ok (Raven.Types.Widget.FromRaw raw_value)
+
+    /// Replaces the document with Markdown (CommonMark: titles, lists, quotes, code, emphasis, links; &lt;u&gt; for underlined). Clears the history. XML: the text inside the element, or Markdown.
+    let richTextEditorSetMarkdown (editor: Raven.Types.Widget) (markdown: string) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_markdown(editor.Value, markdown)
+
+    /// The document as Markdown; set_markdown gives the same document back. Valid until the next call.
+    let richTextEditorGetMarkdown (editor: Raven.Types.Widget) : string =
+        if not ((editor.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rrich_text_editor_get_markdown(editor.Value)
+            Runtime.text raw_value
+
+    /// Replaces the document with HTML, keeping what it can hold. Clears the history. XML: Html.
+    let richTextEditorSetHtml (editor: Raven.Types.Widget) (html: string) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_html(editor.Value, html)
+
+    /// The document as HTML (a fragment: h1-h3, p, ul / ol / li, blockquote, pre, strong, em, u, s, code, a). Valid until the next call.
+    let richTextEditorGetHtml (editor: Raven.Types.Widget) : string =
+        if not ((editor.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rrich_text_editor_get_html(editor.Value)
+            Runtime.text raw_value
+
+    /// Replaces the document with plain text: a paragraph per line. Clears the history.
+    let richTextEditorSetText (editor: Raven.Types.Widget) (text: string) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_text(editor.Value, text)
+
+    /// The text without its looks, a line per paragraph. Valid until the next call.
+    let richTextEditorGetText (editor: Raven.Types.Widget) : string =
+        if not ((editor.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rrich_text_editor_get_text(editor.Value)
+            Runtime.text raw_value
+
+    /// Types plain text in place of the selection, as one step of the history (the changed callback is called).
+    let richTextEditorInsertText (editor: Raven.Types.Widget) (text: string) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_insert_text(editor.Value, text)
+
+    /// Puts HTML in place of the selection, as pasting it would (one step of the history).
+    let richTextEditorInsertHtml (editor: Raven.Types.Widget) (html: string) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_insert_html(editor.Value, html)
+
+    /// Puts Markdown in place of the selection (one step of the history).
+    let richTextEditorInsertMarkdown (editor: Raven.Types.Widget) (markdown: string) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_insert_markdown(editor.Value, markdown)
+
+    let richTextEditorGetParagraphCount (editor: Raven.Types.Widget) : int =
+        if not ((editor.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rrich_text_editor_get_paragraph_count(editor.Value)
+            raw_value
+
+    /// The text of a paragraph, without its looks. Valid until the next call.
+    let richTextEditorGetParagraphText (editor: Raven.Types.Widget) (paragraph: int) : string =
+        if not ((editor.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rrich_text_editor_get_paragraph_text(editor.Value, paragraph)
+            Runtime.text raw_value
+
+    let richTextEditorGetParagraphBlock (editor: Raven.Types.Widget) (paragraph: int) : Raven.Types.RichTextBlock =
+        if not ((editor.IsCurrent)) then
+            enum<Raven.Types.RichTextBlock> 0
+        else
+            let raw_value = R.Rrich_text_editor_get_paragraph_block(editor.Value, paragraph)
+            enum<Raven.Types.RichTextBlock> (int raw_value)
+
+    /// How deep an item of a list is (0: not in another list).
+    let richTextEditorGetParagraphIndent (editor: Raven.Types.Widget) (paragraph: int) : int =
+        if not ((editor.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rrich_text_editor_get_paragraph_indent(editor.Value, paragraph)
+            raw_value
+
+    /// The looks (RRichTextStyle) of the character at `offset` of a paragraph.
+    let richTextEditorGetStyleAt (editor: Raven.Types.Widget) (paragraph: int) (offset: int) : Raven.Types.RichTextStyle =
+        if not ((editor.IsCurrent)) then
+            enum<Raven.Types.RichTextStyle> 0
+        else
+            let raw_value = R.Rrich_text_editor_get_style_at(editor.Value, paragraph, offset)
+            enum<Raven.Types.RichTextStyle> (int raw_value)
+
+    /// Selects from the anchor to the caret (equal: no selection, the caret there).
+    let richTextEditorSetSelection (editor: Raven.Types.Widget) (anchor_paragraph: int) (anchor_offset: int) (caret_paragraph: int) (caret_offset: int) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_selection(editor.Value, anchor_paragraph, anchor_offset, caret_paragraph, caret_offset)
+
+    let richTextEditorGetSelection (editor: Raven.Types.Widget) : int * int * int * int =
+        if not ((editor.IsCurrent)) then
+            (0, 0, 0, 0)
+        else
+            let mutable out_anchor_paragraph = 0
+            let mutable out_anchor_offset = 0
+            let mutable out_caret_paragraph = 0
+            let mutable out_caret_offset = 0
+            R.Rrich_text_editor_get_selection(editor.Value, NativePtr.toNativeInt &&out_anchor_paragraph, NativePtr.toNativeInt &&out_anchor_offset, NativePtr.toNativeInt &&out_caret_paragraph, NativePtr.toNativeInt &&out_caret_offset)
+            out_anchor_paragraph, out_anchor_offset, out_caret_paragraph, out_caret_offset
+
+    let richTextEditorSelectAll (editor: Raven.Types.Widget) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_select_all(editor.Value)
+
+    /// The selected text, without its looks. Valid until the next call.
+    let richTextEditorGetSelectedText (editor: Raven.Types.Widget) : string =
+        if not ((editor.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rrich_text_editor_get_selected_text(editor.Value)
+            Runtime.text raw_value
+
+    /// Turns looks (RRichTextStyle, R_RICH_TEXT_LINK aside) on or off
+    /// over the selection; with no selection, for what is typed next at the
+    /// caret.
+    let richTextEditorSetStyle (editor: Raven.Types.Widget) (style: Raven.Types.RichTextStyle) (enabled: bool) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_style(editor.Value, uint32 (int style), (if enabled then 1 else 0))
+
+    /// Turns a look off where all the selection has it, else on (Ctrl+B...).
+    let richTextEditorToggleStyle (editor: Raven.Types.Widget) (style: Raven.Types.RichTextStyle) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_toggle_style(editor.Value, uint32 (int style))
+
+    /// The looks the whole selection has (with no selection: those
+    /// that what is typed will have), R_RICH_TEXT_LINK when some of it is a link.
+    let richTextEditorGetStyle (editor: Raven.Types.Widget) : Raven.Types.RichTextStyle =
+        if not ((editor.IsCurrent)) then
+            enum<Raven.Types.RichTextStyle> 0
+        else
+            let raw_value = R.Rrich_text_editor_get_style(editor.Value)
+            enum<Raven.Types.RichTextStyle> (int raw_value)
+
+    /// Makes the paragraphs of the selection of a kind. Lines of code lose their looks.
+    let richTextEditorSetBlock (editor: Raven.Types.Widget) (block: Raven.Types.RichTextBlock) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_block(editor.Value, enum<R.RichTextBlock> (int block))
+
+    /// The kind of the paragraph of the caret.
+    let richTextEditorGetBlock (editor: Raven.Types.Widget) : Raven.Types.RichTextBlock =
+        if not ((editor.IsCurrent)) then
+            enum<Raven.Types.RichTextBlock> 0
+        else
+            let raw_value = R.Rrich_text_editor_get_block(editor.Value)
+            enum<Raven.Types.RichTextBlock> (int raw_value)
+
+    /// Indents (`levels` &gt; 0) or outdents the items of lists of the selection (Tab, Shift+Tab).
+    let richTextEditorIndent (editor: Raven.Types.Widget) (levels: int) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_indent(editor.Value, levels)
+
+    /// Makes the selection a link to `url` (NULL or "": no link any
+    /// more). With no selection: the link the caret is in; outside of any, the
+    /// address is typed as a link.
+    let richTextEditorSetLink (editor: Raven.Types.Widget) (url: string option) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_link(editor.Value, Option.toObj url)
+
+    /// The address of the link at the caret (or at the start of the selection), NULL when there is none.
+    let richTextEditorGetLink (editor: Raven.Types.Widget) : string option =
+        if not ((editor.IsCurrent)) then
+            None
+        else
+            let raw_value = R.Rrich_text_editor_get_link(editor.Value)
+            Runtime.textOption raw_value
+
+    /// Opens the bar where the address of the link of the selection is typed (Ctrl+K).
+    let richTextEditorEditLink (editor: Raven.Types.Widget) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_edit_link(editor.Value)
+
+    let richTextEditorUndo (editor: Raven.Types.Widget) : bool =
+        if not ((editor.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rrich_text_editor_undo(editor.Value)
+            (raw_value <> 0)
+
+    let richTextEditorRedo (editor: Raven.Types.Widget) : bool =
+        if not ((editor.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rrich_text_editor_redo(editor.Value)
+            (raw_value <> 0)
+
+    let richTextEditorCanUndo (editor: Raven.Types.Widget) : bool =
+        if not ((editor.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rrich_text_editor_can_undo(editor.Value)
+            (raw_value <> 0)
+
+    let richTextEditorCanRedo (editor: Raven.Types.Widget) : bool =
+        if not ((editor.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rrich_text_editor_can_redo(editor.Value)
+            (raw_value <> 0)
+
+    let richTextEditorClearHistory (editor: Raven.Types.Widget) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_clear_history(editor.Value)
+
+    /// The text can be selected and copied, not changed; links follow on a plain click. XML: ReadOnly.
+    let richTextEditorSetReadOnly (editor: Raven.Types.Widget) (read_only: bool) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_read_only(editor.Value, (if read_only then 1 else 0))
+
+    let richTextEditorIsReadOnly (editor: Raven.Types.Widget) : bool =
+        if not ((editor.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rrich_text_editor_is_read_only(editor.Value)
+            (raw_value <> 0)
+
+    /// Text shown while the document is empty. XML: Placeholder.
+    let richTextEditorSetPlaceholder (editor: Raven.Types.Widget) (text: string) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_placeholder(editor.Value, text)
+
+    /// Shows or hides the toolbar (shown by default). XML: Toolbar.
+    let richTextEditorSetToolbar (editor: Raven.Types.Widget) (visible: bool) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_toolbar(editor.Value, (if visible then 1 else 0))
+
+    let richTextEditorGetToolbar (editor: Raven.Types.Widget) : bool =
+        if not ((editor.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rrich_text_editor_get_toolbar(editor.Value)
+            (raw_value <> 0)
+
+    /// Formats what is typed as Markdown ("# ", "- ", **bold**...), on by default. XML: MarkdownShortcuts.
+    let richTextEditorSetMarkdownShortcuts (editor: Raven.Types.Widget) (enabled: bool) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_markdown_shortcuts(editor.Value, (if enabled then 1 else 0))
+
+    /// Underlines the misspelled words (off by default; widgets/spelling.c, as TextEditor). XML: SpellCheck, SpellLanguage.
+    let richTextEditorSetSpellCheck (editor: Raven.Types.Widget) (enabled: bool) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_spell_check(editor.Value, (if enabled then 1 else 0))
+
+    let richTextEditorSetSpellLanguage (editor: Raven.Types.Widget) (language: string) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_set_spell_language(editor.Value, language)
+
+    /// The font of the text (titles are made from it, code is in the monospace font) and its size (0: the theme's). XML: Font, TextSize.
+    let richTextEditorSetFont (editor: Raven.Types.Widget) (font: Raven.Types.Font option) (size: float32) : unit =
+        if not ((editor.IsCurrent) && ((match font with None -> true | Some value -> value.IsCurrent))) then
+            ()
+        else
+            R.Rrich_text_editor_set_font(editor.Value, (match font with Some value -> value.Value | None -> R.R_INVALID_ID), size)
+
+    /// Scrolls so that the caret is seen.
+    let richTextEditorScrollToCaret (editor: Raven.Types.Widget) : unit =
+        if not ((editor.IsCurrent)) then
+            ()
+        else
+            R.Rrich_text_editor_scroll_to_caret(editor.Value)
 
 
 module Shell =
@@ -7910,6 +9135,92 @@ module Tools =
             let raw_value = R.Rnode_graph_get_input_link(graph.Value, input_pin)
             raw_value
 
+    /// Adds a group: a titled frame behind the nodes, to say what a part
+    /// of the graph is for. Dragged by its title, it takes along the nodes and
+    /// the groups that are whole inside it; its corner resizes it. x, y: its
+    /// top-left corner on the canvas. Returns its number (never that of a
+    /// node), or 0.
+    let nodeGraphAddGroup (graph: Raven.Types.Widget) (title: string) (x: float32) (y: float32) (width: float32) (height: float32) : int =
+        if not ((graph.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rnode_graph_add_group(graph.Value, title, x, y, width, height)
+            raw_value
+
+    /// Removes a group; what it holds stays.
+    let nodeGraphRemoveGroup (graph: Raven.Types.Widget) (group: int) : unit =
+        if not ((graph.IsCurrent)) then
+            ()
+        else
+            R.Rnode_graph_remove_group(graph.Value, group)
+
+    let nodeGraphGetGroupCount (graph: Raven.Types.Widget) : int =
+        if not ((graph.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rnode_graph_get_group_count(graph.Value)
+            raw_value
+
+    let nodeGraphGetGroup (graph: Raven.Types.Widget) (index: int) : int =
+        if not ((graph.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rnode_graph_get_group(graph.Value, index)
+            raw_value
+
+    let nodeGraphSetGroupTitle (graph: Raven.Types.Widget) (group: int) (title: string) : unit =
+        if not ((graph.IsCurrent)) then
+            ()
+        else
+            R.Rnode_graph_set_group_title(graph.Value, group, title)
+
+    let nodeGraphGetGroupTitle (graph: Raven.Types.Widget) (group: int) : string =
+        if not ((graph.IsCurrent)) then
+            ""
+        else
+            let raw_value = R.Rnode_graph_get_group_title(graph.Value, group)
+            Runtime.text raw_value
+
+    /// Moves or resizes a group alone: the nodes stay where they are.
+    let nodeGraphSetGroupRect (graph: Raven.Types.Widget) (group: int) (x: float32) (y: float32) (width: float32) (height: float32) : unit =
+        if not ((graph.IsCurrent)) then
+            ()
+        else
+            R.Rnode_graph_set_group_rect(graph.Value, group, x, y, width, height)
+
+    let nodeGraphGetGroupRect (graph: Raven.Types.Widget) (group: int) : float32 * float32 * float32 * float32 =
+        if not ((graph.IsCurrent)) then
+            (0.0f, 0.0f, 0.0f, 0.0f)
+        else
+            let mutable out_x = 0.0f
+            let mutable out_y = 0.0f
+            let mutable out_width = 0.0f
+            let mutable out_height = 0.0f
+            R.Rnode_graph_get_group_rect(graph.Value, group, NativePtr.toNativeInt &&out_x, NativePtr.toNativeInt &&out_y, NativePtr.toNativeInt &&out_width, NativePtr.toNativeInt &&out_height)
+            out_x, out_y, out_width, out_height
+
+    /// Color of the frame and of its title; a negative component restores the color of the look.
+    let nodeGraphSetGroupColor (graph: Raven.Types.Widget) (group: int) (r: float32) (g: float32) (b: float32) : unit =
+        if not ((graph.IsCurrent)) then
+            ()
+        else
+            R.Rnode_graph_set_group_color(graph.Value, group, r, g, b)
+
+    let nodeGraphIsGroupSelected (graph: Raven.Types.Widget) (group: int) : bool =
+        if not ((graph.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rnode_graph_is_group_selected(graph.Value, group)
+            (raw_value <> 0)
+
+    /// The group under a point of the widget (x, y as in the events), the smallest of several, or 0 (a menu for a group).
+    let nodeGraphGetGroupAt (graph: Raven.Types.Widget) (x: float32) (y: float32) : int =
+        if not ((graph.IsCurrent)) then
+            0
+        else
+            let raw_value = R.Rnode_graph_get_group_at(graph.Value, x, y)
+            raw_value
+
     /// What the middle of the widget shows: a point of the canvas, and how large (1 = one unit per logical unit).
     let nodeGraphSetView (graph: Raven.Types.Widget) (center_x: float32) (center_y: float32) (zoom: float32) : unit =
         if not ((graph.IsCurrent)) then
@@ -7959,6 +9270,23 @@ module Tools =
             ()
         else
             R.Rnode_graph_set_grid_visible(graph.Value, (if visible then 1 else 0))
+
+    /// R_TRUE shows the whole graph, small, in the bottom right corner
+    /// (Minimap="true" in XML; hidden by default): its nodes in their colors,
+    /// and a frame around what the widget shows. A press there brings the
+    /// view, a drag moves it. A graph too small for it does not show it.
+    let nodeGraphSetMinimap (graph: Raven.Types.Widget) (visible: bool) : unit =
+        if not ((graph.IsCurrent)) then
+            ()
+        else
+            R.Rnode_graph_set_minimap(graph.Value, (if visible then 1 else 0))
+
+    let nodeGraphGetMinimap (graph: Raven.Types.Widget) : bool =
+        if not ((graph.IsCurrent)) then
+            false
+        else
+            let raw_value = R.Rnode_graph_get_minimap(graph.Value)
+            (raw_value <> 0)
 
     /// The pulses of light that run along the links, from output to
     /// input. By default they run while the pointer is over the graph, and
@@ -10114,6 +11442,24 @@ module Testing =
             Runtime.withNativeDispatch (fun () ->
                 let raw_value = R.Rtest_is_deterministic()
                 (raw_value <> 0))
+        finally
+            if Runtime.isUiThread() then
+                Raven.DestroyImpl.flushPendingPrunes()
+
+    /// Media players (raven_controls.h, VIDEO AND SOUND) made from now
+    /// on play a fake clip instead of their file: `duration` seconds of
+    /// `width` x `height` pictures, `fps` per second, computed from the time
+    /// (the red channel of the top-left pixel is the number of the picture,
+    /// modulo 256), with a sound track. It plays on the clock of the
+    /// animations, so with Rtest_set_deterministic each frame is 1/60 s of
+    /// it. It opens at the first frame after the load; a source whose name
+    /// contains "invalid" fails then, one that ends in .wav, .mp3, .m4a, .aac,
+    /// .ogg or .flac has no picture. Rmedia_is_supported is then R_TRUE.
+    /// A duration of 0 or less gives the media of the system back.
+    let testSetFakeMedia (duration: float) (width: int) (height: int) (fps: float) : unit =
+        try
+            Runtime.withNativeDispatch (fun () ->
+                R.Rtest_set_fake_media(duration, width, height, fps))
         finally
             if Runtime.isUiThread() then
                 Raven.DestroyImpl.flushPendingPrunes()

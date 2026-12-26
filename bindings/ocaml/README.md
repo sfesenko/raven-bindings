@@ -56,12 +56,13 @@ Semantics:
 
 - **Handles are abstract.** `Types.window`, `Types.widget`, `Types.font`,
   `Types.texture`, `Types.document`, `Types.xml_node`, `Types.shader`,
-  `Types.resource` and `Types.timer` are distinct types; no `rid`, `Unsigned`
-  or Ctypes value appears in a `Raven` signature. APIs that accept a window or
-  a widget use `Types.target` (`Window_target` / `Widget_target`). Use
-  `Types.resource` for tray and PDF document handles, and for the APIs whose
-  C contract says “any resource”. Built-in effects are `Types.shader`
-  handles, like shaders created by the application. Tree items share
+  `Types.resource`, `Types.timer` and `Types.media_player` are distinct types;
+  no `rid`, `Unsigned` or Ctypes value appears in a `Raven` signature. APIs
+  that accept a window or a widget use `Types.target` (`Window_target` /
+  `Widget_target`). Use `Types.resource` for tray and PDF document handles, and
+  for the APIs whose C contract says “any resource”; media players use
+  `Types.media_player`. Built-in effects are `Types.shader` handles, like
+  shaders created by the application. Tree items share
   `Types.widget` (there is no separate tree-item type):
   `Controls.tree_item_*` take a widget handle, and `Widget.is_valid`,
   `Widget.destroy` and `Widget.dispose` dispatch by the native handle tag.
@@ -289,8 +290,8 @@ after `Subscription.dispose` returns.
 
 `Events` covers the common widget and lifecycle callbacks listed above.
 Every other callback-taking C function is accounted for explicitly in
-`tools/bindgen/gen_ocaml.py`: 115 functions are raw-only waivers in
-`OCAML_RAW_ONLY` with per-function rationales (including 91 of the 104
+`tools/bindgen/gen_ocaml.py`: 128 functions are raw-only waivers in
+`OCAML_RAW_ONLY` with per-function rationales (including 103 of the 116
 `*_set_*callback*` setters, plus touch, pen, gesture, drop, input and
 viewport-draw callbacks); the remaining callback functions have typed
 handwritten wrappers elsewhere (`OCAML_TYPED_ELSEWHERE`: `Action`, `Error`,

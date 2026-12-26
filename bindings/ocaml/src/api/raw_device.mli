@@ -79,3 +79,12 @@ val rhaptic_play : int -> bool
     closed. R_DEVICE_UNSUPPORTED on desktops.
 *)
 val rshare_show : r_share_desc structure ptr -> r_device_callback option -> unit ptr -> unit
+
+(** Sets the function that gets the answers to requests made before
+    a restart. Set it at the start, after Rinit: the answers waiting are
+    then given to it, and those that come later too, on the UI thread at a
+    later frame (never inside this call), each once. Until a callback is
+    set they are kept (Android: also across further restarts, for a day).
+    `callback` NULL keeps them again. Forgotten by Rshutdown.
+*)
+val rdevice_set_restored_callback : r_device_restored_callback option -> unit ptr -> unit

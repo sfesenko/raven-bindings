@@ -66,3 +66,12 @@ val rhost_permission_answer : permission:int -> status:int -> unit
     per request. Any thread.
 *)
 val rhost_service_complete : Unsigned.uint32 -> int -> r_picked_file structure ptr -> int -> unit
+
+(** The answer to a request made before the application was started
+    again (an embedder whose process the system ended while its screen was
+    in front), for the Rdevice_set_restored_callback of the application:
+    `service` is the kind of request it was (not R_HOST_SERVICE_SHARE); the
+    files are copied. Kept until the application sets the callback, then
+    given to it at a later frame. Any thread.
+*)
+val rhost_service_restored : service:int -> result:int -> r_picked_file structure ptr -> int -> unit

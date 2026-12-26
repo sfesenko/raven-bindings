@@ -152,23 +152,40 @@ module Chunk8 (F : Ctypes.FOREIGN) = struct
   let rnode_graph_get_link_output = foreign "Rnode_graph_get_link_output" (rid @-> int @-> returning (int))
   let rnode_graph_get_link_input = foreign "Rnode_graph_get_link_input" (rid @-> int @-> returning (int))
   let rnode_graph_get_input_link = foreign "Rnode_graph_get_input_link" (rid @-> int @-> returning (int))
+  let rnode_graph_add_group = foreign "Rnode_graph_add_group" (rid @-> string @-> float @-> float @-> float @-> float @-> returning (int))
+  let rnode_graph_remove_group = foreign "Rnode_graph_remove_group" (rid @-> int @-> returning (void))
+  let rnode_graph_get_group_count = foreign "Rnode_graph_get_group_count" (rid @-> returning (int))
+  let rnode_graph_get_group = foreign "Rnode_graph_get_group" (rid @-> int @-> returning (int))
+  let rnode_graph_set_group_title = foreign "Rnode_graph_set_group_title" (rid @-> int @-> string @-> returning (void))
+  let rnode_graph_get_group_title = foreign "Rnode_graph_get_group_title" (rid @-> int @-> returning (string_opt))
+  let rnode_graph_set_group_rect = foreign "Rnode_graph_set_group_rect" (rid @-> int @-> float @-> float @-> float @-> float @-> returning (void))
+  let rnode_graph_get_group_rect = foreign "Rnode_graph_get_group_rect" (rid @-> int @-> ptr float @-> ptr float @-> ptr float @-> ptr float @-> returning (void))
+  let rnode_graph_set_group_color = foreign "Rnode_graph_set_group_color" (rid @-> int @-> float @-> float @-> float @-> returning (void))
+  let rnode_graph_is_group_selected = foreign "Rnode_graph_is_group_selected" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
+end
+
+module Chunk9 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rnode_graph_get_group_at = foreign "Rnode_graph_get_group_at" (rid @-> float @-> float @-> returning (int))
   let rnode_graph_set_view = foreign "Rnode_graph_set_view" (rid @-> float @-> float @-> float @-> returning (void))
   let rnode_graph_get_view = foreign "Rnode_graph_get_view" (rid @-> ptr float @-> ptr float @-> ptr float @-> returning (void))
   let rnode_graph_to_canvas = foreign "Rnode_graph_to_canvas" (rid @-> float @-> float @-> ptr float @-> ptr float @-> returning (void))
   let rnode_graph_from_canvas = foreign "Rnode_graph_from_canvas" (rid @-> float @-> float @-> ptr float @-> ptr float @-> returning (void))
   let rnode_graph_frame_all = foreign "Rnode_graph_frame_all" (rid @-> returning (void))
   let rnode_graph_set_grid_visible = foreign "Rnode_graph_set_grid_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rnode_graph_set_minimap = foreign "Rnode_graph_set_minimap" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rnode_graph_get_minimap = foreign "Rnode_graph_get_minimap" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rnode_graph_set_flow_visible = foreign "Rnode_graph_set_flow_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rnode_graph_set_read_only = foreign "Rnode_graph_set_read_only" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rnode_graph_set_preset = foreign "Rnode_graph_set_preset" (rid @-> int @-> returning (void))
   let rnode_graph_get_preset = foreign "Rnode_graph_get_preset" (rid @-> returning (int))
-end
-
-module Chunk9 (F : Ctypes.FOREIGN) = struct
-  open F
   let rnode_graph_select_node = foreign "Rnode_graph_select_node" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rnode_graph_clear_selection = foreign "Rnode_graph_clear_selection" (rid @-> returning (void))
   let rnode_graph_is_node_selected = foreign "Rnode_graph_is_node_selected" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
+end
+
+module Chunk10 (F : Ctypes.FOREIGN) = struct
+  open F
   let rnode_graph_get_selection_count = foreign "Rnode_graph_get_selection_count" (rid @-> returning (int))
   let rnode_graph_get_selected_node = foreign "Rnode_graph_get_selected_node" (rid @-> int @-> returning (int))
   let rnode_graph_set_connect_callback = foreign "Rnode_graph_set_connect_callback" (rid @-> r_node_graph_connect_callback @-> ptr void @-> returning (void))
@@ -177,16 +194,18 @@ module Chunk9 (F : Ctypes.FOREIGN) = struct
   let rnode_graph_set_moved_callback = foreign "Rnode_graph_set_moved_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_selection_callback = foreign "Rnode_graph_set_selection_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_removed_callback = foreign "Rnode_graph_set_removed_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
+  let rnode_graph_set_group_changed_callback = foreign "Rnode_graph_set_group_changed_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
+  let rnode_graph_set_group_removed_callback = foreign "Rnode_graph_set_group_removed_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_activated_callback = foreign "Rnode_graph_set_activated_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_context_callback = foreign "Rnode_graph_set_context_callback" (rid @-> r_node_graph_context_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_canvas_activated_callback = foreign "Rnode_graph_set_canvas_activated_callback" (rid @-> r_node_graph_point_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_wire_dropped_callback = foreign "Rnode_graph_set_wire_dropped_callback" (rid @-> r_node_graph_point_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_pin_clicked_callback = foreign "Rnode_graph_set_pin_clicked_callback" (rid @-> r_node_graph_point_callback @-> ptr void @-> returning (void))
+  let rnode_graph_get_node_at = foreign "Rnode_graph_get_node_at" (rid @-> float @-> float @-> returning (int))
 end
 
-module Chunk10 (F : Ctypes.FOREIGN) = struct
+module Chunk11 (F : Ctypes.FOREIGN) = struct
   open F
-  let rnode_graph_get_node_at = foreign "Rnode_graph_get_node_at" (rid @-> float @-> float @-> returning (int))
   let rnode_graph_get_pin_at = foreign "Rnode_graph_get_pin_at" (rid @-> float @-> float @-> returning (int))
   let rnode_graph_get_link_at = foreign "Rnode_graph_get_link_at" (rid @-> float @-> float @-> returning (int))
   let rnode_graph_set_pin_multiple = foreign "Rnode_graph_set_pin_multiple" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -202,11 +221,11 @@ module Chunk10 (F : Ctypes.FOREIGN) = struct
   let rnode_graph_set_pin_emphasis = foreign "Rnode_graph_set_pin_emphasis" (rid @-> int @-> int @-> returning (void))
   let rnode_graph_get_tag_at = foreign "Rnode_graph_get_tag_at" (rid @-> float @-> float @-> returning (int))
   let rnode_graph_set_pin_tag_lit = foreign "Rnode_graph_set_pin_tag_lit" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rnode_graph_set_pin_label_width = foreign "Rnode_graph_set_pin_label_width" (rid @-> float @-> returning (void))
 end
 
-module Chunk11 (F : Ctypes.FOREIGN) = struct
+module Chunk12 (F : Ctypes.FOREIGN) = struct
   open F
-  let rnode_graph_set_pin_label_width = foreign "Rnode_graph_set_pin_label_width" (rid @-> float @-> returning (void))
   let rnode_graph_get_pin_label_width = foreign "Rnode_graph_get_pin_label_width" (rid @-> returning (float))
   let rnode_graph_set_node_badge_color = foreign "Rnode_graph_set_node_badge_color" (rid @-> int @-> float @-> float @-> float @-> returning (void))
   let rblock_editor_create = foreign "Rblock_editor_create" (void @-> returning (rid))
@@ -222,11 +241,11 @@ module Chunk11 (F : Ctypes.FOREIGN) = struct
   let rblock_editor_get_script = foreign "Rblock_editor_get_script" (rid @-> int @-> returning (int))
   let rblock_editor_get_kind = foreign "Rblock_editor_get_kind" (rid @-> int @-> returning (string_opt))
   let rblock_editor_get_next = foreign "Rblock_editor_get_next" (rid @-> int @-> returning (int))
+  let rblock_editor_get_mouth_count = foreign "Rblock_editor_get_mouth_count" (rid @-> int @-> returning (int))
 end
 
-module Chunk12 (F : Ctypes.FOREIGN) = struct
+module Chunk13 (F : Ctypes.FOREIGN) = struct
   open F
-  let rblock_editor_get_mouth_count = foreign "Rblock_editor_get_mouth_count" (rid @-> int @-> returning (int))
   let rblock_editor_get_body = foreign "Rblock_editor_get_body" (rid @-> int @-> int @-> returning (int))
   let rblock_editor_get_slot_count = foreign "Rblock_editor_get_slot_count" (rid @-> int @-> returning (int))
   let rblock_editor_get_input = foreign "Rblock_editor_get_input" (rid @-> int @-> int @-> returning (int))
@@ -242,11 +261,11 @@ module Chunk12 (F : Ctypes.FOREIGN) = struct
   let rblock_editor_set_context_callback = foreign "Rblock_editor_set_context_callback" (rid @-> r_block_editor_context_callback @-> ptr void @-> returning (void))
   let rblock_editor_set_slot_options = foreign "Rblock_editor_set_slot_options" (rid @-> string @-> int @-> string @-> returning (void))
   let rblock_editor_set_kind_visible = foreign "Rblock_editor_set_kind_visible" (rid @-> string @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rblock_editor_set_kind_label = foreign "Rblock_editor_set_kind_label" (rid @-> string @-> string @-> returning (Raven_common.Helpers.bool_typ))
 end
 
-module Chunk13 (F : Ctypes.FOREIGN) = struct
+module Chunk14 (F : Ctypes.FOREIGN) = struct
   open F
-  let rblock_editor_set_kind_label = foreign "Rblock_editor_set_kind_label" (rid @-> string @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rblock_editor_set_block_deletable = foreign "Rblock_editor_set_block_deletable" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rblock_editor_get_selection_count = foreign "Rblock_editor_get_selection_count" (rid @-> returning (int))
   let rblock_editor_get_selected = foreign "Rblock_editor_get_selected" (rid @-> int @-> returning (int))
@@ -262,11 +281,11 @@ module Chunk13 (F : Ctypes.FOREIGN) = struct
   let rdiff_view_set_patch = foreign "Rdiff_view_set_patch" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rdiff_view_set_mode = foreign "Rdiff_view_set_mode" (rid @-> int @-> returning (void))
   let rdiff_view_get_mode = foreign "Rdiff_view_get_mode" (rid @-> returning (int))
+  let rdiff_view_set_context = foreign "Rdiff_view_set_context" (rid @-> int @-> returning (void))
 end
 
-module Chunk14 (F : Ctypes.FOREIGN) = struct
+module Chunk15 (F : Ctypes.FOREIGN) = struct
   open F
-  let rdiff_view_set_context = foreign "Rdiff_view_set_context" (rid @-> int @-> returning (void))
   let rdiff_view_get_context = foreign "Rdiff_view_get_context" (rid @-> returning (int))
   let rdiff_view_set_flags = foreign "Rdiff_view_set_flags" (rid @-> Raven_common.Helpers.bits_typ @-> returning (void))
   let rdiff_view_get_flags = foreign "Rdiff_view_get_flags" (rid @-> returning (Raven_common.Helpers.bits_typ))
@@ -282,11 +301,11 @@ module Chunk14 (F : Ctypes.FOREIGN) = struct
   let rdiff_view_get_row_count = foreign "Rdiff_view_get_row_count" (rid @-> returning (int))
   let rdiff_view_get_row = foreign "Rdiff_view_get_row" (rid @-> int @-> ptr int @-> ptr int @-> returning (int))
   let rdiff_view_get_row_text = foreign "Rdiff_view_get_row_text" (rid @-> int @-> int @-> returning (string_opt))
+  let rdiff_view_expand = foreign "Rdiff_view_expand" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
 end
 
-module Chunk15 (F : Ctypes.FOREIGN) = struct
+module Chunk16 (F : Ctypes.FOREIGN) = struct
   open F
-  let rdiff_view_expand = foreign "Rdiff_view_expand" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rdiff_view_get_first_visible_row = foreign "Rdiff_view_get_first_visible_row" (rid @-> returning (int))
   let rdiff_view_scroll_to_row = foreign "Rdiff_view_scroll_to_row" (rid @-> int @-> returning (void))
   let rdiff_view_add_annotation = foreign "Rdiff_view_add_annotation" (rid @-> int @-> int @-> string @-> returning (void))
@@ -302,11 +321,11 @@ module Chunk15 (F : Ctypes.FOREIGN) = struct
   let rmermaid_view_get_error = foreign "Rmermaid_view_get_error" (rid @-> returning (string_opt))
   let rmermaid_view_get_summary = foreign "Rmermaid_view_get_summary" (rid @-> returning (string_opt))
   let rmermaid_view_get_node_count = foreign "Rmermaid_view_get_node_count" (rid @-> returning (int))
+  let rmermaid_view_get_node = foreign "Rmermaid_view_get_node" (rid @-> int @-> ptr (ptr char) @-> ptr (ptr char) @-> ptr float @-> ptr float @-> ptr float @-> ptr float @-> returning (Raven_common.Helpers.bool_typ))
 end
 
-module Chunk16 (F : Ctypes.FOREIGN) = struct
+module Chunk17 (F : Ctypes.FOREIGN) = struct
   open F
-  let rmermaid_view_get_node = foreign "Rmermaid_view_get_node" (rid @-> int @-> ptr (ptr char) @-> ptr (ptr char) @-> ptr float @-> ptr float @-> ptr float @-> ptr float @-> returning (Raven_common.Helpers.bool_typ))
   let rmermaid_view_get_edge_count = foreign "Rmermaid_view_get_edge_count" (rid @-> returning (int))
   let rmermaid_view_get_edge = foreign "Rmermaid_view_get_edge" (rid @-> int @-> ptr int @-> ptr int @-> ptr (ptr char) @-> returning (int))
   let rmermaid_view_get_diagram_size = foreign "Rmermaid_view_get_diagram_size" (rid @-> ptr float @-> ptr float @-> returning (void))
@@ -355,4 +374,6 @@ module Functions (F : Ctypes.FOREIGN) = struct
   include Part15
   module Part16 = Chunk16(F)
   include Part16
+  module Part17 = Chunk17(F)
+  include Part17
 end

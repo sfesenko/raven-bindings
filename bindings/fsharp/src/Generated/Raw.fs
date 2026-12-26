@@ -745,6 +745,14 @@ type WidgetType =
     | DiffView = 568
     /// A diagram written in Mermaid: flowchart, sequence, state, pie (raven_tools.h).
     | MermaidView = 569
+    /// A Table whose rows nest (files and folders): a hierarchy with columns, stored or virtual (raven_controls.h).
+    | TreeTable = 570
+    /// Styled text edited: paragraphs, titles, lists, quotes, code; bold, italic, links; Markdown and HTML (raven_text_editor.h).
+    | RichTextEditor = 571
+    /// The picture of a media player, with controls (raven_controls.h, VIDEO AND SOUND).
+    | VideoView = 572
+    /// A Lottie animation (Bodymovin JSON from After Effects or LottieFiles), played (raven_controls.h).
+    | LottieView = 573
 
 type HAlign =
     | Fill = 576
@@ -1008,6 +1016,40 @@ type SystemWebViewEvent =
     /// The page could not be loaded, or the engine showing it stopped (Rsystem_web_view_get_error).
     | Failed = 2964
 
+/// Where a media player is (Rmedia_player_get_state).
+type MediaState =
+    /// Nothing is loaded.
+    | Empty = 3280
+    /// A file or an address is being opened: its duration and its size are not known yet.
+    | Loading = 3281
+    /// Loaded and still: paused, stopped, or loaded without being played.
+    | Paused = 3282
+    | Playing = 3283
+    /// It played to its end (without Loop); Rmedia_player_play starts it again.
+    | Ended = 3284
+    /// It cannot be played (Rmedia_player_get_error).
+    | Error = 3285
+
+/// What a media player tells (Rmedia_player_set_event_callback).
+type MediaEvent =
+    /// The state changed (Rmedia_player_get_state).
+    | State = 3288
+    /// It is opened: its duration, the size of its picture and its tracks are known.
+    | Loaded = 3289
+    /// The position moved: about four times a second while it plays, and after a seek.
+    | Time = 3290
+    /// It played to its end. With Loop it starts again instead, and this is not sent.
+    | Ended = 3291
+    /// It cannot be played: a missing file, a format the system does not read... (Rmedia_player_get_error).
+    | Error = 3292
+
+/// What happened to the playback of a LottieView (RLottieCallback).
+type LottieEvent =
+    /// It played to the end of its segment (to its start, played backwards) and stopped there.
+    | Complete = 3712
+    /// It reached the end of its segment and starts it again (Loop).
+    | Loop = 3713
+
 /// How the rows of a Table are selected (Rtable_set_selection_mode).
 type TableSelectionMode =
     /// One row at a time (the default).
@@ -1027,6 +1069,13 @@ type TableColumnKind =
     | Check = 3025
     /// A progress bar, from a number 0..1 or a percentage ("45%"); an empty cell shows nothing.
     | Progress = 3026
+
+/// What a DatePicker chooses (SelectionMode="Single|Range" in XML).
+type DateSelectionMode =
+    /// One date (the default): Rdate_picker_get_date.
+    | Single = 3328
+    /// A first and a last day: Rdate_picker_get_selection.
+    | Range = 3329
 
 /// Shorthands of Rtext_editor_set_language for two languages.
 type Syntax =
@@ -1089,12 +1138,45 @@ type SearchFlags =
     | MatchCase = 1
     /// A match is a whole word: "for" does not find the start of "format".
     | WholeWord = 2
+    /// The query is a regular expression: . [a-z] [^a-z] \d \w \s \b ^ $
+    /// (...) (?:...) a|b * + ? {n,m}, and lazy with a ? after. No back
+    /// reference inside the expression and no look-around: in exchange, the
+    /// time of a search only grows with the text, whatever the expression.
+    /// A match is never empty. In the replacement, $1 to $9 are the groups,
+    /// $0 the whole match, $$ a dollar, \n a line break, \t a tab.
+    | Regex = 4
 
 /// What a marker says about the text it underlines.
 type MarkerKind =
     | Error = 848
     | Warning = 849
     | Info = 850
+
+/// Looks of text: a bitmask.
+[<Flags>]
+type RichTextStyle =
+    | Bold = 1
+    | Italic = 2
+    | Underline = 4
+    | Strikethrough = 8
+    /// Inline code: a monospace font on a tile.
+    | Code = 16
+    /// Only in what Rrich_text_editor_get_style returns: the text is a link (Rrich_text_editor_set_link sets it).
+    | Link = 32
+
+/// Kinds of paragraphs.
+type RichTextBlock =
+    | Paragraph = 3264
+    | Heading1 = 3265
+    | Heading2 = 3266
+    | Heading3 = 3267
+    /// An item of a bulleted list.
+    | BulletList = 3268
+    /// An item of a numbered list: numbered 1, 2, 3... in its list and its level.
+    | NumberedList = 3269
+    | Quote = 3270
+    /// A line of a block of code: monospace, kept as typed, no looks.
+    | CodeBlock = 3271
 
 /// Buttons of a header bar.
 [<Flags>]
@@ -1343,6 +1425,19 @@ type Haptic =
     | Success = 3124
     | Warning = 3125
     | Error = 3126
+
+/// Which request an answer given after a restart was for (Rdevice_set_restored_callback).
+type DeviceRequest =
+    /// Rfile_open_async.
+    | OpenFiles = 3152
+    /// Rfile_save_async, Rfile_export_async.
+    | SaveFile = 3153
+    /// Rfile_select_folder_async.
+    | SelectFolder = 3154
+    /// Rcamera_take_photo.
+    | TakePhoto = 3155
+    /// Rphoto_pick.
+    | PickPhotos = 3156
 
 /// How a spring moves. Animations in Raven are springs, as on iOS: a value is
 /// pulled toward its target and may run past it before settling, which is what
@@ -2352,6 +2447,11 @@ type SliderChangedCallback = delegate of slider: uint32 * value: float32 * user_
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type ImageFinishedCallback = delegate of image: uint32 * user_data: nativeint -> unit
 
+/// Called at the next frame when the animation completes (then the
+/// action of the view is fired) and each time it loops.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type LottieCallback = delegate of view: uint32 * event: LottieEvent * user_data: nativeint -> unit
+
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type TextChangedCallback = delegate of text_input: uint32 * text: nativeint * user_data: nativeint -> unit
 
@@ -2448,9 +2548,39 @@ type TableSortCallback = delegate of table: uint32 * column: int * descending: i
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type TableCellEditedCallback = delegate of table: uint32 * row: int * column: int * text: nativeint * user_data: nativeint -> int
 
+/// Called when a node opens (before its children are asked: they can be added or loaded then) or closes.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type TreeTableExpandCallback = delegate of tree_table: uint32 * node: int * expanded: int * user_data: nativeint -> unit
+
+/// Virtual tree: how many children `node` has (0: the top-level nodes).
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type TreeTableChildCountCallback = delegate of tree_table: uint32 * node: int * user_data: nativeint -> int
+
+/// Virtual tree: the child of `parent` at `index` (0 .. count - 1), a positive number naming it.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type TreeTableChildCallback = delegate of tree_table: uint32 * parent: int * index: int * user_data: nativeint -> int
+
+/// Virtual tree: whether `node` has children (or may have: a folder not read yet), to draw its chevron.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type TreeTableHasChildrenCallback = delegate of tree_table: uint32 * node: int * user_data: nativeint -> int
+
+/// Virtual tree: the text of a cell of `node`. NULL is "".
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type TreeTableNodeTextCallback = delegate of tree_table: uint32 * node: int * column: int * user_data: nativeint -> nativeint
+
+/// Virtual tree: the icon of `node` (a texture, Ricon_get("folder")), or R_INVALID_ID.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type TreeTableNodeIconCallback = delegate of tree_table: uint32 * node: int * user_data: nativeint -> uint32
+
 /// Called when the user chooses a date. This also fires the action of the widget.
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type DateChangedCallback = delegate of date_picker: uint32 * year: int * month: int * day: int * user_data: nativeint -> unit
+
+/// Called once per range the user chooses (in the calendar or with a
+/// preset), not on the first click. The changed callback is called then too,
+/// with the first day, and the action of the widget is fired.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type DateSelectionCallback = delegate of date_picker: uint32 * start_year: int * start_month: int * start_day: int * end_year: int * end_month: int * end_day: int * user_data: nativeint -> unit
 
 /// Called when the user changes the time. This also fires the action of the widget.
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
@@ -2529,6 +2659,12 @@ type SystemWebViewMessageCallback = delegate of view: uint32 * message: nativein
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type SystemWebViewEventCallback = delegate of view: uint32 * event: SystemWebViewEvent * user_data: nativeint -> unit
 
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type MediaEventCallback = delegate of player: uint32 * event: MediaEvent * user_data: nativeint -> unit
+
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type VideoViewFullscreenCallback = delegate of view: uint32 * fullscreen: int * user_data: nativeint -> unit
+
 /// Called when the user zoomed (to zoom other editors the same, or to keep it for the next time).
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type TextEditorZoomCallback = delegate of editor: uint32 * zoom: float32 * user_data: nativeint -> unit
@@ -2553,6 +2689,17 @@ type TextEditorHoverCallback = delegate of editor: uint32 * line: int * column: 
 /// (OnChanged in XML) fires at the same time.
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type TextEditorChangedCallback = delegate of editor: uint32 * user_data: nativeint -> unit
+
+/// Called after each change of the document (typing, pasting, undoing, formatting, the set functions). The action of the widget (OnChanged) fires too.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type RichTextChangedCallback = delegate of editor: uint32 * user_data: nativeint -> unit
+
+/// Called when a link is followed: Ctrl+click (Cmd+click), or a
+/// click when the editor is read-only. Without a callback, a link
+/// written action:name fires the action "name" and http, https and mailto
+/// links open in the browser (Ropen_url).
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type RichTextLinkCallback = delegate of editor: uint32 * url: nativeint * user_data: nativeint -> unit
 
 /// Called when the tray icon is clicked (Rtray_set_clicked_callback).
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
@@ -2666,6 +2813,12 @@ type PermissionCallback = delegate of permission: Permission * status: Permissio
 /// R_DEVICE_DONE. Called on the UI thread, once.
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type DeviceCallback = delegate of result: DeviceResult * files: nativeint * count: int * user_data: nativeint -> unit
+
+/// The answer to a request made before the application was started
+/// again (Rdevice_set_restored_callback): `request` tells which kind it was,
+/// the rest is what its RDeviceCallback would have been given.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type DeviceRestoredCallback = delegate of request: DeviceRequest * result: DeviceResult * files: nativeint * count: int * user_data: nativeint -> unit
 
 /// Called on the render thread each time the window is rendered.
 /// State you bind (pipeline, descriptor sets, viewport, scissor) does not
@@ -3145,6 +3298,27 @@ extern unit Rwindow_destroy(uint32 window)
 
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rwindow_is_valid", ExactSpelling = true)>]
 extern int Rwindow_is_valid(uint32 window)
+
+/// Number of windows of the application: every window made with
+/// Rwindow_create or from XML that is not destroyed yet, the hidden ones,
+/// the splash screen, owned windows (Rwindow_set_owner), the floating
+/// windows of dock areas and a window Raven opened to show a dialog
+/// included. The window of an inspector (Rwindow_get_inspector) and the
+/// one that shows an island in the camera housing are not counted: they
+/// belong to their window. A window is no longer counted from the moment
+/// it starts to be destroyed (Rwindow_destroy, closed, or with its
+/// owner). Menus, lists and popups are inside their window
+/// (Rwindow_get_popup_count).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rwindow_get_count", ExactSpelling = true)>]
+extern int Rwindow_get_count()
+
+/// Returns: The index-th window, from 0 to Rwindow_get_count() - 1, in the
+/// order they were created; R_INVALID_ID out of range. Destroying a window
+/// moves the ones after it down, and takes the windows it owns with it:
+/// to destroy several, read the handles first, then destroy the ones that
+/// are still valid (Rwindow_is_valid).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rwindow_get_at", ExactSpelling = true)>]
+extern uint32 Rwindow_get_at(int index)
 
 /// Sets the root widget of the window. The window takes ownership of
 /// the widget; the previous content is deleted.
@@ -4843,6 +5017,15 @@ extern unit Rlabel_set_mermaid(uint32 label, int enabled)
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlabel_get_mermaid", ExactSpelling = true)>]
 extern int Rlabel_get_mermaid(uint32 label)
 
+/// Markdown: shows a floating copy button in the top-right corner
+/// of fenced code blocks (on by default; CodeCopy="false" in XML turns it
+/// off). Clicking it copies the raw code of the block to the clipboard.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlabel_set_code_copy", ExactSpelling = true)>]
+extern unit Rlabel_set_code_copy(uint32 label, int enabled)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlabel_get_code_copy", ExactSpelling = true)>]
+extern int Rlabel_get_code_copy(uint32 label)
+
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlabel_set_link_callback", ExactSpelling = true)>]
 extern unit Rlabel_set_link_callback(uint32 label, LabelLinkCallback callback, nativeint user_data)
 
@@ -5017,6 +5200,131 @@ extern int Rimage_get_loop_count(uint32 image)
 
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rimage_set_finished_callback", ExactSpelling = true)>]
 extern unit Rimage_set_finished_callback(uint32 image, ImageFinishedCallback callback, nativeint user_data)
+
+/// A LottieView with no animation; it plays the one it is given (Rlottie_view_load_file).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_create", ExactSpelling = true)>]
+extern uint32 Rlottie_view_create()
+
+/// Loads a Lottie file (.json) and plays it from its start unless
+/// autoplay is off. XML: Source (relative to the XML file).
+/// Returns: R_FALSE when it cannot be read or is not a Lottie animation (Rlottie_view_get_error); the view is then empty.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_load_file", ExactSpelling = true)>]
+extern int Rlottie_view_load_file(uint32 view, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string path)
+
+/// Loads a Lottie animation held in memory (the JSON text, `size` bytes). Returns: R_FALSE as Rlottie_view_load_file.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_load_data", ExactSpelling = true)>]
+extern int Rlottie_view_load_data(uint32 view, nativeint data, unativeint size)
+
+/// R_TRUE when the view holds an animation.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_is_loaded", ExactSpelling = true)>]
+extern int Rlottie_view_is_loaded(uint32 view)
+
+/// Returns: Why the last load failed (with the byte of the JSON where it went wrong), or "".
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_error", ExactSpelling = true)>]
+extern nativeint Rlottie_view_get_error(uint32 view)
+
+/// Returns: The name the file gives the animation ("nm"), or "".
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_name", ExactSpelling = true)>]
+extern nativeint Rlottie_view_get_name(uint32 view)
+
+/// Plays from the frame it is on (from the start of its segment again when it had completed).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_play", ExactSpelling = true)>]
+extern unit Rlottie_view_play(uint32 view)
+
+/// Stops on the frame it is on.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_pause", ExactSpelling = true)>]
+extern unit Rlottie_view_pause(uint32 view)
+
+/// Stops and goes back to the start of its segment (its end, played backwards).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_stop", ExactSpelling = true)>]
+extern unit Rlottie_view_stop(uint32 view)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_is_playing", ExactSpelling = true)>]
+extern int Rlottie_view_is_playing(uint32 view)
+
+/// R_FALSE: an animation loaded waits for Rlottie_view_play (default R_TRUE). XML: AutoPlay.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_set_autoplay", ExactSpelling = true)>]
+extern unit Rlottie_view_set_autoplay(uint32 view, int autoplay)
+
+/// Shows a frame (from 0 to Rlottie_view_get_frame_count; fractions allowed), playing on from it if it plays. XML: Frame.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_set_frame", ExactSpelling = true)>]
+extern unit Rlottie_view_set_frame(uint32 view, float frame)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_frame", ExactSpelling = true)>]
+extern float Rlottie_view_get_frame(uint32 view)
+
+/// Shows the frame at `progress` (0..1) of its segment. XML: Progress.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_set_progress", ExactSpelling = true)>]
+extern unit Rlottie_view_set_progress(uint32 view, float progress)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_progress", ExactSpelling = true)>]
+extern float Rlottie_view_get_progress(uint32 view)
+
+/// R_TRUE (the default): it starts its segment again when it reaches its end; R_FALSE: it stops there. XML: Loop.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_set_loop", ExactSpelling = true)>]
+extern unit Rlottie_view_set_loop(uint32 view, int loop)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_loop", ExactSpelling = true)>]
+extern int Rlottie_view_get_loop(uint32 view)
+
+/// Speed of the playback (1: as the file says, 2: twice as fast, negative: backwards). XML: Speed.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_set_speed", ExactSpelling = true)>]
+extern unit Rlottie_view_set_speed(uint32 view, float32 speed)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_speed", ExactSpelling = true)>]
+extern float32 Rlottie_view_get_speed(uint32 view)
+
+/// Plays only the frames from `from_frame` to `to_frame` (an intro,
+/// then a loop of its middle). `to_frame` &lt;= `from_frame` plays the whole
+/// animation again. XML: Segment="from, to".
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_set_segment", ExactSpelling = true)>]
+extern unit Rlottie_view_set_segment(uint32 view, float from_frame, float to_frame)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_segment", ExactSpelling = true)>]
+extern unit Rlottie_view_get_segment(uint32 view, nativeint from_frame, nativeint to_frame)
+
+/// Returns: The frames of the animation (its end frame); 0 without an animation.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_frame_count", ExactSpelling = true)>]
+extern float Rlottie_view_get_frame_count(uint32 view)
+
+/// Returns: The frames per second of the animation.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_frame_rate", ExactSpelling = true)>]
+extern float32 Rlottie_view_get_frame_rate(uint32 view)
+
+/// Returns: The seconds one play of the whole animation lasts at speed 1.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_duration", ExactSpelling = true)>]
+extern float Rlottie_view_get_duration(uint32 view)
+
+/// The size of the animation, in its units (the size the view asks for unless it is given one).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_get_size", ExactSpelling = true)>]
+extern unit Rlottie_view_get_size(uint32 view, nativeint width, nativeint height)
+
+/// How the animation fits the view (default R_STRETCH_FIT), as an Image. XML: Stretch.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_set_stretch", ExactSpelling = true)>]
+extern unit Rlottie_view_set_stretch(uint32 view, Stretch stretch)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_set_callback", ExactSpelling = true)>]
+extern unit Rlottie_view_set_callback(uint32 view, LottieCallback callback, nativeint user_data)
+
+/// Draws a frame of its animation into tightly packed RGBA8 pixels,
+/// fitted in `width` x `height` (at most 4096 each), whatever the view
+/// shows: a texture of the application, a test.
+/// Returns: The pixels, to release with Rpixels_free; NULL without an animation.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_view_render", ExactSpelling = true)>]
+extern nativeint Rlottie_view_render(uint32 view, float frame, int width, int height)
+
+/// Draws a frame of a Lottie animation held in memory into tightly
+/// packed RGBA8 pixels, fitted in `width` x `height`, without a widget.
+/// Thread-safe.
+/// Returns: The pixels, to release with Rpixels_free; NULL when the data is not a Lottie animation.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_render", ExactSpelling = true)>]
+extern nativeint Rlottie_render(nativeint data, unativeint size, float frame, int width, int height)
+
+/// Reads what a Lottie animation held in memory is: its size, its
+/// frames per second and its frames. Each pointer may be NULL. Thread-safe.
+/// Returns: R_FALSE when the data is not a Lottie animation.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rlottie_get_info", ExactSpelling = true)>]
+extern int Rlottie_get_info(nativeint data, unativeint size, nativeint width, nativeint height, nativeint frame_rate, nativeint frame_count)
 
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtext_input_set_text", ExactSpelling = true)>]
 extern unit Rtext_input_set_text(uint32 text_input, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string text)
@@ -5802,6 +6110,137 @@ extern int Rtable_is_cell_checked(uint32 table, int row, int column)
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtable_set_cell_checked", ExactSpelling = true)>]
 extern unit Rtable_set_cell_checked(uint32 table, int row, int column, int ``checked``)
 
+/// Adds a node at the end of the children of `parent` (0: the top
+/// level), with its cells separated by '|' as in Rtable_add_row (NULL:
+/// empty). Returns: The number naming the node (&gt; 0), or 0 on error.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_add_node", ExactSpelling = true)>]
+extern int Rtree_table_add_node(uint32 tree_table, int parent, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string cells)
+
+/// Adds a node among the children of `parent` at `index` (from 0; -1 or past the end: last).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_insert_node", ExactSpelling = true)>]
+extern int Rtree_table_insert_node(uint32 tree_table, int parent, int index, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string cells)
+
+/// Removes a node and every node under it.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_remove_node", ExactSpelling = true)>]
+extern unit Rtree_table_remove_node(uint32 tree_table, int node)
+
+/// Moves a node, with its subtree, among the children of `parent` at
+/// `index` (-1: last). A node cannot go under itself. Returns: R_TRUE when moved.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_move_node", ExactSpelling = true)>]
+extern int Rtree_table_move_node(uint32 tree_table, int node, int parent, int index)
+
+/// R_TRUE for a node of the tree table (0, the root, included). Virtual: a node expanded or shown.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_is_node_valid", ExactSpelling = true)>]
+extern int Rtree_table_is_node_valid(uint32 tree_table, int node)
+
+/// Stored nodes, shown or not (the root not counted).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_node_count", ExactSpelling = true)>]
+extern int Rtree_table_get_node_count(uint32 tree_table)
+
+/// The parent of a node (0 at the top level), -1 for none. Virtual: of a node expanded or shown.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_parent", ExactSpelling = true)>]
+extern int Rtree_table_get_parent(uint32 tree_table, int node)
+
+/// Children of a node (0: the top-level nodes). Virtual: asks the application.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_child_count", ExactSpelling = true)>]
+extern int Rtree_table_get_child_count(uint32 tree_table, int node)
+
+/// The child of a node at `index`, or 0. Virtual: asks the application.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_child", ExactSpelling = true)>]
+extern int Rtree_table_get_child(uint32 tree_table, int node, int index)
+
+/// Level of a node: 0 at the top, -1 for none. Virtual: of a node expanded or shown.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_depth", ExactSpelling = true)>]
+extern int Rtree_table_get_depth(uint32 tree_table, int node)
+
+/// The text of a cell of a stored node, shown or not.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_node_cell", ExactSpelling = true)>]
+extern unit Rtree_table_set_node_cell(uint32 tree_table, int node, int column, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string text)
+
+/// The text of a cell of a node (virtual: asks the application). "" for none.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_node_cell", ExactSpelling = true)>]
+extern nativeint Rtree_table_get_node_cell(uint32 tree_table, int node, int column)
+
+/// An icon before the text of the first column (Ricon_get("folder"), any texture), R_INVALID_ID for none.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_node_icon", ExactSpelling = true)>]
+extern unit Rtree_table_set_node_icon(uint32 tree_table, int node, uint32 texture)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_node_icon", ExactSpelling = true)>]
+extern uint32 Rtree_table_get_node_icon(uint32 tree_table, int node)
+
+/// A stored node shows a chevron before it has children
+/// (HasChildren="true"): opening it calls the expanded callback, where the
+/// application adds them (now, or later when they are loaded).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_node_has_children", ExactSpelling = true)>]
+extern unit Rtree_table_set_node_has_children(uint32 tree_table, int node, int has_children)
+
+/// Opens or closes a node (a node inside a closed one keeps the state it is given).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_expanded", ExactSpelling = true)>]
+extern unit Rtree_table_set_expanded(uint32 tree_table, int node, int expanded)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_is_expanded", ExactSpelling = true)>]
+extern int Rtree_table_is_expanded(uint32 tree_table, int node)
+
+/// Opens a node and every node under it (0: the whole tree). Virtual: asks for every node under it.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_expand_all", ExactSpelling = true)>]
+extern unit Rtree_table_expand_all(uint32 tree_table, int node)
+
+/// Closes a node and every node under it (0: the whole tree).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_collapse_all", ExactSpelling = true)>]
+extern unit Rtree_table_collapse_all(uint32 tree_table, int node)
+
+/// The node shown at a row, 0 for none.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_row_node", ExactSpelling = true)>]
+extern int Rtree_table_get_row_node(uint32 tree_table, int row)
+
+/// The row a node is shown at, -1 when it is inside a closed node (or does not exist).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_node_row", ExactSpelling = true)>]
+extern int Rtree_table_get_node_row(uint32 tree_table, int node)
+
+/// Opens the parents of a stored node and scrolls to it.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_reveal_node", ExactSpelling = true)>]
+extern unit Rtree_table_reveal_node(uint32 tree_table, int node)
+
+/// Reveals a node and makes it the selection (0: none); the selection callback is not called.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_select_node", ExactSpelling = true)>]
+extern unit Rtree_table_select_node(uint32 tree_table, int node)
+
+/// The node of the selected row (the last one clicked in multiple selection), 0 for none.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_selected_node", ExactSpelling = true)>]
+extern int Rtree_table_get_selected_node(uint32 tree_table)
+
+/// Called when the user or the application opens or closes a node (lazy loading).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_expanded_callback", ExactSpelling = true)>]
+extern unit Rtree_table_set_expanded_callback(uint32 tree_table, TreeTableExpandCallback callback, nativeint user_data)
+
+/// Makes the tree virtual: the stored nodes are removed and the
+/// application gives the tree with the callbacks, asked for the rows
+/// drawn only. `has_children` may be NULL (the count is asked then).
+/// `child_count` NULL makes the tree stored again, empty.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_virtual", ExactSpelling = true)>]
+extern unit Rtree_table_set_virtual(uint32 tree_table, TreeTableChildCountCallback child_count, TreeTableChildCallback child, TreeTableHasChildrenCallback has_children, TreeTableNodeTextCallback cell_text, nativeint user_data)
+
+/// Virtual tree: the icons of the nodes.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_icon_callback", ExactSpelling = true)>]
+extern unit Rtree_table_set_icon_callback(uint32 tree_table, TreeTableNodeIconCallback callback, nativeint user_data)
+
+/// Virtual tree: the children of `node` changed (0: anything, after a
+/// sort for instance). Their counts are asked again; the nodes that were
+/// open stay open, found again by their numbers.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_refresh", ExactSpelling = true)>]
+extern unit Rtree_table_refresh(uint32 tree_table, int node)
+
+/// Vertical lines that join the children of a node (GuideLines="true").
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_guide_lines", ExactSpelling = true)>]
+extern unit Rtree_table_set_guide_lines(uint32 tree_table, int visible)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_get_guide_lines", ExactSpelling = true)>]
+extern int Rtree_table_get_guide_lines(uint32 tree_table)
+
+/// Typing the first letters of a name goes to it (TypeSearch, on by default).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtree_table_set_type_search", ExactSpelling = true)>]
+extern unit Rtree_table_set_type_search(uint32 tree_table, int enabled)
+
 /// Sets the date (today when the picker is created). An invalid date is refused.
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_set_date", ExactSpelling = true)>]
 extern unit Rdate_picker_set_date(uint32 date_picker, int year, int month, int day)
@@ -5851,6 +6290,70 @@ extern unit Rdate_picker_set_instant(uint32 date_picker, float utc)
 /// The first instant of the date in the zone: its midnight (or, where the clocks skip midnight, the time they go to).
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_get_instant", ExactSpelling = true)>]
 extern float Rdate_picker_get_instant(uint32 date_picker)
+
+/// One date (default) or a range of two. In the range mode the field
+/// shows "first – last" in the Format of the picker (the placeholder while
+/// there is no range) and the calendar shows two months unless
+/// Rdate_picker_set_month_count says another number.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_set_selection_mode", ExactSpelling = true)>]
+extern unit Rdate_picker_set_selection_mode(uint32 date_picker, DateSelectionMode mode)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_get_selection_mode", ExactSpelling = true)>]
+extern DateSelectionMode Rdate_picker_get_selection_mode(uint32 date_picker)
+
+/// Sets the range (no callback is called): the ends are swapped if the
+/// first is the later, and kept inside the bounds of Rdate_picker_set_range.
+/// The date (Rdate_picker_get_date) becomes the first day. Selection="YYYY-MM-DD/YYYY-MM-DD" in XML.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_set_selection", ExactSpelling = true)>]
+extern unit Rdate_picker_set_selection(uint32 date_picker, int start_year, int start_month, int start_day, int end_year, int end_month, int end_day)
+
+/// The range, first and last day included; R_FALSE (and zeros) when there is none. Any pointer may be NULL.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_get_selection", ExactSpelling = true)>]
+extern int Rdate_picker_get_selection(uint32 date_picker, nativeint start_year, nativeint start_month, nativeint start_day, nativeint end_year, nativeint end_month, nativeint end_day)
+
+/// No range any more: the field shows its placeholder.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_clear_selection", ExactSpelling = true)>]
+extern unit Rdate_picker_clear_selection(uint32 date_picker)
+
+/// The range as instants of the time zone of the picker: the first
+/// instant of the first day, and the first instant of the day after the
+/// last one (an end excluded, so that the range holds its last day whole).
+/// R_FALSE (and zeros) when there is no range.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_get_selection_instants", ExactSpelling = true)>]
+extern int Rdate_picker_get_selection_instants(uint32 date_picker, nativeint start_utc, nativeint end_utc)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_set_selection_callback", ExactSpelling = true)>]
+extern unit Rdate_picker_set_selection_callback(uint32 date_picker, DateSelectionCallback callback, nativeint user_data)
+
+/// The months the calendar shows side by side, 1 to 3; 0 (default): 2 for a range, 1 for a date. Months="2" in XML.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_set_month_count", ExactSpelling = true)>]
+extern unit Rdate_picker_set_month_count(uint32 date_picker, int months)
+
+/// The months the calendar shows (the default resolved).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_get_month_count", ExactSpelling = true)>]
+extern int Rdate_picker_get_month_count(uint32 date_picker)
+
+/// The fewest and the most days a range chosen by the user can have,
+/// both ends counted (2 days = 1 night); 0: no limit. The days that would
+/// break them cannot be clicked as the second end. MinDays, MaxDays in XML.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_set_selection_limits", ExactSpelling = true)>]
+extern unit Rdate_picker_set_selection_limits(uint32 date_picker, int min_days, int max_days)
+
+/// Shown, dimmed, while a range picker has no range; NULL: "Start date – End date" (Raven.DateRangePlaceholder).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_set_placeholder", ExactSpelling = true)>]
+extern unit Rdate_picker_set_placeholder(uint32 date_picker, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string text)
+
+/// Adds a preset to the column at the left of the calendar: a click
+/// chooses its range at once. Presets="Today|Yesterday|Last7Days|Last30Days|ThisMonth|LastMonth"
+/// in XML adds those computed from the day they are used (their names: Raven.DatePresetToday...).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_add_preset", ExactSpelling = true)>]
+extern unit Rdate_picker_add_preset(uint32 date_picker, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string label, int start_year, int start_month, int start_day, int end_year, int end_month, int end_day)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_clear_presets", ExactSpelling = true)>]
+extern unit Rdate_picker_clear_presets(uint32 date_picker)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdate_picker_get_preset_count", ExactSpelling = true)>]
+extern int Rdate_picker_get_preset_count(uint32 date_picker)
 
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtime_picker_set_time", ExactSpelling = true)>]
 extern unit Rtime_picker_set_time(uint32 time_picker, int hour, int minute, int second)
@@ -6750,6 +7253,203 @@ extern unit Rsystem_web_view_set_event_callback(uint32 view, SystemWebViewEventC
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rsystem_web_view_get_native_handle", ExactSpelling = true)>]
 extern nativeint Rsystem_web_view_get_native_handle(uint32 view)
 
+/// Returns: R_TRUE when the system can play media here (the framework is there).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_is_supported", ExactSpelling = true)>]
+extern int Rmedia_is_supported()
+
+/// Returns: The framework that plays: "AVFoundation", "Media Foundation", "GStreamer"; "" where none.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_get_backend_name", ExactSpelling = true)>]
+extern nativeint Rmedia_get_backend_name()
+
+/// A player with nothing loaded, for sound or for pictures drawn by the application.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_create", ExactSpelling = true)>]
+extern uint32 Rmedia_player_create()
+
+/// Stops and deletes a player made by Rmedia_player_create (the one of a VideoView goes with it).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_destroy", ExactSpelling = true)>]
+extern unit Rmedia_player_destroy(uint32 player)
+
+/// Returns: R_TRUE while the player exists (a sound of Rsound_play is gone once it ended).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_is_valid", ExactSpelling = true)>]
+extern int Rmedia_player_is_valid(uint32 player)
+
+/// Opens a file; it is then paused at its start (R_MEDIA_LOADING,
+/// then R_MEDIA_PAUSED). What was loaded before is stopped.
+/// Returns: R_FALSE when it cannot even be opened (the state is then R_MEDIA_ERROR).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_load_file", ExactSpelling = true)>]
+extern int Rmedia_player_load_file(uint32 player, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string path)
+
+/// Opens an address ("https://...", "file:///..."), where the system streams it.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_load_url", ExactSpelling = true)>]
+extern int Rmedia_player_load_url(uint32 player, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string url)
+
+/// Stops and lets go of what is loaded (R_MEDIA_EMPTY).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_close", ExactSpelling = true)>]
+extern unit Rmedia_player_close(uint32 player)
+
+/// Returns: The file or address loaded, "" when none.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_source", ExactSpelling = true)>]
+extern nativeint Rmedia_player_get_source(uint32 player)
+
+/// Plays. While it loads, it plays as soon as it can; at its end, it starts again.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_play", ExactSpelling = true)>]
+extern unit Rmedia_player_play(uint32 player)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_pause", ExactSpelling = true)>]
+extern unit Rmedia_player_pause(uint32 player)
+
+/// Pauses and goes back to the start.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_stop", ExactSpelling = true)>]
+extern unit Rmedia_player_stop(uint32 player)
+
+/// Goes to a time, in seconds from the start (playing or paused, it stays so).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_seek", ExactSpelling = true)>]
+extern unit Rmedia_player_seek(uint32 player, float seconds)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_state", ExactSpelling = true)>]
+extern MediaState Rmedia_player_get_state(uint32 player)
+
+/// Returns: Seconds from the start.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_position", ExactSpelling = true)>]
+extern float Rmedia_player_get_position(uint32 player)
+
+/// Returns: Seconds; 0 while it loads, and for a live stream.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_duration", ExactSpelling = true)>]
+extern float Rmedia_player_get_duration(uint32 player)
+
+/// Returns: R_TRUE when it has a picture; `width` and `height` (may be NULL) receive its size in pixels.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_video_size", ExactSpelling = true)>]
+extern int Rmedia_player_get_video_size(uint32 player, nativeint width, nativeint height)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_has_audio", ExactSpelling = true)>]
+extern int Rmedia_player_has_audio(uint32 player)
+
+/// Returns: Why it cannot be played, "" when all is well.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_error", ExactSpelling = true)>]
+extern nativeint Rmedia_player_get_error(uint32 player)
+
+/// The loudness, 0 (silent) to 1 (as recorded, the default).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_set_volume", ExactSpelling = true)>]
+extern unit Rmedia_player_set_volume(uint32 player, float32 volume)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_volume", ExactSpelling = true)>]
+extern float32 Rmedia_player_get_volume(uint32 player)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_set_muted", ExactSpelling = true)>]
+extern unit Rmedia_player_set_muted(uint32 player, int muted)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_is_muted", ExactSpelling = true)>]
+extern int Rmedia_player_is_muted(uint32 player)
+
+/// R_TRUE: at its end it starts again (R_MEDIA_EVENT_ENDED is not sent).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_set_loop", ExactSpelling = true)>]
+extern unit Rmedia_player_set_loop(uint32 player, int loop)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_loop", ExactSpelling = true)>]
+extern int Rmedia_player_get_loop(uint32 player)
+
+/// The speed: 1 normal, 0.5 half, 2 twice (0.25 to 4; the sound follows where the system can).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_set_rate", ExactSpelling = true)>]
+extern unit Rmedia_player_set_rate(uint32 player, float32 rate)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_rate", ExactSpelling = true)>]
+extern float32 Rmedia_player_get_rate(uint32 player)
+
+/// The picture of now, as a texture to draw (Rdraw_image, an
+/// Image): brought up to date by this call, so call it each time you
+/// draw, from the UI thread. The same texture all along, while the size of
+/// the picture stays the same. R_INVALID_ID before the first picture.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_texture", ExactSpelling = true)>]
+extern uint32 Rmedia_player_get_texture(uint32 player)
+
+/// Returns: The pictures taken from the stream since it was loaded (a measure of the frame rate, a test).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_get_frame_count", ExactSpelling = true)>]
+extern int Rmedia_player_get_frame_count(uint32 player)
+
+/// Called when the player changes; `player` is the player itself, even for the player of a VideoView.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rmedia_player_set_event_callback", ExactSpelling = true)>]
+extern unit Rmedia_player_set_event_callback(uint32 player, MediaEventCallback callback, nativeint user_data)
+
+/// Plays a sound once, for the interface (a click, a chime), and
+/// forgets it: the player it makes deletes itself at the end, or on an
+/// error. Several play at once.
+/// volume 0 to 1.
+/// Returns: That player, valid until the sound ends (to stop it sooner);
+/// R_INVALID_ID when it cannot be played.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rsound_play", ExactSpelling = true)>]
+extern uint32 Rsound_play([<MarshalAs(UnmanagedType.LPUTF8Str)>] string path, float32 volume)
+
+/// Stops every sound of Rsound_play.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rsound_stop_all", ExactSpelling = true)>]
+extern unit Rsound_stop_all()
+
+/// VideoView: the picture of a media player, fitted in the widget as an
+/// Image (Rvideo_view_set_stretch), with controls over it when asked:
+/// play / pause, the time, a bar to go anywhere in it, the sound and its
+/// loudness, and full screen when the application handles it. The
+/// keyboard: Space or K plays and pauses, Left / Right go 5 seconds back
+/// and forth, Home / End to the start and the end, Up / Down change the
+/// loudness, M turns the sound off and on. A sound without picture shows
+/// its name. Where media cannot be played (Rmedia_is_supported) it shows
+/// why.
+///
+/// The action of the widget (Rwidget_set_action, OnChanged in XML) is
+/// fired each time its state changes.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_create", ExactSpelling = true)>]
+extern uint32 Rvideo_view_create()
+
+/// Returns: Its player, for every Rmedia_player_* function (they also take the VideoView itself).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_get_player", ExactSpelling = true)>]
+extern uint32 Rvideo_view_get_player(uint32 view)
+
+/// Shortcuts for Rmedia_player_load_file / _load_url on its player; with AutoPlay, it plays.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_load_file", ExactSpelling = true)>]
+extern int Rvideo_view_load_file(uint32 view, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string path)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_load_url", ExactSpelling = true)>]
+extern int Rvideo_view_load_url(uint32 view, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string url)
+
+/// R_TRUE: what is loaded plays at once (XML AutoPlay). Default R_FALSE.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_set_autoplay", ExactSpelling = true)>]
+extern unit Rvideo_view_set_autoplay(uint32 view, int autoplay)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_get_autoplay", ExactSpelling = true)>]
+extern int Rvideo_view_get_autoplay(uint32 view)
+
+/// How the picture fills the widget, as an Image: R_STRETCH_FIT (the default) keeps all of it.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_set_stretch", ExactSpelling = true)>]
+extern unit Rvideo_view_set_stretch(uint32 view, Stretch stretch)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_get_stretch", ExactSpelling = true)>]
+extern Stretch Rvideo_view_get_stretch(uint32 view)
+
+/// R_TRUE shows the controls over the bottom of the picture (XML
+/// Controls): always while it does not play, while the pointer moves
+/// over it or the keyboard uses them; they hide 3 seconds after. Default R_FALSE.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_set_controls", ExactSpelling = true)>]
+extern unit Rvideo_view_set_controls(uint32 view, int shown)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_get_controls", ExactSpelling = true)>]
+extern int Rvideo_view_get_controls(uint32 view)
+
+/// Returns: R_TRUE while the controls are shown (they hide while it plays).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_are_controls_visible", ExactSpelling = true)>]
+extern int Rvideo_view_are_controls_visible(uint32 view)
+
+/// The controls get a full screen button, which calls this with
+/// the state asked for: the application gives the view the room (hides
+/// what is around it, makes its window fill the screen) and the button
+/// shows the way back. NULL removes the button.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_set_fullscreen_callback", ExactSpelling = true)>]
+extern unit Rvideo_view_set_fullscreen_callback(uint32 view, VideoViewFullscreenCallback callback, nativeint user_data)
+
+/// The state the button shows (also set by its clicks).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_set_fullscreen", ExactSpelling = true)>]
+extern unit Rvideo_view_set_fullscreen(uint32 view, int fullscreen)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rvideo_view_is_fullscreen", ExactSpelling = true)>]
+extern int Rvideo_view_is_fullscreen(uint32 view)
+
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rpdf_document_create", ExactSpelling = true)>]
 extern uint32 Rpdf_document_create()
 
@@ -7199,6 +7899,10 @@ extern nativeint Rtext_editor_get_search(uint32 editor)
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtext_editor_get_search_flags", ExactSpelling = true)>]
 extern uint32 Rtext_editor_get_search_flags(uint32 editor)
 
+/// Returns: What is wrong with the regular expression searched for (R_SEARCH_REGEX), in English; "" when it is valid. An expression that is not valid finds nothing.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtext_editor_get_search_error", ExactSpelling = true)>]
+extern nativeint Rtext_editor_get_search_error(uint32 editor)
+
 /// Selects the next match after the selection (or the cursor),
 /// going on from the start of the text after its end, and scrolls to it.
 /// Returns R_FALSE when the text has no match.
@@ -7226,8 +7930,9 @@ extern int Rtext_editor_get_match(uint32 editor, int index, nativeint line, nati
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtext_editor_select_match", ExactSpelling = true)>]
 extern int Rtext_editor_select_match(uint32 editor, int index)
 
-/// Replaces the selected match by `replacement`, as one step of
-/// the history, then selects the next match. When the selection is not a
+/// Replaces the selected match by `replacement` (where $1 is a
+/// group of a regular expression: R_SEARCH_REGEX), as one step of the
+/// history, then selects the next match. When the selection is not a
 /// match, only selects the next one (the user sees what will be replaced).
 /// Returns R_TRUE when something was replaced. As with
 /// Rtext_editor_insert_text, the changed callback is called.
@@ -7280,6 +7985,180 @@ extern unit Rtheme_clear_token_colors()
 
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtext_editor_set_changed_callback", ExactSpelling = true)>]
 extern unit Rtext_editor_set_changed_callback(uint32 editor, TextEditorChangedCallback callback, nativeint user_data)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_create", ExactSpelling = true)>]
+extern uint32 Rrich_text_editor_create()
+
+/// Replaces the document with Markdown (CommonMark: titles, lists, quotes, code, emphasis, links; &lt;u&gt; for underlined). Clears the history. XML: the text inside the element, or Markdown.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_markdown", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_markdown(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string markdown)
+
+/// The document as Markdown; set_markdown gives the same document back. Valid until the next call.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_markdown", ExactSpelling = true)>]
+extern nativeint Rrich_text_editor_get_markdown(uint32 editor)
+
+/// Replaces the document with HTML, keeping what it can hold. Clears the history. XML: Html.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_html", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_html(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string html)
+
+/// The document as HTML (a fragment: h1-h3, p, ul / ol / li, blockquote, pre, strong, em, u, s, code, a). Valid until the next call.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_html", ExactSpelling = true)>]
+extern nativeint Rrich_text_editor_get_html(uint32 editor)
+
+/// Replaces the document with plain text: a paragraph per line. Clears the history.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_text", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_text(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string text)
+
+/// The text without its looks, a line per paragraph. Valid until the next call.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_text", ExactSpelling = true)>]
+extern nativeint Rrich_text_editor_get_text(uint32 editor)
+
+/// Types plain text in place of the selection, as one step of the history (the changed callback is called).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_insert_text", ExactSpelling = true)>]
+extern unit Rrich_text_editor_insert_text(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string text)
+
+/// Puts HTML in place of the selection, as pasting it would (one step of the history).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_insert_html", ExactSpelling = true)>]
+extern unit Rrich_text_editor_insert_html(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string html)
+
+/// Puts Markdown in place of the selection (one step of the history).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_insert_markdown", ExactSpelling = true)>]
+extern unit Rrich_text_editor_insert_markdown(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string markdown)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_paragraph_count", ExactSpelling = true)>]
+extern int Rrich_text_editor_get_paragraph_count(uint32 editor)
+
+/// The text of a paragraph, without its looks. Valid until the next call.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_paragraph_text", ExactSpelling = true)>]
+extern nativeint Rrich_text_editor_get_paragraph_text(uint32 editor, int paragraph)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_paragraph_block", ExactSpelling = true)>]
+extern RichTextBlock Rrich_text_editor_get_paragraph_block(uint32 editor, int paragraph)
+
+/// How deep an item of a list is (0: not in another list).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_paragraph_indent", ExactSpelling = true)>]
+extern int Rrich_text_editor_get_paragraph_indent(uint32 editor, int paragraph)
+
+/// The looks (RRichTextStyle) of the character at `offset` of a paragraph.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_style_at", ExactSpelling = true)>]
+extern uint32 Rrich_text_editor_get_style_at(uint32 editor, int paragraph, int offset)
+
+/// Selects from the anchor to the caret (equal: no selection, the caret there).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_selection", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_selection(uint32 editor, int anchor_paragraph, int anchor_offset, int caret_paragraph, int caret_offset)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_selection", ExactSpelling = true)>]
+extern unit Rrich_text_editor_get_selection(uint32 editor, nativeint anchor_paragraph, nativeint anchor_offset, nativeint caret_paragraph, nativeint caret_offset)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_select_all", ExactSpelling = true)>]
+extern unit Rrich_text_editor_select_all(uint32 editor)
+
+/// The selected text, without its looks. Valid until the next call.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_selected_text", ExactSpelling = true)>]
+extern nativeint Rrich_text_editor_get_selected_text(uint32 editor)
+
+/// Turns looks (RRichTextStyle, R_RICH_TEXT_LINK aside) on or off
+/// over the selection; with no selection, for what is typed next at the
+/// caret.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_style", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_style(uint32 editor, uint32 style, int enabled)
+
+/// Turns a look off where all the selection has it, else on (Ctrl+B...).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_toggle_style", ExactSpelling = true)>]
+extern unit Rrich_text_editor_toggle_style(uint32 editor, uint32 style)
+
+/// The looks the whole selection has (with no selection: those
+/// that what is typed will have), R_RICH_TEXT_LINK when some of it is a link.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_style", ExactSpelling = true)>]
+extern uint32 Rrich_text_editor_get_style(uint32 editor)
+
+/// Makes the paragraphs of the selection of a kind. Lines of code lose their looks.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_block", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_block(uint32 editor, RichTextBlock block)
+
+/// The kind of the paragraph of the caret.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_block", ExactSpelling = true)>]
+extern RichTextBlock Rrich_text_editor_get_block(uint32 editor)
+
+/// Indents (`levels` &gt; 0) or outdents the items of lists of the selection (Tab, Shift+Tab).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_indent", ExactSpelling = true)>]
+extern unit Rrich_text_editor_indent(uint32 editor, int levels)
+
+/// Makes the selection a link to `url` (NULL or "": no link any
+/// more). With no selection: the link the caret is in; outside of any, the
+/// address is typed as a link.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_link", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_link(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string url)
+
+/// The address of the link at the caret (or at the start of the selection), NULL when there is none.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_link", ExactSpelling = true)>]
+extern nativeint Rrich_text_editor_get_link(uint32 editor)
+
+/// Opens the bar where the address of the link of the selection is typed (Ctrl+K).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_edit_link", ExactSpelling = true)>]
+extern unit Rrich_text_editor_edit_link(uint32 editor)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_undo", ExactSpelling = true)>]
+extern int Rrich_text_editor_undo(uint32 editor)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_redo", ExactSpelling = true)>]
+extern int Rrich_text_editor_redo(uint32 editor)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_can_undo", ExactSpelling = true)>]
+extern int Rrich_text_editor_can_undo(uint32 editor)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_can_redo", ExactSpelling = true)>]
+extern int Rrich_text_editor_can_redo(uint32 editor)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_clear_history", ExactSpelling = true)>]
+extern unit Rrich_text_editor_clear_history(uint32 editor)
+
+/// The text can be selected and copied, not changed; links follow on a plain click. XML: ReadOnly.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_read_only", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_read_only(uint32 editor, int read_only)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_is_read_only", ExactSpelling = true)>]
+extern int Rrich_text_editor_is_read_only(uint32 editor)
+
+/// Text shown while the document is empty. XML: Placeholder.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_placeholder", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_placeholder(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string text)
+
+/// Shows or hides the toolbar (shown by default). XML: Toolbar.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_toolbar", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_toolbar(uint32 editor, int visible)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_get_toolbar", ExactSpelling = true)>]
+extern int Rrich_text_editor_get_toolbar(uint32 editor)
+
+/// Formats what is typed as Markdown ("# ", "- ", **bold**...), on by default. XML: MarkdownShortcuts.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_markdown_shortcuts", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_markdown_shortcuts(uint32 editor, int enabled)
+
+/// Underlines the misspelled words (off by default; widgets/spelling.c, as TextEditor). XML: SpellCheck, SpellLanguage.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_spell_check", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_spell_check(uint32 editor, int enabled)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_spell_language", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_spell_language(uint32 editor, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string language)
+
+/// The font of the text (titles are made from it, code is in the monospace font) and its size (0: the theme's). XML: Font, TextSize.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_font", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_font(uint32 editor, uint32 font, float32 size)
+
+/// Scrolls so that the caret is seen.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_scroll_to_caret", ExactSpelling = true)>]
+extern unit Rrich_text_editor_scroll_to_caret(uint32 editor)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_changed_callback", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_changed_callback(uint32 editor, RichTextChangedCallback callback, nativeint user_data)
+
+/// Called when the selection or the caret moved (to update a toolbar of the application).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_selection_callback", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_selection_callback(uint32 editor, RichTextChangedCallback callback, nativeint user_data)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rrich_text_editor_set_link_callback", ExactSpelling = true)>]
+extern unit Rrich_text_editor_set_link_callback(uint32 editor, RichTextLinkCallback callback, nativeint user_data)
 
 /// title Text shown in the bar; NULL shows the title of the window.
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rheader_bar_create", ExactSpelling = true)>]
@@ -8056,6 +8935,48 @@ extern int Rnode_graph_get_link_input(uint32 graph, int link)
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_get_input_link", ExactSpelling = true)>]
 extern int Rnode_graph_get_input_link(uint32 graph, int input_pin)
 
+/// Adds a group: a titled frame behind the nodes, to say what a part
+/// of the graph is for. Dragged by its title, it takes along the nodes and
+/// the groups that are whole inside it; its corner resizes it. x, y: its
+/// top-left corner on the canvas. Returns its number (never that of a
+/// node), or 0.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_add_group", ExactSpelling = true)>]
+extern int Rnode_graph_add_group(uint32 graph, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string title, float32 x, float32 y, float32 width, float32 height)
+
+/// Removes a group; what it holds stays.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_remove_group", ExactSpelling = true)>]
+extern unit Rnode_graph_remove_group(uint32 graph, int group)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_get_group_count", ExactSpelling = true)>]
+extern int Rnode_graph_get_group_count(uint32 graph)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_get_group", ExactSpelling = true)>]
+extern int Rnode_graph_get_group(uint32 graph, int index)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_group_title", ExactSpelling = true)>]
+extern unit Rnode_graph_set_group_title(uint32 graph, int group, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string title)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_get_group_title", ExactSpelling = true)>]
+extern nativeint Rnode_graph_get_group_title(uint32 graph, int group)
+
+/// Moves or resizes a group alone: the nodes stay where they are.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_group_rect", ExactSpelling = true)>]
+extern unit Rnode_graph_set_group_rect(uint32 graph, int group, float32 x, float32 y, float32 width, float32 height)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_get_group_rect", ExactSpelling = true)>]
+extern unit Rnode_graph_get_group_rect(uint32 graph, int group, nativeint x, nativeint y, nativeint width, nativeint height)
+
+/// Color of the frame and of its title; a negative component restores the color of the look.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_group_color", ExactSpelling = true)>]
+extern unit Rnode_graph_set_group_color(uint32 graph, int group, float32 r, float32 g, float32 b)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_is_group_selected", ExactSpelling = true)>]
+extern int Rnode_graph_is_group_selected(uint32 graph, int group)
+
+/// The group under a point of the widget (x, y as in the events), the smallest of several, or 0 (a menu for a group).
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_get_group_at", ExactSpelling = true)>]
+extern int Rnode_graph_get_group_at(uint32 graph, float32 x, float32 y)
+
 /// What the middle of the widget shows: a point of the canvas, and how large (1 = one unit per logical unit).
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_view", ExactSpelling = true)>]
 extern unit Rnode_graph_set_view(uint32 graph, float32 center_x, float32 center_y, float32 zoom)
@@ -8077,6 +8998,16 @@ extern unit Rnode_graph_frame_all(uint32 graph)
 /// R_FALSE hides the grid of dots (shown by default).
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_grid_visible", ExactSpelling = true)>]
 extern unit Rnode_graph_set_grid_visible(uint32 graph, int visible)
+
+/// R_TRUE shows the whole graph, small, in the bottom right corner
+/// (Minimap="true" in XML; hidden by default): its nodes in their colors,
+/// and a frame around what the widget shows. A press there brings the
+/// view, a drag moves it. A graph too small for it does not show it.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_minimap", ExactSpelling = true)>]
+extern unit Rnode_graph_set_minimap(uint32 graph, int visible)
+
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_get_minimap", ExactSpelling = true)>]
+extern int Rnode_graph_get_minimap(uint32 graph)
 
 /// The pulses of light that run along the links, from output to
 /// input. By default they run while the pointer is over the graph, and
@@ -8134,6 +9065,16 @@ extern unit Rnode_graph_set_selection_callback(uint32 graph, NodeGraphItemCallba
 /// links: the application decides whether nodes can be deleted.
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_removed_callback", ExactSpelling = true)>]
 extern unit Rnode_graph_set_removed_callback(uint32 graph, NodeGraphItemCallback callback, nativeint user_data)
+
+/// Called for each group the user moved or resized, when the button is released; the nodes that moved with it are told as usual.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_group_changed_callback", ExactSpelling = true)>]
+extern unit Rnode_graph_set_group_changed_callback(uint32 graph, NodeGraphItemCallback callback, nativeint user_data)
+
+/// Called when the user deletes a selected group (the Delete key),
+/// before it is removed. Without this callback the Delete key leaves the
+/// groups.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_group_removed_callback", ExactSpelling = true)>]
+extern unit Rnode_graph_set_group_removed_callback(uint32 graph, NodeGraphItemCallback callback, nativeint user_data)
 
 /// Called when the user double-clicks a node (to open what it stands for).
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rnode_graph_set_activated_callback", ExactSpelling = true)>]
@@ -8912,6 +9853,15 @@ extern int Rhaptic_play(Haptic haptic)
 /// closed. R_DEVICE_UNSUPPORTED on desktops.
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rshare_show", ExactSpelling = true)>]
 extern unit Rshare_show(nativeint desc, DeviceCallback callback, nativeint user_data)
+
+/// Sets the function that gets the answers to requests made before
+/// a restart. Set it at the start, after Rinit: the answers waiting are
+/// then given to it, and those that come later too, on the UI thread at a
+/// later frame (never inside this call), each once. Until a callback is
+/// set they are kept (Android: also across further restarts, for a day).
+/// `callback` NULL keeps them again. Forgotten by Rshutdown.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rdevice_set_restored_callback", ExactSpelling = true)>]
+extern unit Rdevice_set_restored_callback(DeviceRestoredCallback callback, nativeint user_data)
 
 /// Shows a texture. R_INVALID_ID shows nothing.
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rviewport_set_texture", ExactSpelling = true)>]
@@ -9753,6 +10703,15 @@ extern unit Rhost_permission_answer(Permission permission, PermissionStatus stat
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rhost_service_complete", ExactSpelling = true)>]
 extern unit Rhost_service_complete(uint32 request, DeviceResult result, nativeint files, int count)
 
+/// The answer to a request made before the application was started
+/// again (an embedder whose process the system ended while its screen was
+/// in front), for the Rdevice_set_restored_callback of the application:
+/// `service` is the kind of request it was (not R_HOST_SERVICE_SHARE); the
+/// files are copied. Kept until the application sets the callback, then
+/// given to it at a later frame. Any thread.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rhost_service_restored", ExactSpelling = true)>]
+extern unit Rhost_service_restored(HostService service, DeviceResult result, nativeint files, int count)
+
 /// R_TRUE makes what is drawn depend only on what the test does:
 /// every frame advances the animations by 1/60 s (Rset_animation_time_step),
 /// and the carets of the text fields stay lit instead of blinking. R_FALSE
@@ -9762,6 +10721,19 @@ extern unit Rtest_set_deterministic(int enabled)
 
 [<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtest_is_deterministic", ExactSpelling = true)>]
 extern int Rtest_is_deterministic()
+
+/// Media players (raven_controls.h, VIDEO AND SOUND) made from now
+/// on play a fake clip instead of their file: `duration` seconds of
+/// `width` x `height` pictures, `fps` per second, computed from the time
+/// (the red channel of the top-left pixel is the number of the picture,
+/// modulo 256), with a sound track. It plays on the clock of the
+/// animations, so with Rtest_set_deterministic each frame is 1/60 s of
+/// it. It opens at the first frame after the load; a source whose name
+/// contains "invalid" fails then, one that ends in .wav, .mp3, .m4a, .aac,
+/// .ogg or .flac has no picture. Rmedia_is_supported is then R_TRUE.
+/// A duration of 0 or less gives the media of the system back.
+[<DllImport("raven", CallingConvention = CallingConvention.Cdecl, EntryPoint = "Rtest_set_fake_media", ExactSpelling = true)>]
+extern unit Rtest_set_fake_media(float duration, int width, int height, float fps)
 
 /// Returns: What the goldens of this run are made with, "OS-backend":
 /// "macos-metal", "linux-vulkan", "windows-vulkan", "web-webgl"... and

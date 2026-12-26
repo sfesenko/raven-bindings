@@ -61,14 +61,14 @@ class RealCallbackInventoryTest(unittest.TestCase):
         cls.fields = set(inventory.callback_fields(cls.api))
 
     def test_real_counts(self):
-        self.assertEqual(len(self.functions), 135)
+        self.assertEqual(len(self.functions), 148)
         self.assertEqual(len(self.fields), 13)
 
     def test_fsharp_inventory_covers_all_callbacks_and_fields(self):
         events = {entry["setter"] for entry in gen_fsharp.FS_EVENTS}
         typed = set(gen_fsharp.FS_TYPED_ELSEWHERE)
         raw = set(gen_fsharp.FS_RAW_ONLY)
-        self.assertEqual(len(events), 104)
+        self.assertEqual(len(events), 113)
         self.assertFalse(events & typed)
         self.assertFalse(events & raw)
         self.assertFalse(typed & raw)
@@ -80,7 +80,7 @@ class RealCallbackInventoryTest(unittest.TestCase):
         typed = set(gen_ocaml.OCAML_TYPED_ELSEWHERE)
         raw = set(gen_ocaml.OCAML_RAW_ONLY)
         self.assertEqual(len(typed), 20)
-        self.assertEqual(len(raw), 115)
+        self.assertEqual(len(raw), 128)
         self.assertFalse(typed & raw)
         self.assertEqual(typed | raw, self.functions)
         self.assertEqual(set(gen_ocaml.OCAML_CALLBACK_FIELDS), self.fields)
@@ -113,9 +113,9 @@ class RealCallbackInventoryTest(unittest.TestCase):
         generated = lua.generated_event_functions(self.api)
         handwritten = set(lua.LUA_HANDWRITTEN_EVENTS)
         raw = set(lua.LUA_RAW_ONLY)
-        self.assertEqual(len(generated), 71)
+        self.assertEqual(len(generated), 80)
         self.assertEqual(len(handwritten), 11)
-        self.assertEqual(len(raw), 53)
+        self.assertEqual(len(raw), 57)
         self.assertNotIn("Rviewport_set_draw_callback", generated)
         self.assertIn("Rviewport_set_draw_callback", raw)
         self.assertNotIn("Rcustom_set_paint_callback", generated)

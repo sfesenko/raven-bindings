@@ -70,7 +70,9 @@ defined in both (the generated class names are checked against the
 `HANDWRITTEN` set in `tools/bindgen/gen_luajit_classes.py`). The cached
 hand-written specs table is never mutated; the merged table is built once and
 shared by Apps. Generated classes are built lazily on first use and inherit
-from `Widget`; unknown widget types still fall back to `Widget`.
+from `Widget`; unknown widget types still fall back to `Widget`. Media-player
+handles (`Rmedia_player_*`, `Rsound_play`) are not widget objects and remain
+available through `raven.raw`.
 
 ## Values and validation
 
@@ -408,12 +410,14 @@ Lua/App object model. In particular:
     `Rset_device_reset_callback`, `Rset_frame_callback`,
     `Rnotification_set_callback`, `Rnotification_set_clicked_callback`,
     `Rnotification_set_fallback`, `Rlocale_set_changed_callback`,
-    `Rscript_set_diagnostic_callback`, `Rscript_set_log_callback`;
+    `Rscript_set_diagnostic_callback`, `Rscript_set_log_callback`,
+    `Rdevice_set_restored_callback`, `Rmedia_player_set_event_callback`;
   - worker/task/timer/parallel callbacks: `Rtask_post`, `Rtask_run_async`,
     `Rparallel_for`, `Rtimer_create`;
   - virtual-data callbacks: `Rlist_view_set_virtual_items`,
     `Rtable_set_virtual_rows`, `Rtile_view_set_items`,
-    `Rtile_view_set_sections`;
+    `Rtile_view_set_sections`, `Rtree_table_set_icon_callback`,
+    `Rtree_table_set_virtual`;
   - async device/dialog callbacks: `Rcamera_take_photo`,
     `Rpermission_request`, `Rphoto_pick`, `Rshare_show`,
     `Rfile_open_async`, `Rfile_save_async`, `Rfile_export_async`,
@@ -441,7 +445,7 @@ called ("PANIC: bad callback"). `tools/bindgen/luajit_pumps.py` is the checked-i
 manifest of the public C entry points known to invoke a Lua callback, with a
 rationale per symbol. `CALLBACK_PUMPS` covers every callback-taking C function
 (validated for exact equality against
-`callback_inventory.callback_taking_functions`, currently 135 functions);
+`callback_inventory.callback_taking_functions`, currently 148 functions);
 `INDIRECT_PUMPS` is the checked-in audited list of non-callback entry points
 that synchronously dispatch or destroy their way into callbacks (frame/event
 loops, `Rwait_events`, `Rinject_app_event`, all `Rhost_inject_*` host input and

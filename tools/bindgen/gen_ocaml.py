@@ -294,6 +294,19 @@ OCAML_RAW_ONLY = {
     'Rwindow_set_event_hook': 'window navigation/input callback; raw-only: no typed OCaml wrapper',
     'Rwindow_set_keyboard_callback': 'window navigation/input callback; raw-only: no typed OCaml wrapper',
     'Rxml_register_tag': 'global script/locale/XML callback; raw-only: no typed OCaml wrapper',
+    'Rdate_picker_set_selection_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rdevice_set_restored_callback': 'device restart callback; raw-only: no typed OCaml wrapper',
+    'Rlottie_view_set_callback': 'widget/control event callback; raw-only: no typed OCaml wrapper',
+    'Rmedia_player_set_event_callback': 'media player event callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_group_changed_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rnode_graph_set_group_removed_callback': 'node graph callback; raw-only: no typed OCaml wrapper',
+    'Rrich_text_editor_set_changed_callback': 'rich text editor callback; raw-only: no typed OCaml wrapper',
+    'Rrich_text_editor_set_link_callback': 'rich text editor callback; raw-only: no typed OCaml wrapper',
+    'Rrich_text_editor_set_selection_callback': 'rich text editor callback; raw-only: no typed OCaml wrapper',
+    'Rtree_table_set_expanded_callback': 'tree table callback; raw-only: no typed OCaml wrapper',
+    'Rtree_table_set_icon_callback': 'virtual tree table callback; raw-only: no typed OCaml wrapper',
+    'Rtree_table_set_virtual': 'virtual tree table callbacks; raw-only: no typed OCaml wrapper',
+    'Rvideo_view_set_fullscreen_callback': 'video view callback; raw-only: no typed OCaml wrapper',
 }
 
 OCAML_CALLBACK_FIELDS = {
@@ -1089,6 +1102,7 @@ WRAPPER_BODIES = {
     "Rshader_destroy": ["Internal.destroy_shader shader"],
     "Rtray_destroy": ["Internal.destroy_tray tray"],
     "Rpdf_document_delete": ["Internal.destroy_pdf_document document"],
+    "Rmedia_player_destroy": ["Internal.destroy_media_player player"],
     "Rxml_document_destroy": ["Internal.destroy_document document"],
     "Rwindow_set_owner": ["Internal.set_window_owner ~window ~owner"],
     "Rwindow_set_island": ["Internal.set_window_island ~window ~widget"],

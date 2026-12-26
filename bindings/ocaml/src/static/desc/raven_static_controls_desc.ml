@@ -18,14 +18,16 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   let rlabel_get_markdown = foreign "Rlabel_get_markdown" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rlabel_set_mermaid = foreign "Rlabel_set_mermaid" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rlabel_get_mermaid = foreign "Rlabel_get_mermaid" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rlabel_set_code_copy = foreign "Rlabel_set_code_copy" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rlabel_get_code_copy = foreign "Rlabel_get_code_copy" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rlabel_set_link_callback = foreign "Rlabel_set_link_callback" (rid @-> r_label_link_callback @-> ptr void @-> returning (void))
   let rlabel_get_plain_text = foreign "Rlabel_get_plain_text" (rid @-> returning (string_opt))
-  let rlabel_set_selectable = foreign "Rlabel_set_selectable" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
-  let rlabel_get_selectable = foreign "Rlabel_get_selectable" (rid @-> returning (Raven_common.Helpers.bool_typ))
 end
 
 module Chunk2 (F : Ctypes.FOREIGN) = struct
   open F
+  let rlabel_set_selectable = foreign "Rlabel_set_selectable" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rlabel_get_selectable = foreign "Rlabel_get_selectable" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rlabel_get_selected_text = foreign "Rlabel_get_selected_text" (rid @-> returning (string_opt))
   let rlabel_select_all = foreign "Rlabel_select_all" (rid @-> returning (void))
   let rlabel_clear_selection = foreign "Rlabel_clear_selection" (rid @-> returning (void))
@@ -40,12 +42,12 @@ module Chunk2 (F : Ctypes.FOREIGN) = struct
   let rcheckbox_is_checked = foreign "Rcheckbox_is_checked" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rcheckbox_set_style = foreign "Rcheckbox_set_style" (rid @-> int @-> returning (void))
   let rcheckbox_set_changed_callback = foreign "Rcheckbox_set_changed_callback" (rid @-> r_checkbox_changed_callback @-> ptr void @-> returning (void))
-  let rslider_set_range = foreign "Rslider_set_range" (rid @-> float @-> float @-> returning (void))
-  let rslider_set_value = foreign "Rslider_set_value" (rid @-> float @-> returning (void))
 end
 
 module Chunk3 (F : Ctypes.FOREIGN) = struct
   open F
+  let rslider_set_range = foreign "Rslider_set_range" (rid @-> float @-> float @-> returning (void))
+  let rslider_set_value = foreign "Rslider_set_value" (rid @-> float @-> returning (void))
   let rslider_get_value = foreign "Rslider_get_value" (rid @-> returning (float))
   let rslider_get_range = foreign "Rslider_get_range" (rid @-> ptr float @-> ptr float @-> ptr float @-> returning (void))
   let rslider_set_step = foreign "Rslider_set_step" (rid @-> float @-> returning (void))
@@ -60,12 +62,12 @@ module Chunk3 (F : Ctypes.FOREIGN) = struct
   let rimage_set_region = foreign "Rimage_set_region" (rid @-> float @-> float @-> float @-> float @-> returning (void))
   let rimage_set_corner_radius = foreign "Rimage_set_corner_radius" (rid @-> float @-> returning (void))
   let rimage_is_animated = foreign "Rimage_is_animated" (rid @-> returning (Raven_common.Helpers.bool_typ))
-  let rimage_get_frame_count = foreign "Rimage_get_frame_count" (rid @-> returning (int))
-  let rimage_get_duration = foreign "Rimage_get_duration" (rid @-> returning (double))
 end
 
 module Chunk4 (F : Ctypes.FOREIGN) = struct
   open F
+  let rimage_get_frame_count = foreign "Rimage_get_frame_count" (rid @-> returning (int))
+  let rimage_get_duration = foreign "Rimage_get_duration" (rid @-> returning (double))
   let rimage_get_frame_delay = foreign "Rimage_get_frame_delay" (rid @-> int @-> returning (double))
   let rimage_play = foreign "Rimage_play" (rid @-> returning (void))
   let rimage_pause = foreign "Rimage_pause" (rid @-> returning (void))
@@ -76,6 +78,44 @@ module Chunk4 (F : Ctypes.FOREIGN) = struct
   let rimage_set_loop_count = foreign "Rimage_set_loop_count" (rid @-> int @-> returning (void))
   let rimage_get_loop_count = foreign "Rimage_get_loop_count" (rid @-> returning (int))
   let rimage_set_finished_callback = foreign "Rimage_set_finished_callback" (rid @-> r_image_finished_callback @-> ptr void @-> returning (void))
+  let rlottie_view_create = foreign "Rlottie_view_create" (void @-> returning (rid))
+  let rlottie_view_load_file = foreign "Rlottie_view_load_file" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_load_data = foreign "Rlottie_view_load_data" (rid @-> ptr void @-> size_t @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_is_loaded = foreign "Rlottie_view_is_loaded" (rid @-> returning (Raven_common.Helpers.bool_typ))
+end
+
+module Chunk5 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rlottie_view_get_error = foreign "Rlottie_view_get_error" (rid @-> returning (string_opt))
+  let rlottie_view_get_name = foreign "Rlottie_view_get_name" (rid @-> returning (string_opt))
+  let rlottie_view_play = foreign "Rlottie_view_play" (rid @-> returning (void))
+  let rlottie_view_pause = foreign "Rlottie_view_pause" (rid @-> returning (void))
+  let rlottie_view_stop = foreign "Rlottie_view_stop" (rid @-> returning (void))
+  let rlottie_view_is_playing = foreign "Rlottie_view_is_playing" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_set_autoplay = foreign "Rlottie_view_set_autoplay" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rlottie_view_set_frame = foreign "Rlottie_view_set_frame" (rid @-> double @-> returning (void))
+  let rlottie_view_get_frame = foreign "Rlottie_view_get_frame" (rid @-> returning (double))
+  let rlottie_view_set_progress = foreign "Rlottie_view_set_progress" (rid @-> double @-> returning (void))
+  let rlottie_view_get_progress = foreign "Rlottie_view_get_progress" (rid @-> returning (double))
+  let rlottie_view_set_loop = foreign "Rlottie_view_set_loop" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rlottie_view_get_loop = foreign "Rlottie_view_get_loop" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_set_speed = foreign "Rlottie_view_set_speed" (rid @-> float @-> returning (void))
+  let rlottie_view_get_speed = foreign "Rlottie_view_get_speed" (rid @-> returning (float))
+  let rlottie_view_set_segment = foreign "Rlottie_view_set_segment" (rid @-> double @-> double @-> returning (void))
+end
+
+module Chunk6 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rlottie_view_get_segment = foreign "Rlottie_view_get_segment" (rid @-> ptr double @-> ptr double @-> returning (void))
+  let rlottie_view_get_frame_count = foreign "Rlottie_view_get_frame_count" (rid @-> returning (double))
+  let rlottie_view_get_frame_rate = foreign "Rlottie_view_get_frame_rate" (rid @-> returning (float))
+  let rlottie_view_get_duration = foreign "Rlottie_view_get_duration" (rid @-> returning (double))
+  let rlottie_view_get_size = foreign "Rlottie_view_get_size" (rid @-> ptr float @-> ptr float @-> returning (void))
+  let rlottie_view_set_stretch = foreign "Rlottie_view_set_stretch" (rid @-> int @-> returning (void))
+  let rlottie_view_set_callback = foreign "Rlottie_view_set_callback" (rid @-> r_lottie_callback @-> ptr void @-> returning (void))
+  let rlottie_view_render = foreign "Rlottie_view_render" (rid @-> double @-> int @-> int @-> returning (ptr uint8_t))
+  let rlottie_render = foreign "Rlottie_render" (ptr void @-> size_t @-> double @-> int @-> int @-> returning (ptr uint8_t))
+  let rlottie_get_info = foreign "Rlottie_get_info" (ptr void @-> size_t @-> ptr float @-> ptr float @-> ptr float @-> ptr double @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_input_set_text = foreign "Rtext_input_set_text" (rid @-> string @-> returning (void))
   let rtext_input_get_text = foreign "Rtext_input_get_text" (rid @-> returning (string_opt))
   let rtext_input_set_placeholder = foreign "Rtext_input_set_placeholder" (rid @-> string @-> returning (void))
@@ -84,7 +124,7 @@ module Chunk4 (F : Ctypes.FOREIGN) = struct
   let rtext_input_is_read_only = foreign "Rtext_input_is_read_only" (rid @-> returning (Raven_common.Helpers.bool_typ))
 end
 
-module Chunk5 (F : Ctypes.FOREIGN) = struct
+module Chunk7 (F : Ctypes.FOREIGN) = struct
   open F
   let rtext_input_set_read_only = foreign "Rtext_input_set_read_only" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rtext_input_set_max_length = foreign "Rtext_input_set_max_length" (rid @-> int @-> returning (void))
@@ -104,7 +144,7 @@ module Chunk5 (F : Ctypes.FOREIGN) = struct
   let rspell_set_language = foreign "Rspell_set_language" (string_opt @-> returning (Raven_common.Helpers.bool_typ))
 end
 
-module Chunk6 (F : Ctypes.FOREIGN) = struct
+module Chunk8 (F : Ctypes.FOREIGN) = struct
   open F
   let rspell_get_language = foreign "Rspell_get_language" (void @-> returning (string_opt))
   let rspell_check = foreign "Rspell_check" (string @-> string_opt @-> returning (int))
@@ -124,7 +164,7 @@ module Chunk6 (F : Ctypes.FOREIGN) = struct
   let rspin_box_set_changed_callback = foreign "Rspin_box_set_changed_callback" (rid @-> r_spin_box_changed_callback @-> ptr void @-> returning (void))
 end
 
-module Chunk7 (F : Ctypes.FOREIGN) = struct
+module Chunk9 (F : Ctypes.FOREIGN) = struct
   open F
   let rcombo_box_add_item = foreign "Rcombo_box_add_item" (rid @-> string @-> returning (int))
   let rcombo_box_clear_items = foreign "Rcombo_box_clear_items" (rid @-> returning (void))
@@ -144,7 +184,7 @@ module Chunk7 (F : Ctypes.FOREIGN) = struct
   let rcombo_box_is_open = foreign "Rcombo_box_is_open" (rid @-> returning (Raven_common.Helpers.bool_typ))
 end
 
-module Chunk8 (F : Ctypes.FOREIGN) = struct
+module Chunk10 (F : Ctypes.FOREIGN) = struct
   open F
   let rseparator_set_orientation = foreign "Rseparator_set_orientation" (rid @-> int @-> returning (void))
   let rlist_view_add_item = foreign "Rlist_view_add_item" (rid @-> string @-> returning (int))
@@ -164,7 +204,7 @@ module Chunk8 (F : Ctypes.FOREIGN) = struct
   let rtree_item_destroy = foreign "Rtree_item_destroy" (rid @-> returning (void))
 end
 
-module Chunk9 (F : Ctypes.FOREIGN) = struct
+module Chunk11 (F : Ctypes.FOREIGN) = struct
   open F
   let rtree_view_clear_items = foreign "Rtree_view_clear_items" (rid @-> returning (void))
   let rtree_item_is_valid = foreign "Rtree_item_is_valid" (rid @-> returning (Raven_common.Helpers.bool_typ))
@@ -184,7 +224,7 @@ module Chunk9 (F : Ctypes.FOREIGN) = struct
   let rtree_view_set_selection_changed_callback = foreign "Rtree_view_set_selection_changed_callback" (rid @-> r_tree_event_callback @-> ptr void @-> returning (void))
 end
 
-module Chunk10 (F : Ctypes.FOREIGN) = struct
+module Chunk12 (F : Ctypes.FOREIGN) = struct
   open F
   let rtree_view_set_activated_callback = foreign "Rtree_view_set_activated_callback" (rid @-> r_tree_event_callback @-> ptr void @-> returning (void))
   let rtree_item_set_icon = foreign "Rtree_item_set_icon" (rid @-> rid @-> float @-> float @-> float @-> float @-> returning (void))
@@ -204,7 +244,7 @@ module Chunk10 (F : Ctypes.FOREIGN) = struct
   let rmenu_bar_is_native = foreign "Rmenu_bar_is_native" (rid @-> returning (Raven_common.Helpers.bool_typ))
 end
 
-module Chunk11 (F : Ctypes.FOREIGN) = struct
+module Chunk13 (F : Ctypes.FOREIGN) = struct
   open F
   let rmenu_add_menu = foreign "Rmenu_add_menu" (rid @-> string @-> returning (rid))
   let rmenu_set_title = foreign "Rmenu_set_title" (rid @-> string @-> returning (void))
@@ -224,7 +264,7 @@ module Chunk11 (F : Ctypes.FOREIGN) = struct
   let rmenu_item_set_clicked_callback = foreign "Rmenu_item_set_clicked_callback" (rid @-> r_menu_item_clicked_callback @-> ptr void @-> returning (void))
 end
 
-module Chunk12 (F : Ctypes.FOREIGN) = struct
+module Chunk14 (F : Ctypes.FOREIGN) = struct
   open F
   let rmenu_open = foreign "Rmenu_open" (rid @-> rid @-> float @-> float @-> returning (void))
   let rwindow_close_popups = foreign "Rwindow_close_popups" (rid @-> returning (void))
@@ -244,7 +284,7 @@ module Chunk12 (F : Ctypes.FOREIGN) = struct
   let rtile_view_set_selected = foreign "Rtile_view_set_selected" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
 end
 
-module Chunk13 (F : Ctypes.FOREIGN) = struct
+module Chunk15 (F : Ctypes.FOREIGN) = struct
   open F
   let rtile_view_is_selected = foreign "Rtile_view_is_selected" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rtile_view_clear_selection = foreign "Rtile_view_clear_selection" (rid @-> returning (void))
@@ -264,7 +304,7 @@ module Chunk13 (F : Ctypes.FOREIGN) = struct
   let rtable_add_column = foreign "Rtable_add_column" (rid @-> string @-> float @-> returning (int))
 end
 
-module Chunk14 (F : Ctypes.FOREIGN) = struct
+module Chunk16 (F : Ctypes.FOREIGN) = struct
   open F
   let rtable_get_column_count = foreign "Rtable_get_column_count" (rid @-> returning (int))
   let rtable_clear_columns = foreign "Rtable_clear_columns" (rid @-> returning (void))
@@ -284,7 +324,7 @@ module Chunk14 (F : Ctypes.FOREIGN) = struct
   let rtable_set_virtual_rows = foreign "Rtable_set_virtual_rows" (rid @-> int @-> r_table_cell_text_callback @-> ptr void @-> returning (void))
 end
 
-module Chunk15 (F : Ctypes.FOREIGN) = struct
+module Chunk17 (F : Ctypes.FOREIGN) = struct
   open F
   let rtable_set_cell_color_callback = foreign "Rtable_set_cell_color_callback" (rid @-> r_table_cell_color_callback @-> ptr void @-> returning (void))
   let rtable_set_cell_text_color = foreign "Rtable_set_cell_text_color" (rid @-> int @-> int @-> float @-> float @-> float @-> float @-> returning (void))
@@ -304,7 +344,7 @@ module Chunk15 (F : Ctypes.FOREIGN) = struct
   let rtable_get_selected = foreign "Rtable_get_selected" (rid @-> returning (int))
 end
 
-module Chunk16 (F : Ctypes.FOREIGN) = struct
+module Chunk18 (F : Ctypes.FOREIGN) = struct
   open F
   let rtable_get_current_row = foreign "Rtable_get_current_row" (rid @-> returning (int))
   let rtable_scroll_to_row = foreign "Rtable_scroll_to_row" (rid @-> int @-> returning (void))
@@ -324,7 +364,7 @@ module Chunk16 (F : Ctypes.FOREIGN) = struct
   let rtable_is_editing = foreign "Rtable_is_editing" (rid @-> returning (Raven_common.Helpers.bool_typ))
 end
 
-module Chunk17 (F : Ctypes.FOREIGN) = struct
+module Chunk19 (F : Ctypes.FOREIGN) = struct
   open F
   let rtable_end_edit = foreign "Rtable_end_edit" (rid @-> Raven_common.Helpers.bool_typ @-> returning (Raven_common.Helpers.bool_typ))
   let rtable_set_frozen_columns = foreign "Rtable_set_frozen_columns" (rid @-> int @-> returning (void))
@@ -333,6 +373,45 @@ module Chunk17 (F : Ctypes.FOREIGN) = struct
   let rtable_get_column_kind = foreign "Rtable_get_column_kind" (rid @-> int @-> returning (int))
   let rtable_is_cell_checked = foreign "Rtable_is_cell_checked" (rid @-> int @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rtable_set_cell_checked = foreign "Rtable_set_cell_checked" (rid @-> int @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rtree_table_add_node = foreign "Rtree_table_add_node" (rid @-> int @-> string_opt @-> returning (int))
+  let rtree_table_insert_node = foreign "Rtree_table_insert_node" (rid @-> int @-> int @-> string_opt @-> returning (int))
+  let rtree_table_remove_node = foreign "Rtree_table_remove_node" (rid @-> int @-> returning (void))
+  let rtree_table_move_node = foreign "Rtree_table_move_node" (rid @-> int @-> int @-> int @-> returning (Raven_common.Helpers.bool_typ))
+  let rtree_table_is_node_valid = foreign "Rtree_table_is_node_valid" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
+  let rtree_table_get_node_count = foreign "Rtree_table_get_node_count" (rid @-> returning (int))
+  let rtree_table_get_parent = foreign "Rtree_table_get_parent" (rid @-> int @-> returning (int))
+  let rtree_table_get_child_count = foreign "Rtree_table_get_child_count" (rid @-> int @-> returning (int))
+  let rtree_table_get_child = foreign "Rtree_table_get_child" (rid @-> int @-> int @-> returning (int))
+end
+
+module Chunk20 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rtree_table_get_depth = foreign "Rtree_table_get_depth" (rid @-> int @-> returning (int))
+  let rtree_table_set_node_cell = foreign "Rtree_table_set_node_cell" (rid @-> int @-> int @-> string @-> returning (void))
+  let rtree_table_get_node_cell = foreign "Rtree_table_get_node_cell" (rid @-> int @-> int @-> returning (string_opt))
+  let rtree_table_set_node_icon = foreign "Rtree_table_set_node_icon" (rid @-> int @-> rid @-> returning (void))
+  let rtree_table_get_node_icon = foreign "Rtree_table_get_node_icon" (rid @-> int @-> returning (rid))
+  let rtree_table_set_node_has_children = foreign "Rtree_table_set_node_has_children" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rtree_table_set_expanded = foreign "Rtree_table_set_expanded" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rtree_table_is_expanded = foreign "Rtree_table_is_expanded" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
+  let rtree_table_expand_all = foreign "Rtree_table_expand_all" (rid @-> int @-> returning (void))
+  let rtree_table_collapse_all = foreign "Rtree_table_collapse_all" (rid @-> int @-> returning (void))
+  let rtree_table_get_row_node = foreign "Rtree_table_get_row_node" (rid @-> int @-> returning (int))
+  let rtree_table_get_node_row = foreign "Rtree_table_get_node_row" (rid @-> int @-> returning (int))
+  let rtree_table_reveal_node = foreign "Rtree_table_reveal_node" (rid @-> int @-> returning (void))
+  let rtree_table_select_node = foreign "Rtree_table_select_node" (rid @-> int @-> returning (void))
+  let rtree_table_get_selected_node = foreign "Rtree_table_get_selected_node" (rid @-> returning (int))
+  let rtree_table_set_expanded_callback = foreign "Rtree_table_set_expanded_callback" (rid @-> r_tree_table_expand_callback @-> ptr void @-> returning (void))
+end
+
+module Chunk21 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rtree_table_set_virtual = foreign "Rtree_table_set_virtual" (rid @-> r_tree_table_child_count_callback @-> r_tree_table_child_callback @-> r_tree_table_has_children_callback @-> r_tree_table_node_text_callback @-> ptr void @-> returning (void))
+  let rtree_table_set_icon_callback = foreign "Rtree_table_set_icon_callback" (rid @-> r_tree_table_node_icon_callback @-> ptr void @-> returning (void))
+  let rtree_table_refresh = foreign "Rtree_table_refresh" (rid @-> int @-> returning (void))
+  let rtree_table_set_guide_lines = foreign "Rtree_table_set_guide_lines" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rtree_table_get_guide_lines = foreign "Rtree_table_get_guide_lines" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rtree_table_set_type_search = foreign "Rtree_table_set_type_search" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rdate_picker_set_date = foreign "Rdate_picker_set_date" (rid @-> int @-> int @-> int @-> returning (void))
   let rdate_picker_get_date = foreign "Rdate_picker_get_date" (rid @-> ptr int @-> ptr int @-> ptr int @-> returning (void))
   let rdate_picker_set_range = foreign "Rdate_picker_set_range" (rid @-> int @-> int @-> int @-> int @-> int @-> int @-> returning (void))
@@ -342,14 +421,32 @@ module Chunk17 (F : Ctypes.FOREIGN) = struct
   let rdate_picker_set_open = foreign "Rdate_picker_set_open" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rdate_picker_is_open = foreign "Rdate_picker_is_open" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rdate_picker_set_changed_callback = foreign "Rdate_picker_set_changed_callback" (rid @-> r_date_changed_callback @-> ptr void @-> returning (void))
+  let rdate_picker_set_time_zone = foreign "Rdate_picker_set_time_zone" (rid @-> string_opt @-> returning (void))
 end
 
-module Chunk18 (F : Ctypes.FOREIGN) = struct
+module Chunk22 (F : Ctypes.FOREIGN) = struct
   open F
-  let rdate_picker_set_time_zone = foreign "Rdate_picker_set_time_zone" (rid @-> string_opt @-> returning (void))
   let rdate_picker_get_time_zone = foreign "Rdate_picker_get_time_zone" (rid @-> returning (string_opt))
   let rdate_picker_set_instant = foreign "Rdate_picker_set_instant" (rid @-> double @-> returning (void))
   let rdate_picker_get_instant = foreign "Rdate_picker_get_instant" (rid @-> returning (double))
+  let rdate_picker_set_selection_mode = foreign "Rdate_picker_set_selection_mode" (rid @-> int @-> returning (void))
+  let rdate_picker_get_selection_mode = foreign "Rdate_picker_get_selection_mode" (rid @-> returning (int))
+  let rdate_picker_set_selection = foreign "Rdate_picker_set_selection" (rid @-> int @-> int @-> int @-> int @-> int @-> int @-> returning (void))
+  let rdate_picker_get_selection = foreign "Rdate_picker_get_selection" (rid @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> returning (Raven_common.Helpers.bool_typ))
+  let rdate_picker_clear_selection = foreign "Rdate_picker_clear_selection" (rid @-> returning (void))
+  let rdate_picker_get_selection_instants = foreign "Rdate_picker_get_selection_instants" (rid @-> ptr double @-> ptr double @-> returning (Raven_common.Helpers.bool_typ))
+  let rdate_picker_set_selection_callback = foreign "Rdate_picker_set_selection_callback" (rid @-> r_date_selection_callback @-> ptr void @-> returning (void))
+  let rdate_picker_set_month_count = foreign "Rdate_picker_set_month_count" (rid @-> int @-> returning (void))
+  let rdate_picker_get_month_count = foreign "Rdate_picker_get_month_count" (rid @-> returning (int))
+  let rdate_picker_set_selection_limits = foreign "Rdate_picker_set_selection_limits" (rid @-> int @-> int @-> returning (void))
+  let rdate_picker_set_placeholder = foreign "Rdate_picker_set_placeholder" (rid @-> string_opt @-> returning (void))
+  let rdate_picker_add_preset = foreign "Rdate_picker_add_preset" (rid @-> string @-> int @-> int @-> int @-> int @-> int @-> int @-> returning (void))
+  let rdate_picker_clear_presets = foreign "Rdate_picker_clear_presets" (rid @-> returning (void))
+end
+
+module Chunk23 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rdate_picker_get_preset_count = foreign "Rdate_picker_get_preset_count" (rid @-> returning (int))
   let rtime_picker_set_time = foreign "Rtime_picker_set_time" (rid @-> int @-> int @-> int @-> returning (void))
   let rtime_picker_get_time = foreign "Rtime_picker_get_time" (rid @-> ptr int @-> ptr int @-> ptr int @-> returning (void))
   let rtime_picker_set_seconds_visible = foreign "Rtime_picker_set_seconds_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -362,13 +459,13 @@ module Chunk18 (F : Ctypes.FOREIGN) = struct
   let rtime_picker_get_time_zone = foreign "Rtime_picker_get_time_zone" (rid @-> returning (string_opt))
   let rtime_picker_set_time_zone_visible = foreign "Rtime_picker_set_time_zone_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rtime_picker_set_date = foreign "Rtime_picker_set_date" (rid @-> int @-> int @-> int @-> returning (void))
-end
-
-module Chunk19 (F : Ctypes.FOREIGN) = struct
-  open F
   let rtime_picker_get_date = foreign "Rtime_picker_get_date" (rid @-> ptr int @-> ptr int @-> ptr int @-> returning (void))
   let rtime_picker_set_instant = foreign "Rtime_picker_set_instant" (rid @-> double @-> returning (void))
   let rtime_picker_get_instant = foreign "Rtime_picker_get_instant" (rid @-> returning (double))
+end
+
+module Chunk24 (F : Ctypes.FOREIGN) = struct
+  open F
   let rtoast_show = foreign "Rtoast_show" (rid @-> string @-> double @-> returning (void))
   let rtoast_show_kind = foreign "Rtoast_show_kind" (rid @-> string @-> int @-> double @-> returning (void))
   let rtoast_hide = foreign "Rtoast_hide" (rid @-> returning (void))
@@ -382,13 +479,13 @@ module Chunk19 (F : Ctypes.FOREIGN) = struct
   let rtoast_set_kind = foreign "Rtoast_set_kind" (rid @-> int @-> returning (void))
   let rtoast_set_action_text = foreign "Rtoast_set_action_text" (rid @-> string_opt @-> returning (void))
   let rtoast_set_action_callback = foreign "Rtoast_set_action_callback" (rid @-> r_toast_callback @-> ptr void @-> returning (void))
-end
-
-module Chunk20 (F : Ctypes.FOREIGN) = struct
-  open F
   let rbreadcrumb_set_items = foreign "Rbreadcrumb_set_items" (rid @-> string @-> returning (void))
   let rbreadcrumb_add_item = foreign "Rbreadcrumb_add_item" (rid @-> string @-> returning (int))
   let rbreadcrumb_truncate = foreign "Rbreadcrumb_truncate" (rid @-> int @-> returning (void))
+end
+
+module Chunk25 (F : Ctypes.FOREIGN) = struct
+  open F
   let rbreadcrumb_get_item_count = foreign "Rbreadcrumb_get_item_count" (rid @-> returning (int))
   let rbreadcrumb_get_item_text = foreign "Rbreadcrumb_get_item_text" (rid @-> int @-> returning (string_opt))
   let rbreadcrumb_set_clicked_callback = foreign "Rbreadcrumb_set_clicked_callback" (rid @-> r_breadcrumb_callback @-> ptr void @-> returning (void))
@@ -402,13 +499,13 @@ module Chunk20 (F : Ctypes.FOREIGN) = struct
   let rrating_set_changed_callback = foreign "Rrating_set_changed_callback" (rid @-> r_rating_changed_callback @-> ptr void @-> returning (void))
   let rpagination_set_page_count = foreign "Rpagination_set_page_count" (rid @-> int @-> returning (void))
   let rpagination_get_page_count = foreign "Rpagination_get_page_count" (rid @-> returning (int))
-end
-
-module Chunk21 (F : Ctypes.FOREIGN) = struct
-  open F
   let rpagination_set_page = foreign "Rpagination_set_page" (rid @-> int @-> returning (void))
   let rpagination_get_page = foreign "Rpagination_get_page" (rid @-> returning (int))
   let rpagination_set_siblings = foreign "Rpagination_set_siblings" (rid @-> int @-> returning (void))
+end
+
+module Chunk26 (F : Ctypes.FOREIGN) = struct
+  open F
   let rpagination_set_changed_callback = foreign "Rpagination_set_changed_callback" (rid @-> r_page_changed_callback @-> ptr void @-> returning (void))
   let rplot_set_title = foreign "Rplot_set_title" (rid @-> string @-> returning (void))
   let rplot_get_title = foreign "Rplot_get_title" (rid @-> returning (string_opt))
@@ -422,13 +519,13 @@ module Chunk21 (F : Ctypes.FOREIGN) = struct
   let rplot_append_series_data = foreign "Rplot_append_series_data" (rid @-> int @-> ptr double @-> ptr double @-> int @-> returning (void))
   let rplot_add_point = foreign "Rplot_add_point" (rid @-> int @-> double @-> double @-> returning (void))
   let rplot_clear_series_data = foreign "Rplot_clear_series_data" (rid @-> int @-> returning (void))
-end
-
-module Chunk22 (F : Ctypes.FOREIGN) = struct
-  open F
   let rplot_get_point_count = foreign "Rplot_get_point_count" (rid @-> int @-> returning (int))
   let rplot_get_point = foreign "Rplot_get_point" (rid @-> int @-> int @-> ptr double @-> ptr double @-> returning (Raven_common.Helpers.bool_typ))
   let rplot_set_series_max_points = foreign "Rplot_set_series_max_points" (rid @-> int @-> int @-> returning (void))
+end
+
+module Chunk27 (F : Ctypes.FOREIGN) = struct
+  open F
   let rplot_set_series_color = foreign "Rplot_set_series_color" (rid @-> int @-> float @-> float @-> float @-> float @-> returning (void))
   let rplot_set_series_line = foreign "Rplot_set_series_line" (rid @-> int @-> int @-> float @-> returning (void))
   let rplot_set_series_marker = foreign "Rplot_set_series_marker" (rid @-> int @-> int @-> float @-> returning (void))
@@ -442,13 +539,13 @@ module Chunk22 (F : Ctypes.FOREIGN) = struct
   let rplot_get_axis_label = foreign "Rplot_get_axis_label" (rid @-> int @-> returning (string_opt))
   let rplot_set_axis_scale = foreign "Rplot_set_axis_scale" (rid @-> int @-> int @-> returning (void))
   let rplot_get_axis_scale = foreign "Rplot_get_axis_scale" (rid @-> int @-> returning (int))
-end
-
-module Chunk23 (F : Ctypes.FOREIGN) = struct
-  open F
   let rplot_set_axis_linear_threshold = foreign "Rplot_set_axis_linear_threshold" (rid @-> int @-> double @-> returning (void))
   let rplot_set_axis_range = foreign "Rplot_set_axis_range" (rid @-> int @-> double @-> double @-> returning (void))
   let rplot_get_axis_range = foreign "Rplot_get_axis_range" (rid @-> int @-> ptr double @-> ptr double @-> returning (void))
+end
+
+module Chunk28 (F : Ctypes.FOREIGN) = struct
+  open F
   let rplot_set_axis_auto_fit = foreign "Rplot_set_axis_auto_fit" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_is_axis_auto_fit = foreign "Rplot_is_axis_auto_fit" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rplot_set_axis_format = foreign "Rplot_set_axis_format" (rid @-> int @-> string_opt @-> returning (void))
@@ -462,13 +559,13 @@ module Chunk23 (F : Ctypes.FOREIGN) = struct
   let rplot_set_mouse_text = foreign "Rplot_set_mouse_text" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_set_tooltips = foreign "Rplot_set_tooltips" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rplot_get_mouse_position = foreign "Rplot_get_mouse_position" (rid @-> ptr double @-> ptr double @-> returning (Raven_common.Helpers.bool_typ))
-end
-
-module Chunk24 (F : Ctypes.FOREIGN) = struct
-  open F
   let rplot_data_to_point = foreign "Rplot_data_to_point" (rid @-> double @-> double @-> ptr float @-> ptr float @-> returning (void))
   let rplot_point_to_data = foreign "Rplot_point_to_data" (rid @-> float @-> float @-> ptr double @-> ptr double @-> returning (void))
   let rplot_add_drag_line = foreign "Rplot_add_drag_line" (rid @-> int @-> double @-> string_opt @-> returning (int))
+end
+
+module Chunk29 (F : Ctypes.FOREIGN) = struct
+  open F
   let rplot_remove_drag_line = foreign "Rplot_remove_drag_line" (rid @-> int @-> returning (void))
   let rplot_get_drag_line_count = foreign "Rplot_get_drag_line_count" (rid @-> returning (int))
   let rplot_set_drag_line_value = foreign "Rplot_set_drag_line_value" (rid @-> int @-> double @-> returning (void))
@@ -482,13 +579,13 @@ module Chunk24 (F : Ctypes.FOREIGN) = struct
   let rchart_get_kind = foreign "Rchart_get_kind" (rid @-> returning (int))
   let rchart_set_title = foreign "Rchart_set_title" (rid @-> string @-> returning (void))
   let rchart_get_title = foreign "Rchart_get_title" (rid @-> returning (string_opt))
-end
-
-module Chunk25 (F : Ctypes.FOREIGN) = struct
-  open F
   let rchart_set_format = foreign "Rchart_set_format" (rid @-> string_opt @-> returning (void))
   let rchart_set_color = foreign "Rchart_set_color" (rid @-> float @-> float @-> float @-> float @-> returning (void))
   let rchart_set_legend = foreign "Rchart_set_legend" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+end
+
+module Chunk30 (F : Ctypes.FOREIGN) = struct
+  open F
   let rchart_clear = foreign "Rchart_clear" (rid @-> returning (void))
   let rchart_get_hovered = foreign "Rchart_get_hovered" (rid @-> returning (int))
   let rchart_add_slice = foreign "Rchart_add_slice" (rid @-> string @-> double @-> returning (int))
@@ -502,13 +599,13 @@ module Chunk25 (F : Ctypes.FOREIGN) = struct
   let rchart_get_total = foreign "Rchart_get_total" (rid @-> returning (double))
   let rchart_set_selected = foreign "Rchart_set_selected" (rid @-> int @-> returning (void))
   let rchart_get_selected = foreign "Rchart_get_selected" (rid @-> returning (int))
-end
-
-module Chunk26 (F : Ctypes.FOREIGN) = struct
-  open F
   let rchart_set_hole = foreign "Rchart_set_hole" (rid @-> float @-> returning (void))
   let rchart_set_center_text = foreign "Rchart_set_center_text" (rid @-> string_opt @-> string_opt @-> returning (void))
   let rchart_set_slice_clicked_callback = foreign "Rchart_set_slice_clicked_callback" (rid @-> r_chart_slice_callback @-> ptr void @-> returning (void))
+end
+
+module Chunk31 (F : Ctypes.FOREIGN) = struct
+  open F
   let rchart_set_range = foreign "Rchart_set_range" (rid @-> double @-> double @-> returning (void))
   let rchart_get_range = foreign "Rchart_get_range" (rid @-> ptr double @-> ptr double @-> returning (void))
   let rchart_set_value = foreign "Rchart_set_value" (rid @-> double @-> returning (void))
@@ -522,13 +619,13 @@ module Chunk26 (F : Ctypes.FOREIGN) = struct
   let rchart_set_cell = foreign "Rchart_set_cell" (rid @-> int @-> int @-> float @-> returning (void))
   let rchart_get_cell = foreign "Rchart_get_cell" (rid @-> int @-> int @-> returning (float))
   let rchart_set_row_labels = foreign "Rchart_set_row_labels" (rid @-> string @-> returning (void))
-end
-
-module Chunk27 (F : Ctypes.FOREIGN) = struct
-  open F
   let rchart_set_column_labels = foreign "Rchart_set_column_labels" (rid @-> string @-> returning (void))
   let rchart_get_row_label = foreign "Rchart_get_row_label" (rid @-> int @-> returning (string_opt))
   let rchart_get_column_label = foreign "Rchart_get_column_label" (rid @-> int @-> returning (string_opt))
+end
+
+module Chunk32 (F : Ctypes.FOREIGN) = struct
+  open F
   let rchart_set_color_scale = foreign "Rchart_set_color_scale" (rid @-> float @-> float @-> float @-> float @-> float @-> float @-> float @-> float @-> returning (void))
   let rchart_set_cell_clicked_callback = foreign "Rchart_set_cell_clicked_callback" (rid @-> r_chart_cell_callback @-> ptr void @-> returning (void))
   let rchart_set_values = foreign "Rchart_set_values" (rid @-> ptr float @-> int @-> returning (void))
@@ -542,13 +639,13 @@ module Chunk27 (F : Ctypes.FOREIGN) = struct
   let rpdf_view_load_memory = foreign "Rpdf_view_load_memory" (rid @-> string @-> size_t @-> string_opt @-> returning (Raven_common.Helpers.bool_typ))
   let rpdf_view_close = foreign "Rpdf_view_close" (rid @-> returning (void))
   let rpdf_view_get_status = foreign "Rpdf_view_get_status" (rid @-> returning (int))
-end
-
-module Chunk28 (F : Ctypes.FOREIGN) = struct
-  open F
   let rpdf_view_get_page_count = foreign "Rpdf_view_get_page_count" (rid @-> returning (int))
   let rpdf_view_get_page_size = foreign "Rpdf_view_get_page_size" (rid @-> int @-> ptr float @-> ptr float @-> returning (void))
   let rpdf_view_set_page = foreign "Rpdf_view_set_page" (rid @-> int @-> returning (void))
+end
+
+module Chunk33 (F : Ctypes.FOREIGN) = struct
+  open F
   let rpdf_view_get_page = foreign "Rpdf_view_get_page" (rid @-> returning (int))
   let rpdf_view_set_zoom = foreign "Rpdf_view_set_zoom" (rid @-> float @-> returning (void))
   let rpdf_view_get_zoom = foreign "Rpdf_view_get_zoom" (rid @-> returning (float))
@@ -562,13 +659,13 @@ module Chunk28 (F : Ctypes.FOREIGN) = struct
   let rcarousel_get_page = foreign "Rcarousel_get_page" (rid @-> returning (int))
   let rcarousel_get_page_count = foreign "Rcarousel_get_page_count" (rid @-> returning (int))
   let rcarousel_next = foreign "Rcarousel_next" (rid @-> returning (void))
-end
-
-module Chunk29 (F : Ctypes.FOREIGN) = struct
-  open F
   let rcarousel_prev = foreign "Rcarousel_prev" (rid @-> returning (void))
   let rcarousel_set_loop = foreign "Rcarousel_set_loop" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rcarousel_get_loop = foreign "Rcarousel_get_loop" (rid @-> returning (Raven_common.Helpers.bool_typ))
+end
+
+module Chunk34 (F : Ctypes.FOREIGN) = struct
+  open F
   let rcarousel_set_autoplay = foreign "Rcarousel_set_autoplay" (rid @-> double @-> returning (void))
   let rcarousel_get_autoplay = foreign "Rcarousel_get_autoplay" (rid @-> returning (double))
   let rcarousel_set_indicators_visible = foreign "Rcarousel_set_indicators_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -582,13 +679,13 @@ module Chunk29 (F : Ctypes.FOREIGN) = struct
   let rmap_view_create = foreign "Rmap_view_create" (void @-> returning (rid))
   let rmap_view_set_center = foreign "Rmap_view_set_center" (rid @-> double @-> double @-> returning (void))
   let rmap_view_get_center = foreign "Rmap_view_get_center" (rid @-> ptr double @-> ptr double @-> returning (void))
-end
-
-module Chunk30 (F : Ctypes.FOREIGN) = struct
-  open F
   let rmap_view_set_zoom = foreign "Rmap_view_set_zoom" (rid @-> double @-> returning (void))
   let rmap_view_get_zoom = foreign "Rmap_view_get_zoom" (rid @-> returning (double))
   let rmap_view_set_zoom_range = foreign "Rmap_view_set_zoom_range" (rid @-> double @-> double @-> returning (void))
+end
+
+module Chunk35 (F : Ctypes.FOREIGN) = struct
+  open F
   let rmap_view_get_zoom_range = foreign "Rmap_view_get_zoom_range" (rid @-> ptr double @-> ptr double @-> returning (void))
   let rmap_view_animate_to = foreign "Rmap_view_animate_to" (rid @-> double @-> double @-> double @-> returning (void))
   let rmap_view_screen_to_latlon = foreign "Rmap_view_screen_to_latlon" (rid @-> float @-> float @-> ptr double @-> ptr double @-> returning (void))
@@ -602,13 +699,13 @@ module Chunk30 (F : Ctypes.FOREIGN) = struct
   let rmap_view_get_tile_path = foreign "Rmap_view_get_tile_path" (rid @-> returning (string_opt))
   let rmap_view_set_tile_size = foreign "Rmap_view_set_tile_size" (rid @-> int @-> returning (void))
   let rmap_view_get_tile_size = foreign "Rmap_view_get_tile_size" (rid @-> returning (int))
-end
-
-module Chunk31 (F : Ctypes.FOREIGN) = struct
-  open F
   let rmap_view_set_cache_size = foreign "Rmap_view_set_cache_size" (rid @-> size_t @-> returning (void))
   let rmap_view_get_cache_usage = foreign "Rmap_view_get_cache_usage" (rid @-> returning (size_t))
   let rmap_view_clear_tiles = foreign "Rmap_view_clear_tiles" (rid @-> returning (void))
+end
+
+module Chunk36 (F : Ctypes.FOREIGN) = struct
+  open F
   let rmap_view_get_tile_state = foreign "Rmap_view_get_tile_state" (rid @-> int @-> int @-> int @-> returning (int))
   let rmap_view_add_marker = foreign "Rmap_view_add_marker" (rid @-> double @-> double @-> string_opt @-> returning (int))
   let rmap_view_remove_marker = foreign "Rmap_view_remove_marker" (rid @-> int @-> returning (void))
@@ -622,13 +719,13 @@ module Chunk31 (F : Ctypes.FOREIGN) = struct
   let rmap_view_set_attribution = foreign "Rmap_view_set_attribution" (rid @-> string_opt @-> returning (void))
   let rmap_view_get_attribution = foreign "Rmap_view_get_attribution" (rid @-> returning (string_opt))
   let rsystem_web_view_is_supported = foreign "Rsystem_web_view_is_supported" (void @-> returning (Raven_common.Helpers.bool_typ))
-end
-
-module Chunk32 (F : Ctypes.FOREIGN) = struct
-  open F
   let rsystem_web_view_create = foreign "Rsystem_web_view_create" (void @-> returning (rid))
   let rsystem_web_view_load_url = foreign "Rsystem_web_view_load_url" (rid @-> string @-> returning (void))
   let rsystem_web_view_load_file = foreign "Rsystem_web_view_load_file" (rid @-> string @-> returning (void))
+end
+
+module Chunk37 (F : Ctypes.FOREIGN) = struct
+  open F
   let rsystem_web_view_load_html = foreign "Rsystem_web_view_load_html" (rid @-> string @-> string_opt @-> returning (void))
   let rsystem_web_view_reload = foreign "Rsystem_web_view_reload" (rid @-> returning (void))
   let rsystem_web_view_stop = foreign "Rsystem_web_view_stop" (rid @-> returning (void))
@@ -642,15 +739,73 @@ module Chunk32 (F : Ctypes.FOREIGN) = struct
   let rsystem_web_view_get_error = foreign "Rsystem_web_view_get_error" (rid @-> returning (string_opt))
   let rsystem_web_view_run_javascript = foreign "Rsystem_web_view_run_javascript" (rid @-> string @-> r_system_web_view_result_callback @-> ptr void @-> returning (void))
   let rsystem_web_view_set_message_callback = foreign "Rsystem_web_view_set_message_callback" (rid @-> r_system_web_view_message_callback @-> ptr void @-> returning (void))
-end
-
-module Chunk33 (F : Ctypes.FOREIGN) = struct
-  open F
   let rsystem_web_view_set_event_callback = foreign "Rsystem_web_view_set_event_callback" (rid @-> r_system_web_view_event_callback @-> ptr void @-> returning (void))
   let rsystem_web_view_get_native_handle = foreign "Rsystem_web_view_get_native_handle" (rid @-> returning (ptr void))
+  let rmedia_is_supported = foreign "Rmedia_is_supported" (void @-> returning (Raven_common.Helpers.bool_typ))
+end
+
+module Chunk38 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rmedia_get_backend_name = foreign "Rmedia_get_backend_name" (void @-> returning (string_opt))
+  let rmedia_player_create = foreign "Rmedia_player_create" (void @-> returning (rid))
+  let rmedia_player_destroy = foreign "Rmedia_player_destroy" (rid @-> returning (void))
+  let rmedia_player_is_valid = foreign "Rmedia_player_is_valid" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_load_file = foreign "Rmedia_player_load_file" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_load_url = foreign "Rmedia_player_load_url" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_close = foreign "Rmedia_player_close" (rid @-> returning (void))
+  let rmedia_player_get_source = foreign "Rmedia_player_get_source" (rid @-> returning (string_opt))
+  let rmedia_player_play = foreign "Rmedia_player_play" (rid @-> returning (void))
+  let rmedia_player_pause = foreign "Rmedia_player_pause" (rid @-> returning (void))
+  let rmedia_player_stop = foreign "Rmedia_player_stop" (rid @-> returning (void))
+  let rmedia_player_seek = foreign "Rmedia_player_seek" (rid @-> double @-> returning (void))
+  let rmedia_player_get_state = foreign "Rmedia_player_get_state" (rid @-> returning (int))
+  let rmedia_player_get_position = foreign "Rmedia_player_get_position" (rid @-> returning (double))
+  let rmedia_player_get_duration = foreign "Rmedia_player_get_duration" (rid @-> returning (double))
+  let rmedia_player_get_video_size = foreign "Rmedia_player_get_video_size" (rid @-> ptr int @-> ptr int @-> returning (Raven_common.Helpers.bool_typ))
+end
+
+module Chunk39 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rmedia_player_has_audio = foreign "Rmedia_player_has_audio" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_get_error = foreign "Rmedia_player_get_error" (rid @-> returning (string_opt))
+  let rmedia_player_set_volume = foreign "Rmedia_player_set_volume" (rid @-> float @-> returning (void))
+  let rmedia_player_get_volume = foreign "Rmedia_player_get_volume" (rid @-> returning (float))
+  let rmedia_player_set_muted = foreign "Rmedia_player_set_muted" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rmedia_player_is_muted = foreign "Rmedia_player_is_muted" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_set_loop = foreign "Rmedia_player_set_loop" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rmedia_player_get_loop = foreign "Rmedia_player_get_loop" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_set_rate = foreign "Rmedia_player_set_rate" (rid @-> float @-> returning (void))
+  let rmedia_player_get_rate = foreign "Rmedia_player_get_rate" (rid @-> returning (float))
+  let rmedia_player_get_texture = foreign "Rmedia_player_get_texture" (rid @-> returning (rid))
+  let rmedia_player_get_frame_count = foreign "Rmedia_player_get_frame_count" (rid @-> returning (int))
+  let rmedia_player_set_event_callback = foreign "Rmedia_player_set_event_callback" (rid @-> r_media_event_callback @-> ptr void @-> returning (void))
+  let rsound_play = foreign "Rsound_play" (string @-> float @-> returning (rid))
+  let rsound_stop_all = foreign "Rsound_stop_all" (void @-> returning (void))
+  let rvideo_view_create = foreign "Rvideo_view_create" (void @-> returning (rid))
+end
+
+module Chunk40 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rvideo_view_get_player = foreign "Rvideo_view_get_player" (rid @-> returning (rid))
+  let rvideo_view_load_file = foreign "Rvideo_view_load_file" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_load_url = foreign "Rvideo_view_load_url" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_set_autoplay = foreign "Rvideo_view_set_autoplay" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rvideo_view_get_autoplay = foreign "Rvideo_view_get_autoplay" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_set_stretch = foreign "Rvideo_view_set_stretch" (rid @-> int @-> returning (void))
+  let rvideo_view_get_stretch = foreign "Rvideo_view_get_stretch" (rid @-> returning (int))
+  let rvideo_view_set_controls = foreign "Rvideo_view_set_controls" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rvideo_view_get_controls = foreign "Rvideo_view_get_controls" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_are_controls_visible = foreign "Rvideo_view_are_controls_visible" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_set_fullscreen_callback = foreign "Rvideo_view_set_fullscreen_callback" (rid @-> r_video_view_fullscreen_callback @-> ptr void @-> returning (void))
+  let rvideo_view_set_fullscreen = foreign "Rvideo_view_set_fullscreen" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rvideo_view_is_fullscreen = foreign "Rvideo_view_is_fullscreen" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rpdf_document_create = foreign "Rpdf_document_create" (void @-> returning (rid))
   let rpdf_document_delete = foreign "Rpdf_document_delete" (rid @-> returning (void))
   let rpdf_document_set_title = foreign "Rpdf_document_set_title" (rid @-> string @-> returning (void))
+end
+
+module Chunk41 (F : Ctypes.FOREIGN) = struct
+  open F
   let rpdf_document_set_author = foreign "Rpdf_document_set_author" (rid @-> string @-> returning (void))
   let rpdf_document_set_subject = foreign "Rpdf_document_set_subject" (rid @-> string @-> returning (void))
   let rpdf_document_add_page = foreign "Rpdf_document_add_page" (rid @-> float @-> float @-> returning (int))
@@ -662,15 +817,15 @@ module Chunk33 (F : Ctypes.FOREIGN) = struct
   let rpdf_document_draw_ellipse = foreign "Rpdf_document_draw_ellipse" (rid @-> float @-> float @-> float @-> float @-> Raven_common.Helpers.bits_typ @-> returning (void))
   let rpdf_document_draw_line = foreign "Rpdf_document_draw_line" (rid @-> float @-> float @-> float @-> float @-> returning (void))
   let rpdf_document_add_font = foreign "Rpdf_document_add_font" (rid @-> string @-> size_t @-> returning (int))
-end
-
-module Chunk34 (F : Ctypes.FOREIGN) = struct
-  open F
   let rpdf_document_add_font_from_file = foreign "Rpdf_document_add_font_from_file" (rid @-> string @-> returning (int))
   let rpdf_document_set_font = foreign "Rpdf_document_set_font" (rid @-> int @-> float @-> Raven_common.Helpers.bits_typ @-> returning (void))
   let rpdf_document_get_line_height = foreign "Rpdf_document_get_line_height" (rid @-> returning (float))
   let rpdf_document_measure_text = foreign "Rpdf_document_measure_text" (rid @-> string @-> returning (float))
   let rpdf_document_draw_text = foreign "Rpdf_document_draw_text" (rid @-> float @-> float @-> string @-> returning (float))
+end
+
+module Chunk42 (F : Ctypes.FOREIGN) = struct
+  open F
   let rpdf_document_draw_paragraph = foreign "Rpdf_document_draw_paragraph" (rid @-> float @-> float @-> float @-> string @-> int @-> returning (float))
   let rpdf_document_draw_image = foreign "Rpdf_document_draw_image" (rid @-> float @-> float @-> float @-> float @-> ptr uint8_t @-> int @-> int @-> returning (void))
   let rpdf_document_draw_window = foreign "Rpdf_document_draw_window" (rid @-> rid @-> float @-> float @-> float @-> float @-> returning (Raven_common.Helpers.bool_typ))
@@ -750,4 +905,20 @@ module Functions (F : Ctypes.FOREIGN) = struct
   include Part33
   module Part34 = Chunk34(F)
   include Part34
+  module Part35 = Chunk35(F)
+  include Part35
+  module Part36 = Chunk36(F)
+  include Part36
+  module Part37 = Chunk37(F)
+  include Part37
+  module Part38 = Chunk38(F)
+  include Part38
+  module Part39 = Chunk39(F)
+  include Part39
+  module Part40 = Chunk40(F)
+  include Part40
+  module Part41 = Chunk41(F)
+  include Part41
+  module Part42 = Chunk42(F)
+  include Part42
 end

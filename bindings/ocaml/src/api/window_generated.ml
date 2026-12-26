@@ -13,6 +13,15 @@ let is_valid window =
     let () = Internal.note_window_raw (Internal.window_raw_rid window) in
     Raw_window.rwindow_is_valid (Internal.window_raw_rid window)
 
+let get_count () =
+  Raw_window.rwindow_get_count ()
+
+let get_at index =
+  let rid = Raw_window.rwindow_get_at (index) in
+  if Internal.is_valid_rid rid then
+    Some (Internal.window_of_rid (Internal.track_window_rid rid))
+  else None
+
 let set_content ~window ~widget =
   if not ((Internal.is_valid_window window) && (Internal.is_valid_widget widget)) then ()
   else

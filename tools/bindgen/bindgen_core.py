@@ -57,6 +57,10 @@ HANDLE_METADATA = {
         "doc": "A timer handle.",
         "ocaml_type": "timer",
     },
+    "media_player": {
+        "doc": "A media player handle.",
+        "ocaml_type": "media_player",
+    },
 }
 
 IDIOMATIC_HANDLES = tuple(HANDLE_METADATA)
@@ -94,6 +98,7 @@ WINDOW_RETURNS = {
     "Rwindow_create", "Rwindow_create_from_xml", "Rwindow_create_from_xml_file",
     "Rwindow_get_owner", "Rwindow_get_inspector", "Rdock_area_get_panel_window",
     "Rdock_area_float_panel",
+    "Rwindow_get_at",
     "Rwidget_get_window", "Rxml_document_create_window",
 }
 
@@ -118,6 +123,7 @@ WIDGET_RETURNS = {
     'Rheader_bar_create',
     'Risland_create',
     'Rlabel_create',
+    'Rlottie_view_create',
     'Rmap_view_create',
     'Rmenu_add_header',
     'Rmenu_add_item',
@@ -139,6 +145,8 @@ WIDGET_RETURNS = {
     'Rtree_view_get_item_at',
     'Rtree_view_get_selected_item',
     'Rtree_view_get_selection',
+    'Rrich_text_editor_create',
+    'Rvideo_view_create',
     'Rwidget_add_child',
     'Rwidget_create',
     'Rwidget_create_from_xml',
@@ -194,6 +202,7 @@ HANDLE_PARAM_OVERRIDES = {
     ("Rtheme_set_font", "font"): "font",
     ("Rwidget_set_font", "font"): "font",
     ("Rlabel_set_font", "font"): "font",
+    ("Rrich_text_editor_set_font", "font"): "font",
     ("Rtext_editor_set_font", "font"): "font",
     ("Rwindow_set_background", "texture"): "texture",
     ("Rtheme_set_wallpaper", "texture"): "texture",
@@ -203,6 +212,7 @@ HANDLE_PARAM_OVERRIDES = {
     ("Rmenu_item_set_icon", "texture"): "texture",
     ("Rdock_area_set_panel_icon", "texture"): "texture",
     ("Rnode_graph_set_node_icon", "texture"): "texture",
+    ("Rtree_table_set_node_icon", "texture"): "texture",
     ("Rviewport_set_texture", "texture"): "texture",
     ("Rdraw_image", "texture"): "texture",
     ("Rdraw_text", "font"): "font",
@@ -223,6 +233,11 @@ HANDLE_RETURN_OVERRIDES = {
     "Rwidget_get_xml_node": "xml_node",
     "Rtheme_get_font": "font",
     "Rtheme_get_wallpaper": "texture",
+    "Rmedia_player_create": "media_player",
+    "Rsound_play": "media_player",
+    "Rvideo_view_get_player": "media_player",
+    "Rmedia_player_get_texture": "texture",
+    "Rtree_table_get_node_icon": "texture",
 }
 
 # Rxml_node_get_widget returns a window or a widget (the tagged Target type),
@@ -253,7 +268,8 @@ WIDGET_FUNCTION_PREFIXES = (
     'Rimage_get', 'Rimage_is', 'Rimage_pause', 'Rimage_play',
     'Rimage_set', 'Rimage_stop', 'Risland_expand', 'Risland_get',
     'Risland_is', 'Risland_set', 'Rlabel_clear', 'Rlabel_get',
-    'Rlabel_select', 'Rlabel_set', 'Rlist_view', 'Rmap_view',
+    'Rlabel_select', 'Rlabel_set', 'Rlist_view', 'Rlottie_view',
+    'Rmap_view',
     'Rmenu_add', 'Rmenu_bar', 'Rmenu_item', 'Rmenu_open',
     'Rmenu_set', 'Rmermaid_view', 'Rnode_graph', 'Rnotification_set',
     'Rpagination_get', 'Rpagination_set', 'Rpanel_get', 'Rpanel_set',
@@ -272,8 +288,9 @@ WIDGET_FUNCTION_PREFIXES = (
     'Rtimeline_get', 'Rtimeline_is', 'Rtimeline_remove', 'Rtimeline_select',
     'Rtimeline_set', 'Rtoast_clear', 'Rtoast_get', 'Rtoast_hide',
     'Rtoast_is', 'Rtoast_set', 'Rtoast_show', 'Rtray_set',
-    'Rtree_item', 'Rtree_view', 'Runiform_grid', 'Rviewport_get',
-    'Rviewport_set', 'Rwidget_add', 'Rwidget_clear', 'Rwidget_hit',
+    'Rtree_item', 'Rtree_table', 'Rtree_view', 'Runiform_grid', 'Rviewport_get',
+    'Rviewport_set', 'Rvideo_view', 'Rrich_text',
+    'Rwidget_add', 'Rwidget_clear', 'Rwidget_hit',
     'Rwidget_insert', 'Rwidget_pick', 'Rwidget_remove', 'Rwidget_set',
 )
 
@@ -288,7 +305,7 @@ WIDGET_PARAM_NAMES = {
     'rating', 'relative', 'root', 'scroll_box', 'sender', 'separator',
     'size_box', 'slider', 'source', 'spacer', 'spin_box', 'splitter',
     'switcher', 'tab_view', 'table', 'text_input', 'tile_view', 'time_picker',
-    'timeline', 'to', 'toast', 'tree_view', 'view', 'viewport',
+    'timeline', 'to', 'toast', 'tree_table', 'tree_view', 'view', 'viewport',
 }
 
 # ---- scalar metadata ------------------------------------------------------
@@ -413,6 +430,8 @@ def param_handle(f, p):
         return "window"
     if p.name == "timer":
         return "timer"
+    if p.name == "player":
+        return "media_player"
     if f.name.startswith("Rfont_") and (
             p.name == "font" or p.name.endswith("_font")):
         return "font"

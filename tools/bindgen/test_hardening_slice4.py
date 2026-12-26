@@ -305,9 +305,9 @@ class OcamlDirectAndBooleanTest(unittest.TestCase):
     def test_no_boolean_cache_or_heuristics_remain(self):
         self.assertFalse(hasattr(gen_ocaml, "_BOOLEAN_RETURNS"))
         self.assertFalse(hasattr(gen_ocaml, "boolean_return_name"))
-        self.assertEqual(len(shared.BOOLEAN_RETURN_FUNCTIONS), 235)
-        self.assertEqual(len(shared.BOOLEAN_PARAMS), 158)
-        self.assertEqual(len(shared.BOOLEAN_PROPERTIES), 47)
+        self.assertEqual(len(shared.BOOLEAN_RETURN_FUNCTIONS), 270)
+        self.assertEqual(len(shared.BOOLEAN_PARAMS), 176)
+        self.assertEqual(len(shared.BOOLEAN_PROPERTIES), 59)
         shared.validate_boolean_metadata(self.api)
         gen_ocaml.check_api_tables(self.api)
 
@@ -471,6 +471,10 @@ class OcamlDirectAndBooleanTest(unittest.TestCase):
             ("Rcarousel_set_page", "Rcarousel_get_page"),
             ("Rwindow_set_text_input_selection",
              "Rwindow_get_text_input_selection"),
+            ("Rdate_picker_set_selection",
+             "Rdate_picker_get_selection"),
+            ("Rrich_text_editor_set_style",
+             "Rrich_text_editor_get_style"),
         }
         for f in self.api.functions:
             match = re.match(r"(.+)_set_(.+)$", f.name)

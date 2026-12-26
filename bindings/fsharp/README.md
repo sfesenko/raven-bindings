@@ -158,7 +158,7 @@ match Core.init { Core.defaultInitDesc with Backend = Backend.Null; Headless = t
 ## Ownership and disposal
 
 The owning typed handles implement `IDisposable`: `Window`, `Widget`, `Font`,
-`Texture`, `Document`, `Shader`, `Resource` and `Timer`. Disposing or calling
+`Texture`, `Document`, `Shader`, `Resource`, `Timer` and `MediaPlayer`. Disposing or calling
 the matching `destroy` function is a UI-thread operation: a live handle on the
 wrong thread (or before `Core.init`) raises `InvalidOperationException` before
 any native call and leaves the handle untouched; a stale handle is inert first.
@@ -183,12 +183,16 @@ Ownership follows the factory:
 - Owned by the caller: `Window.create*`, `Widget.create*`, the controls'
   `create` functions, `Resources.fontCreate*` / `textureCreate*`,
   `Shader.create*`, `Xml.documentCreate`, `Shell.trayCreate`,
-  `Pdf.pdfDocumentCreate` and `Core.timerStart`. Dispose them, or call the
-  specific destroy function, when done.
+  `Pdf.pdfDocumentCreate`, `Controls.mediaPlayerCreate`, `Controls.soundPlay`
+  and `Core.timerStart`. Dispose them, or call the specific destroy function,
+  when done. A `MediaPlayer` created by `Controls.videoViewGetPlayer` belongs
+  to its VideoView: native destroy refuses it and `Dispose` leaves the handle
+  valid.
 - Borrowed: handles returned by lookups such as `Widget.find`,
   `Window.getContent`, `Widget.getChild` / `getParent` / `getWindow`,
-  `Xml.nodeGetWidget`, and the built-in fonts (`Resources.fontGetDefault`,
-  `fontGetMonospace`). Do not dispose borrowed handles; their owner does.
+  `Controls.videoViewGetPlayer`, `Xml.nodeGetWidget`, and the built-in fonts
+  (`Resources.fontGetDefault`, `fontGetMonospace`). Do not dispose borrowed
+  handles; their owner does.
 
 TreeView items are `Widget` values too (no separate public `TreeItem` type).
 The raw Rid type tag distinguishes them (tree item = 6, widget = 2):
@@ -369,7 +373,8 @@ remaining callback-taking functions are explicitly recorded as raw-only
 (including `Rviewport_set_draw_callback`, one-shot device/permission/share
 callbacks, virtual list/table/tile data callbacks, `Rtask_run_async`,
 `Rparallel_for`, dialogs/popups, notification fallback, run-javascript,
-float-window, accessibility press, XML tag registration and external drag);
+float-window, accessibility press, XML tag registration, external drag,
+media-player events, restored-device answers and virtual tree-table callbacks);
 use `Raven.Raw` directly for those.
 
 `CoreEvents.onDeviceReset` runs after the GPU device was lost and resources
@@ -536,7 +541,7 @@ dependency, and the Elmish package and sample also publish with Native AOT
 - `Result<'T, RavenError>` — loaders, constructors, resource creators, timers,
   actions and operations that fail because of the environment or Raven state.
 - Handles — `Window`, `Widget`, `Font`, `Texture`, `Document`, `XmlNode`,
-  `Shader`, `Resource` and `Timer` are distinct types. TreeView items use the
+  `Shader`, `Resource`, `Timer` and `MediaPlayer` are distinct types. TreeView items use the
   public `Widget` handle type and are dispatched by the raw Rid type tag; there
   is no separate public `TreeItem` type. PDF documents and trays are
   `Resource`; built-in effects are `Shader`, like shaders created by the

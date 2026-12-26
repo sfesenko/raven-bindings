@@ -8,6 +8,7 @@ open Raven_common.Types
 module Raw = struct
   let rtest_set_deterministic = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtest_set_deterministic" (Raven_common.Helpers.bool_typ @-> returning (void))
   let rtest_is_deterministic = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtest_is_deterministic" (void @-> returning (Raven_common.Helpers.bool_typ))
+  let rtest_set_fake_media = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtest_set_fake_media" (double @-> int @-> int @-> double @-> returning (void))
   let rtest_get_platform_tag = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtest_get_platform_tag" (void @-> returning (string_opt))
   let rtest_find = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtest_find" (rid @-> string @-> returning (rid))
   let rtest_click = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtest_click" (rid @-> returning (int))
@@ -39,6 +40,9 @@ module Raw = struct
 end
 
 include Raw
+
+let rtest_set_fake_media duration ~width ~height fps =
+  Raw.rtest_set_fake_media duration width height fps
 
 let rtest_get_platform_tag () =
   let result = Raw.rtest_get_platform_tag () in

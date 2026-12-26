@@ -932,6 +932,11 @@ module internal DestroyImpl =
                 else
                     R.Rshader_destroy raw
                     R.Rshader_is_valid raw = 0)
+            Runtime.registerDestroy Runtime.HandleKind.MediaPlayer (fun _ raw ->
+                if R.Rmedia_player_is_valid raw = 0 then true
+                else
+                    R.Rmedia_player_destroy raw
+                    R.Rmedia_player_is_valid raw = 0)
 
 /// Stable dispatcher for DockArea.onClose. Raven copies an area's close
 /// callback and user_data to every floating/local area of its family; those

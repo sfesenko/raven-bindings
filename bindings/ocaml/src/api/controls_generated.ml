@@ -62,6 +62,16 @@ let label_get_mermaid label =
   else
     Raw_controls.rlabel_get_mermaid (Internal.widget_raw_rid label)
 
+let label_set_code_copy label enabled =
+  if not ((Internal.is_valid_widget label)) then ()
+  else
+    Raw_controls.rlabel_set_code_copy (Internal.widget_raw_rid label) (enabled)
+
+let label_get_code_copy label =
+  if not ((Internal.is_valid_widget label)) then false
+  else
+    Raw_controls.rlabel_get_code_copy (Internal.widget_raw_rid label)
+
 let label_get_plain_text label =
   if not ((Internal.is_valid_widget label)) then ""
   else
@@ -268,6 +278,132 @@ let image_get_loop_count image =
   if not ((Internal.is_valid_widget image)) then 0
   else
     Raw_controls.rimage_get_loop_count (Internal.widget_raw_rid image)
+
+let lottie_view_create () =
+  let rid = Raw_controls.rlottie_view_create () in
+  if Internal.is_valid_rid rid then
+    Ok (Internal.widget_of_rid rid)
+  else Error (Error.last_or "Rlottie_view_create")
+
+let lottie_view_load_file view path =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rlottie_view_load_file (Internal.widget_raw_rid view) (path)
+
+let lottie_view_is_loaded view =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rlottie_view_is_loaded (Internal.widget_raw_rid view)
+
+let lottie_view_get_error view =
+  if not ((Internal.is_valid_widget view)) then ""
+  else
+    Raw_controls.rlottie_view_get_error (Internal.widget_raw_rid view)
+
+let lottie_view_get_name view =
+  if not ((Internal.is_valid_widget view)) then ""
+  else
+    Raw_controls.rlottie_view_get_name (Internal.widget_raw_rid view)
+
+let lottie_view_play view =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_play (Internal.widget_raw_rid view)
+
+let lottie_view_pause view =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_pause (Internal.widget_raw_rid view)
+
+let lottie_view_stop view =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_stop (Internal.widget_raw_rid view)
+
+let lottie_view_is_playing view =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rlottie_view_is_playing (Internal.widget_raw_rid view)
+
+let lottie_view_set_autoplay view autoplay =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_set_autoplay (Internal.widget_raw_rid view) (autoplay)
+
+let lottie_view_set_frame view frame =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_set_frame (Internal.widget_raw_rid view) (frame)
+
+let lottie_view_get_frame view =
+  if not ((Internal.is_valid_widget view)) then 0.0
+  else
+    Raw_controls.rlottie_view_get_frame (Internal.widget_raw_rid view)
+
+let lottie_view_set_progress view progress =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_set_progress (Internal.widget_raw_rid view) (progress)
+
+let lottie_view_get_progress view =
+  if not ((Internal.is_valid_widget view)) then 0.0
+  else
+    Raw_controls.rlottie_view_get_progress (Internal.widget_raw_rid view)
+
+let lottie_view_set_loop view loop =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_set_loop (Internal.widget_raw_rid view) (loop)
+
+let lottie_view_get_loop view =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rlottie_view_get_loop (Internal.widget_raw_rid view)
+
+let lottie_view_set_speed view speed =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_set_speed (Internal.widget_raw_rid view) (speed)
+
+let lottie_view_get_speed view =
+  if not ((Internal.is_valid_widget view)) then 0.0
+  else
+    Raw_controls.rlottie_view_get_speed (Internal.widget_raw_rid view)
+
+let lottie_view_set_segment view ~from_frame ~to_frame =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_set_segment (Internal.widget_raw_rid view) ~from_frame:(from_frame) ~to_frame:(to_frame)
+
+let lottie_view_get_segment view =
+  if not ((Internal.is_valid_widget view)) then (0.0, 0.0)
+  else
+    Raw_controls.rlottie_view_get_segment (Internal.widget_raw_rid view)
+
+let lottie_view_get_frame_count view =
+  if not ((Internal.is_valid_widget view)) then 0.0
+  else
+    Raw_controls.rlottie_view_get_frame_count (Internal.widget_raw_rid view)
+
+let lottie_view_get_frame_rate view =
+  if not ((Internal.is_valid_widget view)) then 0.0
+  else
+    Raw_controls.rlottie_view_get_frame_rate (Internal.widget_raw_rid view)
+
+let lottie_view_get_duration view =
+  if not ((Internal.is_valid_widget view)) then 0.0
+  else
+    Raw_controls.rlottie_view_get_duration (Internal.widget_raw_rid view)
+
+let lottie_view_get_size view =
+  if not ((Internal.is_valid_widget view)) then (0.0, 0.0)
+  else
+    Raw_controls.rlottie_view_get_size (Internal.widget_raw_rid view)
+
+let lottie_view_set_stretch view stretch =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rlottie_view_set_stretch (Internal.widget_raw_rid view) (Types.Stretch.to_int stretch)
 
 let text_input_set_text text_input text =
   if not ((Internal.is_valid_widget text_input)) then ()
@@ -1199,6 +1335,149 @@ let table_set_cell_checked table ~row ~column checked =
   else
     Raw_controls.rtable_set_cell_checked (Internal.widget_raw_rid table) ~row:(row) ~column:(column) (checked)
 
+let tree_table_add_node tree_table parent cells =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_add_node (Internal.widget_raw_rid tree_table) (parent) (cells)
+
+let tree_table_insert_node tree_table ~parent ~index cells =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_insert_node (Internal.widget_raw_rid tree_table) ~parent:(parent) ~index:(index) (cells)
+
+let tree_table_remove_node tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_remove_node (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_move_node tree_table ~node ~parent ~index =
+  if not ((Internal.is_valid_widget tree_table)) then false
+  else
+    Raw_controls.rtree_table_move_node (Internal.widget_raw_rid tree_table) ~node:(node) ~parent:(parent) ~index:(index)
+
+let tree_table_is_node_valid tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then false
+  else
+    Raw_controls.rtree_table_is_node_valid (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_get_node_count tree_table =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_get_node_count (Internal.widget_raw_rid tree_table)
+
+let tree_table_get_parent tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_get_parent (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_get_child_count tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_get_child_count (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_get_child tree_table ~node ~index =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_get_child (Internal.widget_raw_rid tree_table) ~node:(node) ~index:(index)
+
+let tree_table_get_depth tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_get_depth (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_set_node_cell tree_table ~node ~column text =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_set_node_cell (Internal.widget_raw_rid tree_table) ~node:(node) ~column:(column) (text)
+
+let tree_table_get_node_cell tree_table ~node ~column =
+  if not ((Internal.is_valid_widget tree_table)) then ""
+  else
+    Raw_controls.rtree_table_get_node_cell (Internal.widget_raw_rid tree_table) ~node:(node) ~column:(column)
+
+let tree_table_set_node_icon tree_table node texture =
+  if not ((Internal.is_valid_widget tree_table) && ((match texture with None -> true | Some value -> Internal.is_valid_texture value))) then ()
+  else
+    Raw_controls.rtree_table_set_node_icon (Internal.widget_raw_rid tree_table) (node) ((match texture with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.texture_raw_rid value))
+
+let tree_table_get_node_icon tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then None
+  else
+    let rid = Raw_controls.rtree_table_get_node_icon (Internal.widget_raw_rid tree_table) (node) in
+    if Internal.is_valid_rid rid then
+      Some (Internal.texture_of_rid rid)
+    else None
+
+let tree_table_set_node_has_children tree_table node has_children =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_set_node_has_children (Internal.widget_raw_rid tree_table) (node) (has_children)
+
+let tree_table_set_expanded tree_table node expanded =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_set_expanded (Internal.widget_raw_rid tree_table) (node) (expanded)
+
+let tree_table_is_expanded tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then false
+  else
+    Raw_controls.rtree_table_is_expanded (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_expand_all tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_expand_all (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_collapse_all tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_collapse_all (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_get_row_node tree_table row =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_get_row_node (Internal.widget_raw_rid tree_table) (row)
+
+let tree_table_get_node_row tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_get_node_row (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_reveal_node tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_reveal_node (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_select_node tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_select_node (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_get_selected_node tree_table =
+  if not ((Internal.is_valid_widget tree_table)) then 0
+  else
+    Raw_controls.rtree_table_get_selected_node (Internal.widget_raw_rid tree_table)
+
+let tree_table_refresh tree_table node =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_refresh (Internal.widget_raw_rid tree_table) (node)
+
+let tree_table_set_guide_lines tree_table visible =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_set_guide_lines (Internal.widget_raw_rid tree_table) (visible)
+
+let tree_table_get_guide_lines tree_table =
+  if not ((Internal.is_valid_widget tree_table)) then false
+  else
+    Raw_controls.rtree_table_get_guide_lines (Internal.widget_raw_rid tree_table)
+
+let tree_table_set_type_search tree_table enabled =
+  if not ((Internal.is_valid_widget tree_table)) then ()
+  else
+    Raw_controls.rtree_table_set_type_search (Internal.widget_raw_rid tree_table) (enabled)
+
 let date_picker_set_date date_picker ~year ~month ~day =
   if not ((Internal.is_valid_widget date_picker)) then ()
   else
@@ -1263,6 +1542,72 @@ let date_picker_get_instant date_picker =
   if not ((Internal.is_valid_widget date_picker)) then 0.0
   else
     Raw_controls.rdate_picker_get_instant (Internal.widget_raw_rid date_picker)
+
+let date_picker_set_selection_mode date_picker mode =
+  if not ((Internal.is_valid_widget date_picker)) then ()
+  else
+    Raw_controls.rdate_picker_set_selection_mode (Internal.widget_raw_rid date_picker) (Types.Date_selection_mode.to_int mode)
+
+let date_picker_get_selection_mode date_picker =
+  if not ((Internal.is_valid_widget date_picker)) then Types.Date_selection_mode.of_int 0
+  else
+    let raw_value = Raw_controls.rdate_picker_get_selection_mode (Internal.widget_raw_rid date_picker) in
+    Types.Date_selection_mode.of_int raw_value
+
+let date_picker_set_selection date_picker ~start_year ~start_month ~start_day ~end_year ~end_month ~end_day =
+  if not ((Internal.is_valid_widget date_picker)) then ()
+  else
+    Raw_controls.rdate_picker_set_selection (Internal.widget_raw_rid date_picker) ~start_year:(start_year) ~start_month:(start_month) ~start_day:(start_day) ~end_year:(end_year) ~end_month:(end_month) ~end_day:(end_day)
+
+let date_picker_get_selection date_picker =
+  if not ((Internal.is_valid_widget date_picker)) then (false, 0, 0, 0, 0, 0, 0)
+  else
+    Raw_controls.rdate_picker_get_selection (Internal.widget_raw_rid date_picker)
+
+let date_picker_clear_selection date_picker =
+  if not ((Internal.is_valid_widget date_picker)) then ()
+  else
+    Raw_controls.rdate_picker_clear_selection (Internal.widget_raw_rid date_picker)
+
+let date_picker_get_selection_instants date_picker =
+  if not ((Internal.is_valid_widget date_picker)) then (false, 0.0, 0.0)
+  else
+    Raw_controls.rdate_picker_get_selection_instants (Internal.widget_raw_rid date_picker)
+
+let date_picker_set_month_count date_picker months =
+  if not ((Internal.is_valid_widget date_picker)) then ()
+  else
+    Raw_controls.rdate_picker_set_month_count (Internal.widget_raw_rid date_picker) (months)
+
+let date_picker_get_month_count date_picker =
+  if not ((Internal.is_valid_widget date_picker)) then 0
+  else
+    Raw_controls.rdate_picker_get_month_count (Internal.widget_raw_rid date_picker)
+
+let date_picker_set_selection_limits date_picker ~min_days ~max_days =
+  if not ((Internal.is_valid_widget date_picker)) then ()
+  else
+    Raw_controls.rdate_picker_set_selection_limits (Internal.widget_raw_rid date_picker) ~min_days:(min_days) ~max_days:(max_days)
+
+let date_picker_set_placeholder date_picker text =
+  if not ((Internal.is_valid_widget date_picker)) then ()
+  else
+    Raw_controls.rdate_picker_set_placeholder (Internal.widget_raw_rid date_picker) (text)
+
+let date_picker_add_preset date_picker label ~start_year ~start_month ~start_day ~end_year ~end_month ~end_day =
+  if not ((Internal.is_valid_widget date_picker)) then ()
+  else
+    Raw_controls.rdate_picker_add_preset (Internal.widget_raw_rid date_picker) (label) ~start_year:(start_year) ~start_month:(start_month) ~start_day:(start_day) ~end_year:(end_year) ~end_month:(end_month) ~end_day:(end_day)
+
+let date_picker_clear_presets date_picker =
+  if not ((Internal.is_valid_widget date_picker)) then ()
+  else
+    Raw_controls.rdate_picker_clear_presets (Internal.widget_raw_rid date_picker)
+
+let date_picker_get_preset_count date_picker =
+  if not ((Internal.is_valid_widget date_picker)) then 0
+  else
+    Raw_controls.rdate_picker_get_preset_count (Internal.widget_raw_rid date_picker)
 
 let time_picker_set_time time_picker ~hour ~minute ~second =
   if not ((Internal.is_valid_widget time_picker)) then ()
@@ -2333,6 +2678,231 @@ let system_web_view_get_error view =
   if not ((Internal.is_valid_widget view)) then ""
   else
     Raw_controls.rsystem_web_view_get_error (Internal.widget_raw_rid view)
+
+let media_is_supported () =
+  Raw_controls.rmedia_is_supported ()
+
+let media_get_backend_name () =
+  Raw_controls.rmedia_get_backend_name ()
+
+let media_player_create () =
+  let rid = Raw_controls.rmedia_player_create () in
+  if Internal.is_valid_rid rid then
+    Ok (Internal.media_player_of_rid rid)
+  else Error (Error.last_or "Rmedia_player_create")
+
+let media_player_destroy player =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Internal.destroy_media_player player
+
+let media_player_is_valid player =
+  if not ((Internal.is_valid_media_player player)) then false
+  else
+    Raw_controls.rmedia_player_is_valid (Internal.media_player_raw_rid player)
+
+let media_player_load_file player path =
+  if not ((Internal.is_valid_media_player player)) then false
+  else
+    Raw_controls.rmedia_player_load_file (Internal.media_player_raw_rid player) (path)
+
+let media_player_load_url player url =
+  if not ((Internal.is_valid_media_player player)) then false
+  else
+    Raw_controls.rmedia_player_load_url (Internal.media_player_raw_rid player) (url)
+
+let media_player_close player =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_close (Internal.media_player_raw_rid player)
+
+let media_player_get_source player =
+  if not ((Internal.is_valid_media_player player)) then ""
+  else
+    Raw_controls.rmedia_player_get_source (Internal.media_player_raw_rid player)
+
+let media_player_play player =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_play (Internal.media_player_raw_rid player)
+
+let media_player_pause player =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_pause (Internal.media_player_raw_rid player)
+
+let media_player_stop player =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_stop (Internal.media_player_raw_rid player)
+
+let media_player_seek player seconds =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_seek (Internal.media_player_raw_rid player) (seconds)
+
+let media_player_get_state player =
+  if not ((Internal.is_valid_media_player player)) then Types.Media_state.of_int 0
+  else
+    let raw_value = Raw_controls.rmedia_player_get_state (Internal.media_player_raw_rid player) in
+    Types.Media_state.of_int raw_value
+
+let media_player_get_position player =
+  if not ((Internal.is_valid_media_player player)) then 0.0
+  else
+    Raw_controls.rmedia_player_get_position (Internal.media_player_raw_rid player)
+
+let media_player_get_duration player =
+  if not ((Internal.is_valid_media_player player)) then 0.0
+  else
+    Raw_controls.rmedia_player_get_duration (Internal.media_player_raw_rid player)
+
+let media_player_get_video_size player =
+  if not ((Internal.is_valid_media_player player)) then (false, 0, 0)
+  else
+    Raw_controls.rmedia_player_get_video_size (Internal.media_player_raw_rid player)
+
+let media_player_has_audio player =
+  if not ((Internal.is_valid_media_player player)) then false
+  else
+    Raw_controls.rmedia_player_has_audio (Internal.media_player_raw_rid player)
+
+let media_player_get_error player =
+  if not ((Internal.is_valid_media_player player)) then ""
+  else
+    Raw_controls.rmedia_player_get_error (Internal.media_player_raw_rid player)
+
+let media_player_set_volume player volume =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_set_volume (Internal.media_player_raw_rid player) (volume)
+
+let media_player_get_volume player =
+  if not ((Internal.is_valid_media_player player)) then 0.0
+  else
+    Raw_controls.rmedia_player_get_volume (Internal.media_player_raw_rid player)
+
+let media_player_set_muted player muted =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_set_muted (Internal.media_player_raw_rid player) (muted)
+
+let media_player_is_muted player =
+  if not ((Internal.is_valid_media_player player)) then false
+  else
+    Raw_controls.rmedia_player_is_muted (Internal.media_player_raw_rid player)
+
+let media_player_set_loop player loop =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_set_loop (Internal.media_player_raw_rid player) (loop)
+
+let media_player_get_loop player =
+  if not ((Internal.is_valid_media_player player)) then false
+  else
+    Raw_controls.rmedia_player_get_loop (Internal.media_player_raw_rid player)
+
+let media_player_set_rate player rate =
+  if not ((Internal.is_valid_media_player player)) then ()
+  else
+    Raw_controls.rmedia_player_set_rate (Internal.media_player_raw_rid player) (rate)
+
+let media_player_get_rate player =
+  if not ((Internal.is_valid_media_player player)) then 0.0
+  else
+    Raw_controls.rmedia_player_get_rate (Internal.media_player_raw_rid player)
+
+let media_player_get_texture player =
+  if not ((Internal.is_valid_media_player player)) then None
+  else
+    let rid = Raw_controls.rmedia_player_get_texture (Internal.media_player_raw_rid player) in
+    if Internal.is_valid_rid rid then
+      Some (Internal.texture_of_rid rid)
+    else None
+
+let media_player_get_frame_count player =
+  if not ((Internal.is_valid_media_player player)) then 0
+  else
+    Raw_controls.rmedia_player_get_frame_count (Internal.media_player_raw_rid player)
+
+let sound_play path volume =
+  let rid = Raw_controls.rsound_play (path) (volume) in
+  if Internal.is_valid_rid rid then
+    Ok (Internal.media_player_of_rid rid)
+  else Error (Error.last_or "Rsound_play")
+
+let sound_stop_all () =
+  Raw_controls.rsound_stop_all ()
+
+let video_view_create () =
+  let rid = Raw_controls.rvideo_view_create () in
+  if Internal.is_valid_rid rid then
+    Ok (Internal.widget_of_rid rid)
+  else Error (Error.last_or "Rvideo_view_create")
+
+let video_view_get_player view =
+  if not ((Internal.is_valid_widget view)) then None
+  else
+    let rid = Raw_controls.rvideo_view_get_player (Internal.widget_raw_rid view) in
+    if Internal.is_valid_rid rid then
+      Some (Internal.media_player_of_rid rid)
+    else None
+
+let video_view_load_file view path =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rvideo_view_load_file (Internal.widget_raw_rid view) (path)
+
+let video_view_load_url view url =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rvideo_view_load_url (Internal.widget_raw_rid view) (url)
+
+let video_view_set_autoplay view autoplay =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rvideo_view_set_autoplay (Internal.widget_raw_rid view) (autoplay)
+
+let video_view_get_autoplay view =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rvideo_view_get_autoplay (Internal.widget_raw_rid view)
+
+let video_view_set_stretch view stretch =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rvideo_view_set_stretch (Internal.widget_raw_rid view) (Types.Stretch.to_int stretch)
+
+let video_view_get_stretch view =
+  if not ((Internal.is_valid_widget view)) then Types.Stretch.of_int 0
+  else
+    let raw_value = Raw_controls.rvideo_view_get_stretch (Internal.widget_raw_rid view) in
+    Types.Stretch.of_int raw_value
+
+let video_view_set_controls view shown =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rvideo_view_set_controls (Internal.widget_raw_rid view) (shown)
+
+let video_view_get_controls view =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rvideo_view_get_controls (Internal.widget_raw_rid view)
+
+let video_view_are_controls_visible view =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rvideo_view_are_controls_visible (Internal.widget_raw_rid view)
+
+let video_view_set_fullscreen view fullscreen =
+  if not ((Internal.is_valid_widget view)) then ()
+  else
+    Raw_controls.rvideo_view_set_fullscreen (Internal.widget_raw_rid view) (fullscreen)
+
+let video_view_is_fullscreen view =
+  if not ((Internal.is_valid_widget view)) then false
+  else
+    Raw_controls.rvideo_view_is_fullscreen (Internal.widget_raw_rid view)
 
 let pdf_document_create () =
   let rid = Raw_controls.rpdf_document_create () in

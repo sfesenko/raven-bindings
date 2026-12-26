@@ -8,6 +8,7 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   open F
   let rtest_set_deterministic = foreign "Rtest_set_deterministic" (Raven_common.Helpers.bool_typ @-> returning (void))
   let rtest_is_deterministic = foreign "Rtest_is_deterministic" (void @-> returning (Raven_common.Helpers.bool_typ))
+  let rtest_set_fake_media = foreign "Rtest_set_fake_media" (double @-> int @-> int @-> double @-> returning (void))
   let rtest_get_platform_tag = foreign "Rtest_get_platform_tag" (void @-> returning (string_opt))
   let rtest_find = foreign "Rtest_find" (rid @-> string @-> returning (rid))
   let rtest_click = foreign "Rtest_click" (rid @-> returning (int))
@@ -21,11 +22,11 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   let rtest_scroll = foreign "Rtest_scroll" (rid @-> float @-> float @-> returning (int))
   let rtest_key = foreign "Rtest_key" (rid @-> int @-> Raven_common.Helpers.bits_typ @-> returning (int))
   let rtest_type_text = foreign "Rtest_type_text" (rid @-> string @-> returning (int))
-  let rtest_tap = foreign "Rtest_tap" (rid @-> returning (int))
 end
 
 module Chunk2 (F : Ctypes.FOREIGN) = struct
   open F
+  let rtest_tap = foreign "Rtest_tap" (rid @-> returning (int))
   let rtest_swipe = foreign "Rtest_swipe" (rid @-> float @-> float @-> double @-> returning (int))
   let rtest_pump = foreign "Rtest_pump" (int @-> returning (Raven_common.Helpers.bool_typ))
   let rtest_is_idle = foreign "Rtest_is_idle" (void @-> returning (Raven_common.Helpers.bool_typ))

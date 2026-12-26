@@ -25,6 +25,8 @@ external resource_to_packed : Types.resource -> int = "%identity"
 external resource_of_packed : int -> Types.resource = "%identity"
 external timer_to_packed : Types.timer -> int = "%identity"
 external timer_of_packed : int -> Types.timer = "%identity"
+external media_player_to_packed : Types.media_player -> int = "%identity"
+external media_player_of_packed : int -> Types.media_player = "%identity"
 
 let epoch_shift = 32
 let rid_mask = 0xffffffff
@@ -51,11 +53,13 @@ let destroyed_xml_nodes = Atomic.make Packed_set.empty
 let destroyed_shaders = Atomic.make Packed_set.empty
 let destroyed_resources = Atomic.make Packed_set.empty
 let destroyed_timers = Atomic.make Packed_set.empty
+let destroyed_media_players = Atomic.make Packed_set.empty
 
 let destroyed_sets = [
   destroyed_windows; destroyed_widgets; destroyed_fonts;
   destroyed_textures; destroyed_documents; destroyed_xml_nodes;
   destroyed_shaders; destroyed_resources; destroyed_timers;
+  destroyed_media_players;
 ]
 
 (* Window ownership tracked from typed [Window.set_owner] calls: only after
@@ -229,6 +233,7 @@ let xml_node_of_rid rid = xml_node_of_packed (handle_of_rid rid)
 let shader_of_rid rid = shader_of_packed (handle_of_rid rid)
 let resource_of_rid rid = resource_of_packed (handle_of_rid rid)
 let timer_of_rid rid = timer_of_packed (handle_of_rid rid)
+let media_player_of_rid rid = media_player_of_packed (handle_of_rid rid)
 
 let raw_rid_of_packed packed =
   Unsigned.UInt32.of_int (packed land rid_mask)
@@ -256,6 +261,8 @@ let resource_to_rid handle =
   rid_of_packed_with destroyed_resources (resource_to_packed handle)
 let timer_to_rid handle =
   rid_of_packed_with destroyed_timers (timer_to_packed handle)
+let media_player_to_rid handle =
+  rid_of_packed_with destroyed_media_players (media_player_to_packed handle)
 
 let window_raw_rid handle = raw_rid_of_packed (window_to_packed handle)
 let widget_raw_rid handle = raw_rid_of_packed (widget_to_packed handle)
@@ -266,6 +273,7 @@ let xml_node_raw_rid handle = raw_rid_of_packed (xml_node_to_packed handle)
 let shader_raw_rid handle = raw_rid_of_packed (shader_to_packed handle)
 let resource_raw_rid handle = raw_rid_of_packed (resource_to_packed handle)
 let timer_raw_rid handle = raw_rid_of_packed (timer_to_packed handle)
+let media_player_raw_rid handle = raw_rid_of_packed (media_player_to_packed handle)
 
 let is_valid_with destroyed packed =
   is_valid_handle packed && not (was_destroyed destroyed packed)
@@ -288,6 +296,8 @@ let is_valid_resource handle =
   is_valid_with destroyed_resources (resource_to_packed handle)
 let is_valid_timer handle =
   is_valid_with destroyed_timers (timer_to_packed handle)
+let is_valid_media_player handle =
+  is_valid_with destroyed_media_players (media_player_to_packed handle)
 
 let mark_window_destroyed handle =
   mark_destroyed destroyed_windows (window_to_packed handle)
@@ -307,6 +317,8 @@ let mark_resource_destroyed handle =
   mark_destroyed destroyed_resources (resource_to_packed handle)
 let mark_timer_destroyed handle =
   mark_destroyed destroyed_timers (timer_to_packed handle)
+let mark_media_player_destroyed handle =
+  mark_destroyed destroyed_media_players (media_player_to_packed handle)
 
 let is_valid_target = function
   | Types.Window_target window -> is_valid_window window

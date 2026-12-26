@@ -9,6 +9,9 @@ end
 
 include Raw
 
+let rtest_set_fake_media duration ~width ~height fps =
+  Raw.rtest_set_fake_media duration width height fps
+
 let rtest_get_platform_tag () =
   let result = Raw.rtest_get_platform_tag () in
   Raven_common.Helpers.text_of_opt result

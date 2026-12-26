@@ -323,6 +323,38 @@ val node_graph_get_link_input : Types.widget -> int -> int
 (** Returns: The link that arrives at an input pin, or 0. *)
 val node_graph_get_input_link : Types.widget -> int -> int
 
+(** Adds a group: a titled frame behind the nodes, to say what a part
+    of the graph is for. Dragged by its title, it takes along the nodes and
+    the groups that are whole inside it; its corner resizes it. x, y: its
+    top-left corner on the canvas. Returns its number (never that of a
+    node), or 0.
+*)
+val node_graph_add_group : Types.widget -> string -> x:float -> y:float -> width:float -> height:float -> int
+
+(** Removes a group; what it holds stays. *)
+val node_graph_remove_group : Types.widget -> int -> unit
+
+val node_graph_get_group_count : Types.widget -> int
+
+val node_graph_get_group : Types.widget -> int -> int
+
+val node_graph_set_group_title : Types.widget -> int -> string -> unit
+
+val node_graph_get_group_title : Types.widget -> int -> string
+
+(** Moves or resizes a group alone: the nodes stay where they are. *)
+val node_graph_set_group_rect : Types.widget -> int -> x:float -> y:float -> width:float -> height:float -> unit
+
+val node_graph_get_group_rect : Types.widget -> int -> float * float * float * float
+
+(** Color of the frame and of its title; a negative component restores the color of the look. *)
+val node_graph_set_group_color : Types.widget -> int -> r:float -> g:float -> b:float -> unit
+
+val node_graph_is_group_selected : Types.widget -> int -> bool
+
+(** The group under a point of the widget (x, y as in the events), the smallest of several, or 0 (a menu for a group). *)
+val node_graph_get_group_at : Types.widget -> x:float -> y:float -> int
+
 (** What the middle of the widget shows: a point of the canvas, and how large (1 = one unit per logical unit). *)
 val node_graph_set_view : Types.widget -> center_x:float -> center_y:float -> zoom:float -> unit
 
@@ -338,6 +370,15 @@ val node_graph_frame_all : Types.widget -> unit
 
 (** R_FALSE hides the grid of dots (shown by default). *)
 val node_graph_set_grid_visible : Types.widget -> bool -> unit
+
+(** R_TRUE shows the whole graph, small, in the bottom right corner
+    (Minimap="true" in XML; hidden by default): its nodes in their colors,
+    and a frame around what the widget shows. A press there brings the
+    view, a drag moves it. A graph too small for it does not show it.
+*)
+val node_graph_set_minimap : Types.widget -> bool -> unit
+
+val node_graph_get_minimap : Types.widget -> bool
 
 (** The pulses of light that run along the links, from output to
     input. By default they run while the pointer is over the graph, and

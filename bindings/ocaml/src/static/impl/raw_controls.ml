@@ -51,6 +51,43 @@ let rimage_set_tint_color image ~r ~g ~b ~a =
 let rimage_set_region image ~min_u ~min_v ~max_u ~max_v =
   Raw.rimage_set_region image min_u min_v max_u max_v
 
+let rlottie_view_get_error view =
+  let result = Raw.rlottie_view_get_error view in
+  Raven_common.Helpers.text_of_opt result
+
+let rlottie_view_get_name view =
+  let result = Raw.rlottie_view_get_name view in
+  Raven_common.Helpers.text_of_opt result
+
+let rlottie_view_set_segment view ~from_frame ~to_frame =
+  Raw.rlottie_view_set_segment view from_frame to_frame
+
+let rlottie_view_get_segment view =
+  let from_frame_out = allocate double (0.0) in
+  let to_frame_out = allocate double (0.0) in
+  Raw.rlottie_view_get_segment view from_frame_out to_frame_out;
+  (!@from_frame_out, !@to_frame_out)
+
+let rlottie_view_get_size view =
+  let width_out = allocate float (0.0) in
+  let height_out = allocate float (0.0) in
+  Raw.rlottie_view_get_size view width_out height_out;
+  (!@width_out, !@height_out)
+
+let rlottie_view_render view frame ~width ~height =
+  Raw.rlottie_view_render view frame width height
+
+let rlottie_render data size frame ~width ~height =
+  Raw.rlottie_render data size frame width height
+
+let rlottie_get_info data size =
+  let width_out = allocate float (0.0) in
+  let height_out = allocate float (0.0) in
+  let frame_rate_out = allocate float (0.0) in
+  let frame_count_out = allocate double (0.0) in
+  let result = Raw.rlottie_get_info data size width_out height_out frame_rate_out frame_count_out in
+  (result, !@width_out, !@height_out, !@frame_rate_out, !@frame_count_out)
+
 let rtext_input_get_text text_input =
   let result = Raw.rtext_input_get_text text_input in
   Raven_common.Helpers.text_of_opt result
@@ -178,6 +215,22 @@ let rtable_is_cell_checked table ~row ~column =
 let rtable_set_cell_checked table ~row ~column checked =
   Raw.rtable_set_cell_checked table row column checked
 
+let rtree_table_insert_node tree_table ~parent ~index cells =
+  Raw.rtree_table_insert_node tree_table parent index cells
+
+let rtree_table_move_node tree_table ~node ~parent ~index =
+  Raw.rtree_table_move_node tree_table node parent index
+
+let rtree_table_get_child tree_table ~node ~index =
+  Raw.rtree_table_get_child tree_table node index
+
+let rtree_table_set_node_cell tree_table ~node ~column text =
+  Raw.rtree_table_set_node_cell tree_table node column text
+
+let rtree_table_get_node_cell tree_table ~node ~column =
+  let result = Raw.rtree_table_get_node_cell tree_table node column in
+  Raven_common.Helpers.text_of_opt result
+
 let rdate_picker_set_date date_picker ~year ~month ~day =
   Raw.rdate_picker_set_date date_picker year month day
 
@@ -198,6 +251,31 @@ let rdate_picker_get_text date_picker =
 let rdate_picker_get_time_zone date_picker =
   let result = Raw.rdate_picker_get_time_zone date_picker in
   Raven_common.Helpers.text_of_opt result
+
+let rdate_picker_set_selection date_picker ~start_year ~start_month ~start_day ~end_year ~end_month ~end_day =
+  Raw.rdate_picker_set_selection date_picker start_year start_month start_day end_year end_month end_day
+
+let rdate_picker_get_selection date_picker =
+  let start_year_out = allocate int (0) in
+  let start_month_out = allocate int (0) in
+  let start_day_out = allocate int (0) in
+  let end_year_out = allocate int (0) in
+  let end_month_out = allocate int (0) in
+  let end_day_out = allocate int (0) in
+  let result = Raw.rdate_picker_get_selection date_picker start_year_out start_month_out start_day_out end_year_out end_month_out end_day_out in
+  (result, !@start_year_out, !@start_month_out, !@start_day_out, !@end_year_out, !@end_month_out, !@end_day_out)
+
+let rdate_picker_get_selection_instants date_picker =
+  let start_utc_out = allocate double (0.0) in
+  let end_utc_out = allocate double (0.0) in
+  let result = Raw.rdate_picker_get_selection_instants date_picker start_utc_out end_utc_out in
+  (result, !@start_utc_out, !@end_utc_out)
+
+let rdate_picker_set_selection_limits date_picker ~min_days ~max_days =
+  Raw.rdate_picker_set_selection_limits date_picker min_days max_days
+
+let rdate_picker_add_preset date_picker label ~start_year ~start_month ~start_day ~end_year ~end_month ~end_day =
+  Raw.rdate_picker_add_preset date_picker label start_year start_month start_day end_year end_month end_day
 
 let rtime_picker_set_time time_picker ~hour ~minute ~second =
   Raw.rtime_picker_set_time time_picker hour minute second
@@ -454,6 +532,24 @@ let rsystem_web_view_get_title view =
 
 let rsystem_web_view_get_error view =
   let result = Raw.rsystem_web_view_get_error view in
+  Raven_common.Helpers.text_of_opt result
+
+let rmedia_get_backend_name () =
+  let result = Raw.rmedia_get_backend_name () in
+  Raven_common.Helpers.text_of_opt result
+
+let rmedia_player_get_source player =
+  let result = Raw.rmedia_player_get_source player in
+  Raven_common.Helpers.text_of_opt result
+
+let rmedia_player_get_video_size player =
+  let width_out = allocate int (0) in
+  let height_out = allocate int (0) in
+  let result = Raw.rmedia_player_get_video_size player width_out height_out in
+  (result, !@width_out, !@height_out)
+
+let rmedia_player_get_error player =
+  let result = Raw.rmedia_player_get_error player in
   Raven_common.Helpers.text_of_opt result
 
 let rpdf_document_add_page document ~width ~height =

@@ -43,10 +43,10 @@ class RealHeadersTest(unittest.TestCase):
 
     def test_version_and_counts(self):
         self.assertEqual(self.api.version, "0.3")
-        self.assertEqual(len(self.api.functions), 1646)
-        self.assertEqual(len(self.api.enums), 102)
+        self.assertEqual(len(self.api.functions), 1836)
+        self.assertEqual(len(self.api.enums), 109)
         self.assertEqual(len(self.api.structs), 35)
-        self.assertEqual(len(self.api.callbacks), 105)
+        self.assertEqual(len(self.api.callbacks), 118)
 
     def test_defines_include_enum_derived_counts(self):
         defines = {name: (kind, value) for name, kind, value in self.api.defines}
@@ -99,7 +99,7 @@ class RealHeadersTest(unittest.TestCase):
             total += len(functions)
         skipped = sum(len(spec["functions"]) for spec in cparse.SKIPPED_HEADERS.values())
         self.assertEqual(skipped, 26)
-        self.assertEqual(total, 1672)
+        self.assertEqual(total, 1862)
         self.assertEqual(len(self.api.functions) + skipped, total)
 
 
@@ -1205,7 +1205,7 @@ class RealParserHardeningTest(unittest.TestCase):
             "RWindowFlags", "RModifier", "RPenButton", "RPdfPaint",
             "RPdfTextStyle", "RPdfPrintFlags", "RLanguageFlags", "RSearchFlags",
             "RHeaderButtons", "RDiffFlags", "RNotificationFeature",
-            "RFileDialogFlags", "RShaderFlags",
+            "RFileDialogFlags", "RShaderFlags", "RRichTextStyle",
         }
         self.assertEqual(set(cparse.FLAG_ENUMS), expected)
         self.assertEqual({e.name for e in self.api.enums if e.flags}, expected)

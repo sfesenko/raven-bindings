@@ -7,6 +7,9 @@ let test_set_deterministic enabled =
 let test_is_deterministic () =
   Raw_testing.rtest_is_deterministic ()
 
+let test_set_fake_media duration ~width ~height fps =
+  Raw_testing.rtest_set_fake_media (duration) ~width:(width) ~height:(height) (fps)
+
 let test_get_platform_tag () =
   Raw_testing.rtest_get_platform_tag ()
 

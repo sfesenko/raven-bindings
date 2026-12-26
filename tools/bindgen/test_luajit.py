@@ -422,7 +422,7 @@ class LuajitGeneratorTest(unittest.TestCase):
     def test_pump_manifest_covers_all_callbacks_and_indirect_invokers(self):
         gen_luajit.validate_pumps(self.api)
         callback_functions = set(callback_inventory.callback_taking_functions(self.api))
-        self.assertEqual(len(callback_functions), 135)
+        self.assertEqual(len(callback_functions), 148)
         self.assertEqual(set(luajit_pumps.CALLBACK_PUMPS), callback_functions)
         self.assertEqual(callback_functions - set(gen_luajit.PUMPS), set())
 
@@ -1221,7 +1221,7 @@ end
 
     def test_generated_classes_lua_contains_every_generated_class_and_smoke_registration(self):
         specs = self.generated_map()
-        self.assertEqual(len(specs), 45)
+        self.assertEqual(len(specs), 49)
         path = os.path.join(
             ROOT, "bindings", "luajit", "raven", "generated_classes.lua")
         with open(path, encoding="utf-8") as handle:
@@ -1300,6 +1300,8 @@ end
             ("RChartSliceCallback", "selected"),
             ("RDiffViewLineCallback", "in_gutter"),
             ("RXmlReloadCallback", "ok"),
+            ("RTreeTableExpandCallback", "expanded"),
+            ("RVideoViewFullscreenCallback", "fullscreen"),
         })
         specs = self.generated_map()
         self.assertEqual(specs["Table"]["events"]["sort"]["args"], ["index", "bool"])

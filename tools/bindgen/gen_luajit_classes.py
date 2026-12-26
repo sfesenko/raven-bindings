@@ -56,6 +56,8 @@ CALLBACK_BOOL_PARAMS = {
     ("RChartSliceCallback", "selected"),
     ("RDiffViewLineCallback", "in_gutter"),
     ("RXmlReloadCallback", "ok"),
+    ("RTreeTableExpandCallback", "expanded"),
+    ("RVideoViewFullscreenCallback", "fullscreen"),
 }
 
 # Explicit per-callback return descriptors for the generated object model.
@@ -511,6 +513,12 @@ EVENT_ID_ARGS = {
 PROPERTY_RENAMES = {
     ("CHART", "hovered"): "hovered_index",
     ("CHART", "fill"): "fill_area",
+    ("LOTTIE_VIEW", "name"): "animation_name",
+}
+
+# Event names whose C setter has a generic callback suffix.
+EVENT_RENAMES = {
+    ("LOTTIE_VIEW", "callback"): "event",
 }
 
 # Intentional overrides of inherited class members. Everything else fails
@@ -591,6 +599,10 @@ LUA_RAW_ONLY = {
     'Rwidget_set_touch_callback': 'widget-level input/destroy callback; not a generated class event (raw-only)',
     'Rwindow_set_back_callback': 'window navigation/input callback; handwritten Window class does not expose it (raw-only)',
     'Rwindow_set_drop_callback': 'window navigation/input callback; handwritten Window class does not expose it (raw-only)',
+    'Rdevice_set_restored_callback': 'global device restart callback; outside the class event model (raw-only)',
+    'Rmedia_player_set_event_callback': 'media player event callback; outside the widget class event model (raw-only)',
+    'Rtree_table_set_icon_callback': 'virtual tree table icon callback returns a texture Rid; raw-only outside the class event model',
+    'Rtree_table_set_virtual': 'virtual tree table data model callbacks supply children and text on demand; raw-only by design (use raven.raw)',
     'Rwindow_set_event_hook': 'window navigation/input callback; handwritten Window class does not expose it (raw-only)',
     'Rwindow_set_keyboard_callback': 'window navigation/input callback; handwritten Window class does not expose it (raw-only)',
     'Rxml_register_tag': 'custom XML tag callbacks; raw-only outside the class event model',
@@ -982,6 +994,7 @@ def extract(funcs, base, api):
             name = rest[4:]
             if name.endswith("_callback"):
                 name = name[:-len("_callback")]
+            name = EVENT_RENAMES.get((base, name), name)
             if name in events:
                 raise ValueError(
                     "Lua: duplicate event %s in %s (%s and %s)"

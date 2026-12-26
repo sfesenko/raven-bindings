@@ -47,6 +47,8 @@ module Handle = struct
   let resource_of_rid = Internal.resource_of_rid
   let timer_to_rid = Internal.timer_to_rid
   let timer_of_rid = Internal.timer_of_rid
+  let media_player_to_rid = Internal.media_player_to_rid
+  let media_player_of_rid = Internal.media_player_of_rid
 
   let target_to_rid = function
     | Types.Window_target window -> window_to_rid window

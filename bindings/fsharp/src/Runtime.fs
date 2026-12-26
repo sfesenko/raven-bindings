@@ -152,6 +152,7 @@ module internal Runtime =
         | Shader = 5
         | Resource = 6
         | Timer = 7
+        | MediaPlayer = 8
 
     let mutable private sessionEpoch = 0u
     let mutable private uiThreadId = -1

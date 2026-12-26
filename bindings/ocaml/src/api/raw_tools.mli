@@ -367,6 +367,39 @@ val rnode_graph_get_link_input : rid -> int -> int
 (** Returns: The link that arrives at an input pin, or 0. *)
 val rnode_graph_get_input_link : rid -> int -> int
 
+(** Adds a group: a titled frame behind the nodes, to say what a part
+    of the graph is for. Dragged by its title, it takes along the nodes and
+    the groups that are whole inside it; its corner resizes it. x, y: its
+    top-left corner on the canvas. Returns its number (never that of a
+    node), or 0.
+*)
+val rnode_graph_add_group : rid -> string -> x:float -> y:float -> width:float -> height:float -> int
+
+(** Removes a group; what it holds stays. *)
+val rnode_graph_remove_group : rid -> int -> unit
+
+val rnode_graph_get_group_count : rid -> int
+
+val rnode_graph_get_group : rid -> int -> int
+
+val rnode_graph_set_group_title : rid -> int -> string -> unit
+
+val rnode_graph_get_group_title : rid -> int -> string
+
+(** Moves or resizes a group alone: the nodes stay where they are. *)
+val rnode_graph_set_group_rect : rid -> int -> x:float -> y:float -> width:float -> height:float -> unit
+
+(** Returns (x, y, width, height). *)
+val rnode_graph_get_group_rect : rid -> int -> float * float * float * float
+
+(** Color of the frame and of its title; a negative component restores the color of the look. *)
+val rnode_graph_set_group_color : rid -> int -> r:float -> g:float -> b:float -> unit
+
+val rnode_graph_is_group_selected : rid -> int -> bool
+
+(** The group under a point of the widget (x, y as in the events), the smallest of several, or 0 (a menu for a group). *)
+val rnode_graph_get_group_at : rid -> x:float -> y:float -> int
+
 (** What the middle of the widget shows: a point of the canvas, and how large (1 = one unit per logical unit). *)
 val rnode_graph_set_view : rid -> center_x:float -> center_y:float -> zoom:float -> unit
 
@@ -387,6 +420,15 @@ val rnode_graph_frame_all : rid -> unit
 
 (** R_FALSE hides the grid of dots (shown by default). *)
 val rnode_graph_set_grid_visible : rid -> bool -> unit
+
+(** R_TRUE shows the whole graph, small, in the bottom right corner
+    (Minimap="true" in XML; hidden by default): its nodes in their colors,
+    and a frame around what the widget shows. A press there brings the
+    view, a drag moves it. A graph too small for it does not show it.
+*)
+val rnode_graph_set_minimap : rid -> bool -> unit
+
+val rnode_graph_get_minimap : rid -> bool
 
 (** The pulses of light that run along the links, from output to
     input. By default they run while the pointer is over the graph, and
@@ -431,6 +473,15 @@ val rnode_graph_set_selection_callback : rid -> r_node_graph_item_callback optio
     links: the application decides whether nodes can be deleted.
 *)
 val rnode_graph_set_removed_callback : rid -> r_node_graph_item_callback option -> unit ptr -> unit
+
+(** Called for each group the user moved or resized, when the button is released; the nodes that moved with it are told as usual. *)
+val rnode_graph_set_group_changed_callback : rid -> r_node_graph_item_callback option -> unit ptr -> unit
+
+(** Called when the user deletes a selected group (the Delete key),
+    before it is removed. Without this callback the Delete key leaves the
+    groups.
+*)
+val rnode_graph_set_group_removed_callback : rid -> r_node_graph_item_callback option -> unit ptr -> unit
 
 (** Called when the user double-clicks a node (to open what it stands for). *)
 val rnode_graph_set_activated_callback : rid -> r_node_graph_item_callback option -> unit ptr -> unit

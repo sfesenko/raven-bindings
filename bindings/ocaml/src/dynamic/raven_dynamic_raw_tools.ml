@@ -124,12 +124,25 @@ module Raw = struct
   let rnode_graph_get_link_output = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_link_output" (rid @-> int @-> returning (int))
   let rnode_graph_get_link_input = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_link_input" (rid @-> int @-> returning (int))
   let rnode_graph_get_input_link = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_input_link" (rid @-> int @-> returning (int))
+  let rnode_graph_add_group = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_add_group" (rid @-> string @-> float @-> float @-> float @-> float @-> returning (int))
+  let rnode_graph_remove_group = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_remove_group" (rid @-> int @-> returning (void))
+  let rnode_graph_get_group_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_group_count" (rid @-> returning (int))
+  let rnode_graph_get_group = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_group" (rid @-> int @-> returning (int))
+  let rnode_graph_set_group_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_group_title" (rid @-> int @-> string @-> returning (void))
+  let rnode_graph_get_group_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_group_title" (rid @-> int @-> returning (string_opt))
+  let rnode_graph_set_group_rect = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_group_rect" (rid @-> int @-> float @-> float @-> float @-> float @-> returning (void))
+  let rnode_graph_get_group_rect = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_group_rect" (rid @-> int @-> ptr float @-> ptr float @-> ptr float @-> ptr float @-> returning (void))
+  let rnode_graph_set_group_color = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_group_color" (rid @-> int @-> float @-> float @-> float @-> returning (void))
+  let rnode_graph_is_group_selected = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_is_group_selected" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
+  let rnode_graph_get_group_at = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_group_at" (rid @-> float @-> float @-> returning (int))
   let rnode_graph_set_view = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_view" (rid @-> float @-> float @-> float @-> returning (void))
   let rnode_graph_get_view = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_view" (rid @-> ptr float @-> ptr float @-> ptr float @-> returning (void))
   let rnode_graph_to_canvas = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_to_canvas" (rid @-> float @-> float @-> ptr float @-> ptr float @-> returning (void))
   let rnode_graph_from_canvas = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_from_canvas" (rid @-> float @-> float @-> ptr float @-> ptr float @-> returning (void))
   let rnode_graph_frame_all = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_frame_all" (rid @-> returning (void))
   let rnode_graph_set_grid_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_grid_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rnode_graph_set_minimap = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_minimap" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rnode_graph_get_minimap = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_get_minimap" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rnode_graph_set_flow_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_flow_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rnode_graph_set_read_only = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_read_only" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rnode_graph_set_preset = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_preset" (rid @-> int @-> returning (void))
@@ -145,6 +158,8 @@ module Raw = struct
   let rnode_graph_set_moved_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_moved_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_selection_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_selection_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_removed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_removed_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
+  let rnode_graph_set_group_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_group_changed_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
+  let rnode_graph_set_group_removed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_group_removed_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_activated_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_activated_callback" (rid @-> r_node_graph_item_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_context_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_context_callback" (rid @-> r_node_graph_context_callback @-> ptr void @-> returning (void))
   let rnode_graph_set_canvas_activated_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rnode_graph_set_canvas_activated_callback" (rid @-> r_node_graph_point_callback @-> ptr void @-> returning (void))
@@ -407,6 +422,30 @@ let rnode_graph_set_pin_style graph pin ~property ~value =
 
 let rnode_graph_connect graph ~output_pin ~input_pin =
   Raw.rnode_graph_connect graph output_pin input_pin
+
+let rnode_graph_add_group graph title ~x ~y ~width ~height =
+  Raw.rnode_graph_add_group graph title x y width height
+
+let rnode_graph_get_group_title graph group =
+  let result = Raw.rnode_graph_get_group_title graph group in
+  Raven_common.Helpers.text_of_opt result
+
+let rnode_graph_set_group_rect graph group ~x ~y ~width ~height =
+  Raw.rnode_graph_set_group_rect graph group x y width height
+
+let rnode_graph_get_group_rect graph group =
+  let x_out = allocate float (0.0) in
+  let y_out = allocate float (0.0) in
+  let width_out = allocate float (0.0) in
+  let height_out = allocate float (0.0) in
+  Raw.rnode_graph_get_group_rect graph group x_out y_out width_out height_out;
+  (!@x_out, !@y_out, !@width_out, !@height_out)
+
+let rnode_graph_set_group_color graph group ~r ~g ~b =
+  Raw.rnode_graph_set_group_color graph group r g b
+
+let rnode_graph_get_group_at graph ~x ~y =
+  Raw.rnode_graph_get_group_at graph x y
 
 let rnode_graph_set_view graph ~center_x ~center_y ~zoom =
   Raw.rnode_graph_set_view graph center_x center_y zoom

@@ -503,6 +503,10 @@ typedef enum RWidgetType {
 	R_WIDGET_SYSTEM_WEB_VIEW = 567,
 	R_WIDGET_DIFF_VIEW = 568,
 	R_WIDGET_MERMAID_VIEW = 569,
+	R_WIDGET_TREE_TABLE = 570,
+	R_WIDGET_RICH_TEXT_EDITOR = 571,
+	R_WIDGET_VIDEO_VIEW = 572,
+	R_WIDGET_LOTTIE_VIEW = 573,
 } RWidgetType;
 typedef enum RHAlign {
 	R_HALIGN_FILL = 576,
@@ -671,6 +675,25 @@ typedef enum RSystemWebViewEvent {
 	R_SYSTEM_WEB_VIEW_LOADED = 2963,
 	R_SYSTEM_WEB_VIEW_FAILED = 2964,
 } RSystemWebViewEvent;
+typedef enum RMediaState {
+	R_MEDIA_EMPTY = 3280,
+	R_MEDIA_LOADING = 3281,
+	R_MEDIA_PAUSED = 3282,
+	R_MEDIA_PLAYING = 3283,
+	R_MEDIA_ENDED = 3284,
+	R_MEDIA_ERROR = 3285,
+} RMediaState;
+typedef enum RMediaEvent {
+	R_MEDIA_EVENT_STATE = 3288,
+	R_MEDIA_EVENT_LOADED = 3289,
+	R_MEDIA_EVENT_TIME = 3290,
+	R_MEDIA_EVENT_ENDED = 3291,
+	R_MEDIA_EVENT_ERROR = 3292,
+} RMediaEvent;
+typedef enum RLottieEvent {
+	R_LOTTIE_COMPLETE = 3712,
+	R_LOTTIE_LOOP = 3713,
+} RLottieEvent;
 typedef enum RTableSelectionMode {
 	R_TABLE_SELECTION_SINGLE = 3008,
 	R_TABLE_SELECTION_MULTIPLE = 3009,
@@ -681,6 +704,10 @@ typedef enum RTableColumnKind {
 	R_TABLE_COLUMN_CHECK = 3025,
 	R_TABLE_COLUMN_PROGRESS = 3026,
 } RTableColumnKind;
+typedef enum RDateSelectionMode {
+	R_DATE_SELECTION_SINGLE = 3328,
+	R_DATE_SELECTION_RANGE = 3329,
+} RDateSelectionMode;
 typedef enum RSyntax {
 	R_SYNTAX_NONE = 832,
 	R_SYNTAX_XML = 833,
@@ -716,12 +743,31 @@ typedef enum RToken {
 typedef enum RSearchFlags {
 	R_SEARCH_MATCH_CASE = 1,
 	R_SEARCH_WHOLE_WORD = 2,
+	R_SEARCH_REGEX = 4,
 } RSearchFlags;
 typedef enum RMarkerKind {
 	R_MARKER_ERROR = 848,
 	R_MARKER_WARNING = 849,
 	R_MARKER_INFO = 850,
 } RMarkerKind;
+typedef enum RRichTextStyle {
+	R_RICH_TEXT_BOLD = 1,
+	R_RICH_TEXT_ITALIC = 2,
+	R_RICH_TEXT_UNDERLINE = 4,
+	R_RICH_TEXT_STRIKETHROUGH = 8,
+	R_RICH_TEXT_CODE = 16,
+	R_RICH_TEXT_LINK = 32,
+} RRichTextStyle;
+typedef enum RRichTextBlock {
+	R_RICH_TEXT_PARAGRAPH = 3264,
+	R_RICH_TEXT_HEADING_1 = 3265,
+	R_RICH_TEXT_HEADING_2 = 3266,
+	R_RICH_TEXT_HEADING_3 = 3267,
+	R_RICH_TEXT_BULLET_LIST = 3268,
+	R_RICH_TEXT_NUMBERED_LIST = 3269,
+	R_RICH_TEXT_QUOTE = 3270,
+	R_RICH_TEXT_CODE_BLOCK = 3271,
+} RRichTextBlock;
 typedef enum RHeaderButtons {
 	R_HEADER_NO_BUTTONS = 0,
 	R_HEADER_CLOSE = 1,
@@ -880,6 +926,13 @@ typedef enum RHaptic {
 	R_HAPTIC_WARNING = 3125,
 	R_HAPTIC_ERROR = 3126,
 } RHaptic;
+typedef enum RDeviceRequest {
+	R_DEVICE_REQUEST_OPEN_FILES = 3152,
+	R_DEVICE_REQUEST_SAVE_FILE = 3153,
+	R_DEVICE_REQUEST_SELECT_FOLDER = 3154,
+	R_DEVICE_REQUEST_TAKE_PHOTO = 3155,
+	R_DEVICE_REQUEST_PICK_PHOTOS = 3156,
+} RDeviceRequest;
 typedef enum RMotion {
 	R_MOTION_SNAPPY = 800,
 	R_MOTION_SMOOTH = 801,
@@ -1047,6 +1100,7 @@ typedef void (*RButtonClickedCallback)(Rid button, void* user_data);
 typedef void (*RCheckboxChangedCallback)(Rid checkbox, int checked, void* user_data);
 typedef void (*RSliderChangedCallback)(Rid slider, float value, void* user_data);
 typedef void (*RImageFinishedCallback)(Rid image, void* user_data);
+typedef void (*RLottieCallback)(Rid view, RLottieEvent event, void* user_data);
 typedef void (*RTextChangedCallback)(Rid text_input, const char* text, void* user_data);
 typedef void (*RSpinBoxChangedCallback)(Rid spin_box, double value, void* user_data);
 typedef void (*RComboBoxChangedCallback)(Rid combo_box, int index, void* user_data);
@@ -1067,7 +1121,14 @@ typedef int (*RTableCellColorCallback)(Rid table, int row, int column, float* r,
 typedef void (*RTableEventCallback)(Rid table, int row, void* user_data);
 typedef void (*RTableSortCallback)(Rid table, int column, int descending, void* user_data);
 typedef int (*RTableCellEditedCallback)(Rid table, int row, int column, const char* text, void* user_data);
+typedef void (*RTreeTableExpandCallback)(Rid tree_table, int node, int expanded, void* user_data);
+typedef int (*RTreeTableChildCountCallback)(Rid tree_table, int node, void* user_data);
+typedef int (*RTreeTableChildCallback)(Rid tree_table, int parent, int index, void* user_data);
+typedef int (*RTreeTableHasChildrenCallback)(Rid tree_table, int node, void* user_data);
+typedef const char* (*RTreeTableNodeTextCallback)(Rid tree_table, int node, int column, void* user_data);
+typedef Rid (*RTreeTableNodeIconCallback)(Rid tree_table, int node, void* user_data);
 typedef void (*RDateChangedCallback)(Rid date_picker, int year, int month, int day, void* user_data);
+typedef void (*RDateSelectionCallback)(Rid date_picker, int start_year, int start_month, int start_day, int end_year, int end_month, int end_day, void* user_data);
 typedef void (*RTimeChangedCallback)(Rid time_picker, int hour, int minute, int second, void* user_data);
 typedef void (*RToastCallback)(Rid toast, void* user_data);
 typedef void (*RBreadcrumbCallback)(Rid breadcrumb, int index, void* user_data);
@@ -1086,10 +1147,14 @@ typedef void (*RMapViewCallback)(Rid map, double latitude, double longitude, dou
 typedef void (*RSystemWebViewResultCallback)(Rid view, const char* result, const char* error, void* user_data);
 typedef void (*RSystemWebViewMessageCallback)(Rid view, const char* message, void* user_data);
 typedef void (*RSystemWebViewEventCallback)(Rid view, RSystemWebViewEvent event, void* user_data);
+typedef void (*RMediaEventCallback)(Rid player, RMediaEvent event, void* user_data);
+typedef void (*RVideoViewFullscreenCallback)(Rid view, int fullscreen, void* user_data);
 typedef void (*RTextEditorZoomCallback)(Rid editor, float zoom, void* user_data);
 typedef void (*RCompletionCallback)(Rid editor, const char* prefix, void* user_data);
 typedef const char* (*RTextEditorHoverCallback)(Rid editor, int line, int column, void* user_data);
 typedef void (*RTextEditorChangedCallback)(Rid editor, void* user_data);
+typedef void (*RRichTextChangedCallback)(Rid editor, void* user_data);
+typedef void (*RRichTextLinkCallback)(Rid editor, const char* url, void* user_data);
 typedef void (*RTrayClickedCallback)(Rid tray, RMouseButton button, void* user_data);
 typedef int (*RDockCloseCallback)(Rid area, Rid panel, void* user_data);
 typedef Rid (*RDockFloatWindowCallback)(Rid area, Rid panel, Rid window, Rid floating_area, void* user_data);
@@ -1112,6 +1177,7 @@ typedef void (*RNotificationClickedCallback)(void* user_data);
 typedef void (*RNotificationCallback)(const char* tag, RNotificationEvent event, const char* action, void* user_data);
 typedef void (*RPermissionCallback)(RPermission permission, RPermissionStatus status, void* user_data);
 typedef void (*RDeviceCallback)(RDeviceResult result, const RPickedFile* files, int count, void* user_data);
+typedef void (*RDeviceRestoredCallback)(RDeviceRequest request, RDeviceResult result, const RPickedFile* files, int count, void* user_data);
 typedef void (*RViewportDrawCallback)(const RViewportDrawInfo* info, void* user_data);
 typedef void (*RViewportResizeCallback)(Rid viewport, int width, int height, void* user_data);
 typedef void (*RPaintCallback)(Rid widget, RPainter* painter, float width, float height, void* user_data);
@@ -1563,6 +1629,8 @@ void Rwindow_get_frame_stats(Rid window, RFrameStats* stats);
 Rid Rwindow_create(const char* title, int width, int height, Ruint flags);
 void Rwindow_destroy(Rid window);
 int Rwindow_is_valid(Rid window);
+int Rwindow_get_count(void);
+Rid Rwindow_get_at(int index);
 void Rwindow_set_content(Rid window, Rid widget);
 Rid Rwindow_get_content(Rid window);
 void Rwindow_set_title(Rid window, const char* title);
@@ -1915,6 +1983,8 @@ void Rlabel_set_markdown(Rid label, int enabled);
 int Rlabel_get_markdown(Rid label);
 void Rlabel_set_mermaid(Rid label, int enabled);
 int Rlabel_get_mermaid(Rid label);
+void Rlabel_set_code_copy(Rid label, int enabled);
+int Rlabel_get_code_copy(Rid label);
 void Rlabel_set_link_callback(Rid label, RLabelLinkCallback callback, void* user_data);
 const char* Rlabel_get_plain_text(Rid label);
 void Rlabel_set_selectable(Rid label, int selectable);
@@ -1961,6 +2031,36 @@ int Rimage_get_frame(Rid image);
 void Rimage_set_loop_count(Rid image, int count);
 int Rimage_get_loop_count(Rid image);
 void Rimage_set_finished_callback(Rid image, RImageFinishedCallback callback, void* user_data);
+Rid Rlottie_view_create(void);
+int Rlottie_view_load_file(Rid view, const char* path);
+int Rlottie_view_load_data(Rid view, const void* data, size_t size);
+int Rlottie_view_is_loaded(Rid view);
+const char* Rlottie_view_get_error(Rid view);
+const char* Rlottie_view_get_name(Rid view);
+void Rlottie_view_play(Rid view);
+void Rlottie_view_pause(Rid view);
+void Rlottie_view_stop(Rid view);
+int Rlottie_view_is_playing(Rid view);
+void Rlottie_view_set_autoplay(Rid view, int autoplay);
+void Rlottie_view_set_frame(Rid view, double frame);
+double Rlottie_view_get_frame(Rid view);
+void Rlottie_view_set_progress(Rid view, double progress);
+double Rlottie_view_get_progress(Rid view);
+void Rlottie_view_set_loop(Rid view, int loop);
+int Rlottie_view_get_loop(Rid view);
+void Rlottie_view_set_speed(Rid view, float speed);
+float Rlottie_view_get_speed(Rid view);
+void Rlottie_view_set_segment(Rid view, double from_frame, double to_frame);
+void Rlottie_view_get_segment(Rid view, double* from_frame, double* to_frame);
+double Rlottie_view_get_frame_count(Rid view);
+float Rlottie_view_get_frame_rate(Rid view);
+double Rlottie_view_get_duration(Rid view);
+void Rlottie_view_get_size(Rid view, float* width, float* height);
+void Rlottie_view_set_stretch(Rid view, RStretch stretch);
+void Rlottie_view_set_callback(Rid view, RLottieCallback callback, void* user_data);
+uint8_t* Rlottie_view_render(Rid view, double frame, int width, int height);
+uint8_t* Rlottie_render(const void* data, size_t size, double frame, int width, int height);
+int Rlottie_get_info(const void* data, size_t size, float* width, float* height, float* frame_rate, double* frame_count);
 void Rtext_input_set_text(Rid text_input, const char* text);
 const char* Rtext_input_get_text(Rid text_input);
 void Rtext_input_set_placeholder(Rid text_input, const char* text);
@@ -2166,6 +2266,37 @@ void Rtable_set_column_kind(Rid table, int column, RTableColumnKind kind);
 RTableColumnKind Rtable_get_column_kind(Rid table, int column);
 int Rtable_is_cell_checked(Rid table, int row, int column);
 void Rtable_set_cell_checked(Rid table, int row, int column, int checked);
+int Rtree_table_add_node(Rid tree_table, int parent, const char* cells);
+int Rtree_table_insert_node(Rid tree_table, int parent, int index, const char* cells);
+void Rtree_table_remove_node(Rid tree_table, int node);
+int Rtree_table_move_node(Rid tree_table, int node, int parent, int index);
+int Rtree_table_is_node_valid(Rid tree_table, int node);
+int Rtree_table_get_node_count(Rid tree_table);
+int Rtree_table_get_parent(Rid tree_table, int node);
+int Rtree_table_get_child_count(Rid tree_table, int node);
+int Rtree_table_get_child(Rid tree_table, int node, int index);
+int Rtree_table_get_depth(Rid tree_table, int node);
+void Rtree_table_set_node_cell(Rid tree_table, int node, int column, const char* text);
+const char* Rtree_table_get_node_cell(Rid tree_table, int node, int column);
+void Rtree_table_set_node_icon(Rid tree_table, int node, Rid texture);
+Rid Rtree_table_get_node_icon(Rid tree_table, int node);
+void Rtree_table_set_node_has_children(Rid tree_table, int node, int has_children);
+void Rtree_table_set_expanded(Rid tree_table, int node, int expanded);
+int Rtree_table_is_expanded(Rid tree_table, int node);
+void Rtree_table_expand_all(Rid tree_table, int node);
+void Rtree_table_collapse_all(Rid tree_table, int node);
+int Rtree_table_get_row_node(Rid tree_table, int row);
+int Rtree_table_get_node_row(Rid tree_table, int node);
+void Rtree_table_reveal_node(Rid tree_table, int node);
+void Rtree_table_select_node(Rid tree_table, int node);
+int Rtree_table_get_selected_node(Rid tree_table);
+void Rtree_table_set_expanded_callback(Rid tree_table, RTreeTableExpandCallback callback, void* user_data);
+void Rtree_table_set_virtual(Rid tree_table, RTreeTableChildCountCallback child_count, RTreeTableChildCallback child, RTreeTableHasChildrenCallback has_children, RTreeTableNodeTextCallback cell_text, void* user_data);
+void Rtree_table_set_icon_callback(Rid tree_table, RTreeTableNodeIconCallback callback, void* user_data);
+void Rtree_table_refresh(Rid tree_table, int node);
+void Rtree_table_set_guide_lines(Rid tree_table, int visible);
+int Rtree_table_get_guide_lines(Rid tree_table);
+void Rtree_table_set_type_search(Rid tree_table, int enabled);
 void Rdate_picker_set_date(Rid date_picker, int year, int month, int day);
 void Rdate_picker_get_date(Rid date_picker, int* year, int* month, int* day);
 void Rdate_picker_set_range(Rid date_picker, int min_year, int min_month, int min_day, int max_year, int max_month, int max_day);
@@ -2179,6 +2310,20 @@ void Rdate_picker_set_time_zone(Rid date_picker, const char* zone);
 const char* Rdate_picker_get_time_zone(Rid date_picker);
 void Rdate_picker_set_instant(Rid date_picker, double utc);
 double Rdate_picker_get_instant(Rid date_picker);
+void Rdate_picker_set_selection_mode(Rid date_picker, RDateSelectionMode mode);
+RDateSelectionMode Rdate_picker_get_selection_mode(Rid date_picker);
+void Rdate_picker_set_selection(Rid date_picker, int start_year, int start_month, int start_day, int end_year, int end_month, int end_day);
+int Rdate_picker_get_selection(Rid date_picker, int* start_year, int* start_month, int* start_day, int* end_year, int* end_month, int* end_day);
+void Rdate_picker_clear_selection(Rid date_picker);
+int Rdate_picker_get_selection_instants(Rid date_picker, double* start_utc, double* end_utc);
+void Rdate_picker_set_selection_callback(Rid date_picker, RDateSelectionCallback callback, void* user_data);
+void Rdate_picker_set_month_count(Rid date_picker, int months);
+int Rdate_picker_get_month_count(Rid date_picker);
+void Rdate_picker_set_selection_limits(Rid date_picker, int min_days, int max_days);
+void Rdate_picker_set_placeholder(Rid date_picker, const char* text);
+void Rdate_picker_add_preset(Rid date_picker, const char* label, int start_year, int start_month, int start_day, int end_year, int end_month, int end_day);
+void Rdate_picker_clear_presets(Rid date_picker);
+int Rdate_picker_get_preset_count(Rid date_picker);
 void Rtime_picker_set_time(Rid time_picker, int hour, int minute, int second);
 void Rtime_picker_get_time(Rid time_picker, int* hour, int* minute, int* second);
 void Rtime_picker_set_seconds_visible(Rid time_picker, int visible);
@@ -2417,6 +2562,52 @@ void Rsystem_web_view_run_javascript(Rid view, const char* script, RSystemWebVie
 void Rsystem_web_view_set_message_callback(Rid view, RSystemWebViewMessageCallback callback, void* user_data);
 void Rsystem_web_view_set_event_callback(Rid view, RSystemWebViewEventCallback callback, void* user_data);
 void* Rsystem_web_view_get_native_handle(Rid view);
+int Rmedia_is_supported(void);
+const char* Rmedia_get_backend_name(void);
+Rid Rmedia_player_create(void);
+void Rmedia_player_destroy(Rid player);
+int Rmedia_player_is_valid(Rid player);
+int Rmedia_player_load_file(Rid player, const char* path);
+int Rmedia_player_load_url(Rid player, const char* url);
+void Rmedia_player_close(Rid player);
+const char* Rmedia_player_get_source(Rid player);
+void Rmedia_player_play(Rid player);
+void Rmedia_player_pause(Rid player);
+void Rmedia_player_stop(Rid player);
+void Rmedia_player_seek(Rid player, double seconds);
+RMediaState Rmedia_player_get_state(Rid player);
+double Rmedia_player_get_position(Rid player);
+double Rmedia_player_get_duration(Rid player);
+int Rmedia_player_get_video_size(Rid player, int* width, int* height);
+int Rmedia_player_has_audio(Rid player);
+const char* Rmedia_player_get_error(Rid player);
+void Rmedia_player_set_volume(Rid player, float volume);
+float Rmedia_player_get_volume(Rid player);
+void Rmedia_player_set_muted(Rid player, int muted);
+int Rmedia_player_is_muted(Rid player);
+void Rmedia_player_set_loop(Rid player, int loop);
+int Rmedia_player_get_loop(Rid player);
+void Rmedia_player_set_rate(Rid player, float rate);
+float Rmedia_player_get_rate(Rid player);
+Rid Rmedia_player_get_texture(Rid player);
+int Rmedia_player_get_frame_count(Rid player);
+void Rmedia_player_set_event_callback(Rid player, RMediaEventCallback callback, void* user_data);
+Rid Rsound_play(const char* path, float volume);
+void Rsound_stop_all(void);
+Rid Rvideo_view_create(void);
+Rid Rvideo_view_get_player(Rid view);
+int Rvideo_view_load_file(Rid view, const char* path);
+int Rvideo_view_load_url(Rid view, const char* url);
+void Rvideo_view_set_autoplay(Rid view, int autoplay);
+int Rvideo_view_get_autoplay(Rid view);
+void Rvideo_view_set_stretch(Rid view, RStretch stretch);
+RStretch Rvideo_view_get_stretch(Rid view);
+void Rvideo_view_set_controls(Rid view, int shown);
+int Rvideo_view_get_controls(Rid view);
+int Rvideo_view_are_controls_visible(Rid view);
+void Rvideo_view_set_fullscreen_callback(Rid view, RVideoViewFullscreenCallback callback, void* user_data);
+void Rvideo_view_set_fullscreen(Rid view, int fullscreen);
+int Rvideo_view_is_fullscreen(Rid view);
 Rid Rpdf_document_create(void);
 void Rpdf_document_delete(Rid document);
 void Rpdf_document_set_title(Rid document, const char* title);
@@ -2519,6 +2710,7 @@ void Rtext_editor_set_hover_callback(Rid editor, RTextEditorHoverCallback callba
 void Rtext_editor_set_search(Rid editor, const char* query, Ruint flags);
 const char* Rtext_editor_get_search(Rid editor);
 Ruint Rtext_editor_get_search_flags(Rid editor);
+const char* Rtext_editor_get_search_error(Rid editor);
 int Rtext_editor_find_next(Rid editor);
 int Rtext_editor_find_previous(Rid editor);
 int Rtext_editor_get_match_count(Rid editor);
@@ -2535,6 +2727,52 @@ void Rtheme_set_token_color(RToken token, float r, float g, float b, float a);
 void Rtheme_get_token_color(RToken token, float* r, float* g, float* b, float* a);
 void Rtheme_clear_token_colors(void);
 void Rtext_editor_set_changed_callback(Rid editor, RTextEditorChangedCallback callback, void* user_data);
+Rid Rrich_text_editor_create(void);
+void Rrich_text_editor_set_markdown(Rid editor, const char* markdown);
+const char* Rrich_text_editor_get_markdown(Rid editor);
+void Rrich_text_editor_set_html(Rid editor, const char* html);
+const char* Rrich_text_editor_get_html(Rid editor);
+void Rrich_text_editor_set_text(Rid editor, const char* text);
+const char* Rrich_text_editor_get_text(Rid editor);
+void Rrich_text_editor_insert_text(Rid editor, const char* text);
+void Rrich_text_editor_insert_html(Rid editor, const char* html);
+void Rrich_text_editor_insert_markdown(Rid editor, const char* markdown);
+int Rrich_text_editor_get_paragraph_count(Rid editor);
+const char* Rrich_text_editor_get_paragraph_text(Rid editor, int paragraph);
+RRichTextBlock Rrich_text_editor_get_paragraph_block(Rid editor, int paragraph);
+int Rrich_text_editor_get_paragraph_indent(Rid editor, int paragraph);
+Ruint Rrich_text_editor_get_style_at(Rid editor, int paragraph, int offset);
+void Rrich_text_editor_set_selection(Rid editor, int anchor_paragraph, int anchor_offset, int caret_paragraph, int caret_offset);
+void Rrich_text_editor_get_selection(Rid editor, int* anchor_paragraph, int* anchor_offset, int* caret_paragraph, int* caret_offset);
+void Rrich_text_editor_select_all(Rid editor);
+const char* Rrich_text_editor_get_selected_text(Rid editor);
+void Rrich_text_editor_set_style(Rid editor, Ruint style, int enabled);
+void Rrich_text_editor_toggle_style(Rid editor, Ruint style);
+Ruint Rrich_text_editor_get_style(Rid editor);
+void Rrich_text_editor_set_block(Rid editor, RRichTextBlock block);
+RRichTextBlock Rrich_text_editor_get_block(Rid editor);
+void Rrich_text_editor_indent(Rid editor, int levels);
+void Rrich_text_editor_set_link(Rid editor, const char* url);
+const char* Rrich_text_editor_get_link(Rid editor);
+void Rrich_text_editor_edit_link(Rid editor);
+int Rrich_text_editor_undo(Rid editor);
+int Rrich_text_editor_redo(Rid editor);
+int Rrich_text_editor_can_undo(Rid editor);
+int Rrich_text_editor_can_redo(Rid editor);
+void Rrich_text_editor_clear_history(Rid editor);
+void Rrich_text_editor_set_read_only(Rid editor, int read_only);
+int Rrich_text_editor_is_read_only(Rid editor);
+void Rrich_text_editor_set_placeholder(Rid editor, const char* text);
+void Rrich_text_editor_set_toolbar(Rid editor, int visible);
+int Rrich_text_editor_get_toolbar(Rid editor);
+void Rrich_text_editor_set_markdown_shortcuts(Rid editor, int enabled);
+void Rrich_text_editor_set_spell_check(Rid editor, int enabled);
+void Rrich_text_editor_set_spell_language(Rid editor, const char* language);
+void Rrich_text_editor_set_font(Rid editor, Rid font, float size);
+void Rrich_text_editor_scroll_to_caret(Rid editor);
+void Rrich_text_editor_set_changed_callback(Rid editor, RRichTextChangedCallback callback, void* user_data);
+void Rrich_text_editor_set_selection_callback(Rid editor, RRichTextChangedCallback callback, void* user_data);
+void Rrich_text_editor_set_link_callback(Rid editor, RRichTextLinkCallback callback, void* user_data);
 Rid Rheader_bar_create(const char* title);
 void Rheader_bar_set_title(Rid bar, const char* title);
 void Rheader_bar_set_buttons(Rid bar, Ruint buttons);
@@ -2713,12 +2951,25 @@ int Rnode_graph_get_link(Rid graph, int index);
 int Rnode_graph_get_link_output(Rid graph, int link);
 int Rnode_graph_get_link_input(Rid graph, int link);
 int Rnode_graph_get_input_link(Rid graph, int input_pin);
+int Rnode_graph_add_group(Rid graph, const char* title, float x, float y, float width, float height);
+void Rnode_graph_remove_group(Rid graph, int group);
+int Rnode_graph_get_group_count(Rid graph);
+int Rnode_graph_get_group(Rid graph, int index);
+void Rnode_graph_set_group_title(Rid graph, int group, const char* title);
+const char* Rnode_graph_get_group_title(Rid graph, int group);
+void Rnode_graph_set_group_rect(Rid graph, int group, float x, float y, float width, float height);
+void Rnode_graph_get_group_rect(Rid graph, int group, float* x, float* y, float* width, float* height);
+void Rnode_graph_set_group_color(Rid graph, int group, float r, float g, float b);
+int Rnode_graph_is_group_selected(Rid graph, int group);
+int Rnode_graph_get_group_at(Rid graph, float x, float y);
 void Rnode_graph_set_view(Rid graph, float center_x, float center_y, float zoom);
 void Rnode_graph_get_view(Rid graph, float* center_x, float* center_y, float* zoom);
 void Rnode_graph_to_canvas(Rid graph, float x, float y, float* canvas_x, float* canvas_y);
 void Rnode_graph_from_canvas(Rid graph, float canvas_x, float canvas_y, float* x, float* y);
 void Rnode_graph_frame_all(Rid graph);
 void Rnode_graph_set_grid_visible(Rid graph, int visible);
+void Rnode_graph_set_minimap(Rid graph, int visible);
+int Rnode_graph_get_minimap(Rid graph);
 void Rnode_graph_set_flow_visible(Rid graph, int visible);
 void Rnode_graph_set_read_only(Rid graph, int read_only);
 void Rnode_graph_set_preset(Rid graph, RVisualPreset preset);
@@ -2734,6 +2985,8 @@ void Rnode_graph_set_unlinked_callback(Rid graph, RNodeGraphItemCallback callbac
 void Rnode_graph_set_moved_callback(Rid graph, RNodeGraphItemCallback callback, void* user_data);
 void Rnode_graph_set_selection_callback(Rid graph, RNodeGraphItemCallback callback, void* user_data);
 void Rnode_graph_set_removed_callback(Rid graph, RNodeGraphItemCallback callback, void* user_data);
+void Rnode_graph_set_group_changed_callback(Rid graph, RNodeGraphItemCallback callback, void* user_data);
+void Rnode_graph_set_group_removed_callback(Rid graph, RNodeGraphItemCallback callback, void* user_data);
 void Rnode_graph_set_activated_callback(Rid graph, RNodeGraphItemCallback callback, void* user_data);
 void Rnode_graph_set_context_callback(Rid graph, RNodeGraphContextCallback callback, void* user_data);
 void Rnode_graph_set_canvas_activated_callback(Rid graph, RNodeGraphPointCallback callback, void* user_data);
@@ -2910,6 +3163,7 @@ void Rphoto_pick(int max_count, RDeviceCallback callback, void* user_data);
 int Rhaptic_is_supported(void);
 int Rhaptic_play(RHaptic haptic);
 void Rshare_show(const RShareDesc* desc, RDeviceCallback callback, void* user_data);
+void Rdevice_set_restored_callback(RDeviceRestoredCallback callback, void* user_data);
 void Rviewport_set_texture(Rid viewport, Rid texture);
 void Rviewport_set_stretch(Rid viewport, RStretch stretch);
 void Rviewport_set_flip_y(Rid viewport, int flip);
@@ -3098,8 +3352,10 @@ void Rhost_inject_focus(Rid window, int focused);
 void Rhost_inject_close(Rid window);
 void Rhost_permission_answer(RPermission permission, RPermissionStatus status);
 void Rhost_service_complete(Ruint request, RDeviceResult result, const RPickedFile* files, int count);
+void Rhost_service_restored(RHostService service, RDeviceResult result, const RPickedFile* files, int count);
 void Rtest_set_deterministic(int enabled);
 int Rtest_is_deterministic(void);
+void Rtest_set_fake_media(double duration, int width, int height, double fps);
 const char* Rtest_get_platform_tag(void);
 Rid Rtest_find(Rid scope, const char* path);
 int Rtest_click(Rid widget);
@@ -4529,6 +4785,10 @@ local enums = {
 			R_WIDGET_SYSTEM_WEB_VIEW = 567,
 			R_WIDGET_DIFF_VIEW = 568,
 			R_WIDGET_MERMAID_VIEW = 569,
+			R_WIDGET_TREE_TABLE = 570,
+			R_WIDGET_RICH_TEXT_EDITOR = 571,
+			R_WIDGET_VIDEO_VIEW = 572,
+			R_WIDGET_LOTTIE_VIEW = 573,
 		},
 		aliases = {
 			["vbox"] = 512,
@@ -4589,6 +4849,10 @@ local enums = {
 			["system_web_view"] = 567,
 			["diff_view"] = 568,
 			["mermaid_view"] = 569,
+			["tree_table"] = 570,
+			["rich_text_editor"] = 571,
+			["video_view"] = 572,
+			["lottie_view"] = 573,
 		},
 		names = {
 			[512] = "vbox",
@@ -4649,6 +4913,10 @@ local enums = {
 			[567] = "system_web_view",
 			[568] = "diff_view",
 			[569] = "mermaid_view",
+			[570] = "tree_table",
+			[571] = "rich_text_editor",
+			[572] = "video_view",
+			[573] = "lottie_view",
 		},
 	},
 	RHAlign = {
@@ -5206,6 +5474,69 @@ local enums = {
 			[2964] = "failed",
 		},
 	},
+	RMediaState = {
+		values = {
+			R_MEDIA_EMPTY = 3280,
+			R_MEDIA_LOADING = 3281,
+			R_MEDIA_PAUSED = 3282,
+			R_MEDIA_PLAYING = 3283,
+			R_MEDIA_ENDED = 3284,
+			R_MEDIA_ERROR = 3285,
+		},
+		aliases = {
+			["empty"] = 3280,
+			["loading"] = 3281,
+			["paused"] = 3282,
+			["playing"] = 3283,
+			["ended"] = 3284,
+			["error"] = 3285,
+		},
+		names = {
+			[3280] = "empty",
+			[3281] = "loading",
+			[3282] = "paused",
+			[3283] = "playing",
+			[3284] = "ended",
+			[3285] = "error",
+		},
+	},
+	RMediaEvent = {
+		values = {
+			R_MEDIA_EVENT_STATE = 3288,
+			R_MEDIA_EVENT_LOADED = 3289,
+			R_MEDIA_EVENT_TIME = 3290,
+			R_MEDIA_EVENT_ENDED = 3291,
+			R_MEDIA_EVENT_ERROR = 3292,
+		},
+		aliases = {
+			["state"] = 3288,
+			["loaded"] = 3289,
+			["time"] = 3290,
+			["ended"] = 3291,
+			["error"] = 3292,
+		},
+		names = {
+			[3288] = "state",
+			[3289] = "loaded",
+			[3290] = "time",
+			[3291] = "ended",
+			[3292] = "error",
+		},
+	},
+	RLottieEvent = {
+		values = {
+			R_LOTTIE_COMPLETE = 3712,
+			R_LOTTIE_LOOP = 3713,
+		},
+		aliases = {
+			["complete"] = 3712,
+			["loop"] = 3713,
+		},
+		names = {
+			[3712] = "complete",
+			[3713] = "loop",
+		},
+	},
 	RTableSelectionMode = {
 		values = {
 			R_TABLE_SELECTION_SINGLE = 3008,
@@ -5238,6 +5569,20 @@ local enums = {
 			[3024] = "text",
 			[3025] = "check",
 			[3026] = "progress",
+		},
+	},
+	RDateSelectionMode = {
+		values = {
+			R_DATE_SELECTION_SINGLE = 3328,
+			R_DATE_SELECTION_RANGE = 3329,
+		},
+		aliases = {
+			["single"] = 3328,
+			["range"] = 3329,
+		},
+		names = {
+			[3328] = "single",
+			[3329] = "range",
 		},
 	},
 	RSyntax = {
@@ -5346,14 +5691,17 @@ local enums = {
 		values = {
 			R_SEARCH_MATCH_CASE = 1,
 			R_SEARCH_WHOLE_WORD = 2,
+			R_SEARCH_REGEX = 4,
 		},
 		aliases = {
 			["match_case"] = 1,
 			["whole_word"] = 2,
+			["regex"] = 4,
 		},
 		names = {
 			[1] = "match_case",
 			[2] = "whole_word",
+			[4] = "regex",
 		},
 	},
 	RMarkerKind = {
@@ -5371,6 +5719,64 @@ local enums = {
 			[848] = "error",
 			[849] = "warning",
 			[850] = "info",
+		},
+	},
+	RRichTextStyle = {
+		values = {
+			R_RICH_TEXT_BOLD = 1,
+			R_RICH_TEXT_ITALIC = 2,
+			R_RICH_TEXT_UNDERLINE = 4,
+			R_RICH_TEXT_STRIKETHROUGH = 8,
+			R_RICH_TEXT_CODE = 16,
+			R_RICH_TEXT_LINK = 32,
+		},
+		aliases = {
+			["bold"] = 1,
+			["italic"] = 2,
+			["underline"] = 4,
+			["strikethrough"] = 8,
+			["code"] = 16,
+			["link"] = 32,
+		},
+		names = {
+			[1] = "bold",
+			[2] = "italic",
+			[4] = "underline",
+			[8] = "strikethrough",
+			[16] = "code",
+			[32] = "link",
+		},
+	},
+	RRichTextBlock = {
+		values = {
+			R_RICH_TEXT_PARAGRAPH = 3264,
+			R_RICH_TEXT_HEADING_1 = 3265,
+			R_RICH_TEXT_HEADING_2 = 3266,
+			R_RICH_TEXT_HEADING_3 = 3267,
+			R_RICH_TEXT_BULLET_LIST = 3268,
+			R_RICH_TEXT_NUMBERED_LIST = 3269,
+			R_RICH_TEXT_QUOTE = 3270,
+			R_RICH_TEXT_CODE_BLOCK = 3271,
+		},
+		aliases = {
+			["paragraph"] = 3264,
+			["heading_1"] = 3265,
+			["heading_2"] = 3266,
+			["heading_3"] = 3267,
+			["bullet_list"] = 3268,
+			["numbered_list"] = 3269,
+			["quote"] = 3270,
+			["code_block"] = 3271,
+		},
+		names = {
+			[3264] = "paragraph",
+			[3265] = "heading_1",
+			[3266] = "heading_2",
+			[3267] = "heading_3",
+			[3268] = "bullet_list",
+			[3269] = "numbered_list",
+			[3270] = "quote",
+			[3271] = "code_block",
 		},
 	},
 	RHeaderButtons = {
@@ -5897,6 +6303,29 @@ local enums = {
 			[3126] = "error",
 		},
 	},
+	RDeviceRequest = {
+		values = {
+			R_DEVICE_REQUEST_OPEN_FILES = 3152,
+			R_DEVICE_REQUEST_SAVE_FILE = 3153,
+			R_DEVICE_REQUEST_SELECT_FOLDER = 3154,
+			R_DEVICE_REQUEST_TAKE_PHOTO = 3155,
+			R_DEVICE_REQUEST_PICK_PHOTOS = 3156,
+		},
+		aliases = {
+			["open_files"] = 3152,
+			["save_file"] = 3153,
+			["select_folder"] = 3154,
+			["take_photo"] = 3155,
+			["pick_photos"] = 3156,
+		},
+		names = {
+			[3152] = "open_files",
+			[3153] = "save_file",
+			[3154] = "select_folder",
+			[3155] = "take_photo",
+			[3156] = "pick_photos",
+		},
+	},
 	RMotion = {
 		values = {
 			R_MOTION_SNAPPY = 800,
@@ -6228,7 +6657,7 @@ local enums = {
 
 -- the functions that may call back into Lua: never compiled (see above)
 local pumps = {}
-for _, name in ipairs({ "Raction_bind", "Raction_bind_with_parameters", "Raction_fire", "Raction_set_default_handler", "Rblock_editor_set_changed_callback", "Rblock_editor_set_clicked_callback", "Rblock_editor_set_context_callback", "Rbreadcrumb_set_clicked_callback", "Rbutton_set_clicked_callback", "Rbutton_set_text", "Rcamera_take_photo", "Rcarousel_next", "Rcarousel_prev", "Rcarousel_set_page", "Rcarousel_set_page_changed_callback", "Rchart_set_cell_clicked_callback", "Rchart_set_slice_clicked_callback", "Rcheckbox_set_changed_callback", "Rcolor_picker_set_changed_callback", "Rcolor_picker_set_compact", "Rcolor_picker_set_popup", "Rcombo_box_clear_items", "Rcombo_box_set_changed_callback", "Rcombo_box_set_editable", "Rcombo_box_set_open", "Rcombo_box_set_searchable", "Rcombo_box_set_text_changed_callback", "Rcustom_set_measure_callback", "Rcustom_set_paint_callback", "Rdate_picker_set_changed_callback", "Rdate_picker_set_open", "Rdialog_close", "Rdialog_open", "Rdialog_run", "Rdiff_view_set_line_clicked_callback", "Rdock_area_add_panel", "Rdock_area_close_panel", "Rdock_area_dock_panel", "Rdock_area_float_panel", "Rdock_area_hide_panel", "Rdock_area_load_layout", "Rdock_area_move_panel", "Rdock_area_open_panel", "Rdock_area_save_layout", "Rdock_area_set_changed_callback", "Rdock_area_set_close_callback", "Rdock_area_set_float_window", "Rdock_area_show_panel", "Rdrag_begin", "Rdrag_begin_external", "Rdrag_cancel", "Rdraw_frame", "Rerror_set_callback", "Rexpander_set_changed_callback", "Rexpander_set_expanded", "Rfile_browser_select", "Rfile_browser_set_accepted_callback", "Rfile_browser_set_cancelled_callback", "Rfile_browser_set_directory", "Rfile_browser_set_filters", "Rfile_browser_set_selection_changed_callback", "Rfile_dialog_open", "Rfile_dialog_save", "Rfile_dialog_select_folder", "Rfile_export_async", "Rfile_open_async", "Rfile_save_async", "Rfile_select_folder_async", "Rhost_inject_close", "Rhost_inject_composition", "Rhost_inject_focus", "Rhost_inject_key", "Rhost_inject_mouse_button", "Rhost_inject_mouse_leave", "Rhost_inject_mouse_move", "Rhost_inject_mouse_wheel", "Rhost_inject_text", "Rhost_set_system_dark", "Rhost_window_set_insets", "Rhost_window_set_size", "Rimage_set_finished_callback", "Rinit", "Rinit_ex", "Rinject_app_event", "Risland_expand_for", "Risland_set_changed_callback", "Risland_set_expanded", "Risland_set_notch", "Rlabel_set_link_callback", "Rlabel_set_selectable", "Rlist_view_get_item_text", "Rlist_view_scroll_to_item", "Rlist_view_set_activated_callback", "Rlist_view_set_item_color_callback", "Rlist_view_set_selection_changed_callback", "Rlist_view_set_virtual_items", "Rlocale_clear", "Rlocale_load_csv", "Rlocale_load_csv_from_memory", "Rlocale_set_changed_callback", "Rlocale_set_fallback_language", "Rlocale_set_language", "Rlocale_set_text", "Rmap_view_animate_to", "Rmap_view_set_marker_clicked_callback", "Rmap_view_set_tile_callback", "Rmap_view_set_tile_cancel_callback", "Rmap_view_set_view_changed_callback", "Rmenu_item_set_clicked_callback", "Rmenu_open", "Rmermaid_view_save_png", "Rmessage_box", "Rnode_graph_clear", "Rnode_graph_frame_all", "Rnode_graph_get_node_size", "Rnode_graph_get_pin_position", "Rnode_graph_remove_node", "Rnode_graph_set_activated_callback", "Rnode_graph_set_canvas_activated_callback", "Rnode_graph_set_connect_callback", "Rnode_graph_set_context_callback", "Rnode_graph_set_linked_callback", "Rnode_graph_set_moved_callback", "Rnode_graph_set_node_content", "Rnode_graph_set_pin_clicked_callback", "Rnode_graph_set_removed_callback", "Rnode_graph_set_selection_callback", "Rnode_graph_set_unlinked_callback", "Rnode_graph_set_wire_dropped_callback", "Rnotification_set_callback", "Rnotification_set_clicked_callback", "Rnotification_set_fallback", "Rnotification_show", "Rnotification_show_desc", "Rpagination_set_changed_callback", "Rparallel_for", "Rpdf_document_draw_window", "Rpdf_document_print", "Rpdf_print", "Rpdf_print_file", "Rpdf_view_print", "Rpdf_view_set_page_changed_callback", "Rpermission_request", "Rphoto_pick", "Rplot_set_drag_line_callback", "Rplot_set_series_toggled_callback", "Rplot_set_view_changed_callback", "Rpoll_events", "Rpopup_close", "Rpopup_open", "Rrating_set_changed_callback", "Rscript_check", "Rscript_check_file", "Rscript_load", "Rscript_load_file", "Rscript_reset", "Rscript_set_diagnostic_callback", "Rscript_set_log_callback", "Rscroll_box_scroll_to_end", "Rscroll_box_set_offset", "Rset_app_event_callback", "Rset_device_reset_callback", "Rset_frame_callback", "Rset_ui_scale", "Rshare_show", "Rshutdown", "Rslider_set_changed_callback", "Rspin_box_set_changed_callback", "Rswitcher_set_index", "Rsystem_web_view_run_javascript", "Rsystem_web_view_set_event_callback", "Rsystem_web_view_set_message_callback", "Rtab_view_add_tab", "Rtab_view_set_active", "Rtab_view_set_changed_callback", "Rtab_view_set_close_callback", "Rtab_view_show_tab", "Rtable_clear_columns", "Rtable_clear_rows", "Rtable_edit_cell", "Rtable_end_edit", "Rtable_get_cell", "Rtable_get_column_width", "Rtable_is_cell_checked", "Rtable_remove_row", "Rtable_scroll_to_row", "Rtable_set_activated_callback", "Rtable_set_cell_color_callback", "Rtable_set_cell_edited_callback", "Rtable_set_column_kind", "Rtable_set_selection_changed_callback", "Rtable_set_sort_callback", "Rtable_set_virtual_rows", "Rtable_sort", "Rtask_post", "Rtask_run_async", "Rtest_click", "Rtest_click_at", "Rtest_double_click", "Rtest_drag", "Rtest_drag_to", "Rtest_dump_tree", "Rtest_expect_golden", "Rtest_get_text", "Rtest_hover", "Rtest_hover_at", "Rtest_is_checked", "Rtest_is_shown", "Rtest_key", "Rtest_pump", "Rtest_right_click", "Rtest_run_script", "Rtest_save_png", "Rtest_save_tree", "Rtest_scroll", "Rtest_settle", "Rtest_swipe", "Rtest_tap", "Rtest_type_text", "Rtext_editor_add_cursor", "Rtext_editor_add_next_occurrence", "Rtext_editor_add_selection", "Rtext_editor_find_next", "Rtext_editor_find_previous", "Rtext_editor_insert_text", "Rtext_editor_redo", "Rtext_editor_replace", "Rtext_editor_replace_all", "Rtext_editor_scroll_to_line", "Rtext_editor_select_all_occurrences", "Rtext_editor_select_match", "Rtext_editor_set_changed_callback", "Rtext_editor_set_completion", "Rtext_editor_set_completion_callback", "Rtext_editor_set_hover_callback", "Rtext_editor_set_language", "Rtext_editor_set_markdown", "Rtext_editor_set_syntax", "Rtext_editor_set_zoom", "Rtext_editor_set_zoom_callback", "Rtext_editor_show_completions", "Rtext_editor_show_find", "Rtext_editor_undo", "Rtext_input_set_changed_callback", "Rtext_input_set_committed_callback", "Rtexture_wait", "Rtile_view_set_activated_callback", "Rtile_view_set_context_callback", "Rtile_view_set_drag_data_callback", "Rtile_view_set_drag_out_callback", "Rtile_view_set_items", "Rtile_view_set_section_toggled_callback", "Rtile_view_set_sections", "Rtile_view_set_selection_changed_callback", "Rtime_picker_set_changed_callback", "Rtimeline_clear", "Rtimeline_set_activated_callback", "Rtimeline_set_changed_callback", "Rtimeline_set_removed_callback", "Rtimeline_set_selection_callback", "Rtimeline_set_time_callback", "Rtimer_create", "Rtoast_clear", "Rtoast_hide", "Rtoast_set_action_callback", "Rtoast_show", "Rtoast_show_kind", "Rtray_set_clicked_callback", "Rtree_item_destroy", "Rtree_view_clear_items", "Rtree_view_set_activated_callback", "Rtree_view_set_context_callback", "Rtree_view_set_selection_changed_callback", "Rviewport_get_pixel_size", "Rviewport_set_draw_callback", "Rviewport_set_native", "Rviewport_set_resize_callback", "Rwait_events", "Rwait_frame", "Rwidget_add_child", "Rwidget_clear_children", "Rwidget_create_from_xml", "Rwidget_create_from_xml_file", "Rwidget_destroy", "Rwidget_focus", "Rwidget_get_desired_size", "Rwidget_get_rect", "Rwidget_hit_test", "Rwidget_insert_child", "Rwidget_pick", "Rwidget_remove_child", "Rwidget_scroll_into_view", "Rwidget_set_accessible_action", "Rwidget_set_attribute", "Rwidget_set_destroy_callback", "Rwidget_set_drop_callback", "Rwidget_set_enabled", "Rwidget_set_event_callback", "Rwidget_set_focusable", "Rwidget_set_gesture_callback", "Rwidget_set_pen_callback", "Rwidget_set_text_key", "Rwidget_set_touch_callback", "Rwidget_set_visibility", "Rwindow_advance_touch", "Rwindow_begin_move", "Rwindow_begin_resize", "Rwindow_capture", "Rwindow_clear_focus", "Rwindow_close", "Rwindow_close_popups", "Rwindow_create", "Rwindow_create_from_xml", "Rwindow_create_from_xml_file", "Rwindow_destroy", "Rwindow_focus", "Rwindow_hide", "Rwindow_inject_back", "Rwindow_inject_composition", "Rwindow_inject_drag", "Rwindow_inject_drag_end", "Rwindow_inject_drop", "Rwindow_inject_key", "Rwindow_inject_mouse_button", "Rwindow_inject_mouse_move", "Rwindow_inject_mouse_wheel", "Rwindow_inject_pen", "Rwindow_inject_text", "Rwindow_inject_touch", "Rwindow_inject_trackpad_gesture", "Rwindow_inject_trackpad_scroll", "Rwindow_inject_trackpad_scroll_end", "Rwindow_maximize", "Rwindow_minimize", "Rwindow_replace_text_input", "Rwindow_restore", "Rwindow_restore_state", "Rwindow_save_state", "Rwindow_set_back_callback", "Rwindow_set_close_callback", "Rwindow_set_content", "Rwindow_set_drop_callback", "Rwindow_set_event_hook", "Rwindow_set_inspector", "Rwindow_set_island", "Rwindow_set_keyboard_callback", "Rwindow_set_picture_in_picture", "Rwindow_set_picture_in_picture_layout", "Rwindow_set_remember", "Rwindow_set_resize_callback", "Rwindow_set_size", "Rwindow_show", "Rxml_check_files", "Rxml_document_create_widget", "Rxml_document_create_window", "Rxml_document_load", "Rxml_document_parse", "Rxml_register_tag", "Rxml_register_widgets", "Rxml_register_widgets_from_file", "Rxml_set_base_path", "Rxml_set_live_reload", "Rxml_set_reload_callback" }) do
+for _, name in ipairs({ "Raction_bind", "Raction_bind_with_parameters", "Raction_fire", "Raction_set_default_handler", "Rblock_editor_set_changed_callback", "Rblock_editor_set_clicked_callback", "Rblock_editor_set_context_callback", "Rbreadcrumb_set_clicked_callback", "Rbutton_set_clicked_callback", "Rbutton_set_text", "Rcamera_take_photo", "Rcarousel_next", "Rcarousel_prev", "Rcarousel_set_page", "Rcarousel_set_page_changed_callback", "Rchart_set_cell_clicked_callback", "Rchart_set_slice_clicked_callback", "Rcheckbox_set_changed_callback", "Rcolor_picker_set_changed_callback", "Rcolor_picker_set_compact", "Rcolor_picker_set_popup", "Rcombo_box_clear_items", "Rcombo_box_set_changed_callback", "Rcombo_box_set_editable", "Rcombo_box_set_open", "Rcombo_box_set_searchable", "Rcombo_box_set_text_changed_callback", "Rcustom_set_measure_callback", "Rcustom_set_paint_callback", "Rdate_picker_set_changed_callback", "Rdate_picker_set_open", "Rdate_picker_set_selection", "Rdate_picker_set_selection_callback", "Rdate_picker_set_selection_mode", "Rdevice_set_restored_callback", "Rdialog_close", "Rdialog_open", "Rdialog_run", "Rdiff_view_set_line_clicked_callback", "Rdock_area_add_panel", "Rdock_area_close_panel", "Rdock_area_dock_panel", "Rdock_area_float_panel", "Rdock_area_hide_panel", "Rdock_area_load_layout", "Rdock_area_move_panel", "Rdock_area_open_panel", "Rdock_area_save_layout", "Rdock_area_set_changed_callback", "Rdock_area_set_close_callback", "Rdock_area_set_float_window", "Rdock_area_show_panel", "Rdrag_begin", "Rdrag_begin_external", "Rdrag_cancel", "Rdraw_frame", "Rerror_set_callback", "Rexpander_set_changed_callback", "Rexpander_set_expanded", "Rfile_browser_select", "Rfile_browser_set_accepted_callback", "Rfile_browser_set_cancelled_callback", "Rfile_browser_set_directory", "Rfile_browser_set_filters", "Rfile_browser_set_selection_changed_callback", "Rfile_dialog_open", "Rfile_dialog_save", "Rfile_dialog_select_folder", "Rfile_export_async", "Rfile_open_async", "Rfile_save_async", "Rfile_select_folder_async", "Rhost_inject_close", "Rhost_inject_composition", "Rhost_inject_focus", "Rhost_inject_key", "Rhost_inject_mouse_button", "Rhost_inject_mouse_leave", "Rhost_inject_mouse_move", "Rhost_inject_mouse_wheel", "Rhost_inject_text", "Rhost_set_system_dark", "Rhost_window_set_insets", "Rhost_window_set_size", "Rimage_set_finished_callback", "Rinit", "Rinit_ex", "Rinject_app_event", "Risland_expand_for", "Risland_set_changed_callback", "Risland_set_expanded", "Risland_set_notch", "Rlabel_set_link_callback", "Rlabel_set_selectable", "Rlist_view_get_item_text", "Rlist_view_scroll_to_item", "Rlist_view_set_activated_callback", "Rlist_view_set_item_color_callback", "Rlist_view_set_selection_changed_callback", "Rlist_view_set_virtual_items", "Rlocale_clear", "Rlocale_load_csv", "Rlocale_load_csv_from_memory", "Rlocale_set_changed_callback", "Rlocale_set_fallback_language", "Rlocale_set_language", "Rlocale_set_text", "Rlottie_view_set_callback", "Rmap_view_animate_to", "Rmap_view_set_marker_clicked_callback", "Rmap_view_set_tile_callback", "Rmap_view_set_tile_cancel_callback", "Rmap_view_set_view_changed_callback", "Rmedia_player_close", "Rmedia_player_load_file", "Rmedia_player_load_url", "Rmedia_player_pause", "Rmedia_player_play", "Rmedia_player_seek", "Rmedia_player_set_event_callback", "Rmedia_player_set_muted", "Rmedia_player_set_volume", "Rmedia_player_stop", "Rmenu_item_set_clicked_callback", "Rmenu_open", "Rmermaid_view_save_png", "Rmessage_box", "Rnode_graph_clear", "Rnode_graph_frame_all", "Rnode_graph_get_node_size", "Rnode_graph_get_pin_position", "Rnode_graph_remove_node", "Rnode_graph_set_activated_callback", "Rnode_graph_set_canvas_activated_callback", "Rnode_graph_set_connect_callback", "Rnode_graph_set_context_callback", "Rnode_graph_set_group_changed_callback", "Rnode_graph_set_group_removed_callback", "Rnode_graph_set_linked_callback", "Rnode_graph_set_minimap", "Rnode_graph_set_moved_callback", "Rnode_graph_set_node_content", "Rnode_graph_set_pin_clicked_callback", "Rnode_graph_set_removed_callback", "Rnode_graph_set_selection_callback", "Rnode_graph_set_unlinked_callback", "Rnode_graph_set_wire_dropped_callback", "Rnotification_set_callback", "Rnotification_set_clicked_callback", "Rnotification_set_fallback", "Rnotification_show", "Rnotification_show_desc", "Rpagination_set_changed_callback", "Rparallel_for", "Rpdf_document_draw_window", "Rpdf_document_print", "Rpdf_print", "Rpdf_print_file", "Rpdf_view_print", "Rpdf_view_set_page_changed_callback", "Rpermission_request", "Rphoto_pick", "Rplot_set_drag_line_callback", "Rplot_set_series_toggled_callback", "Rplot_set_view_changed_callback", "Rpoll_events", "Rpopup_close", "Rpopup_open", "Rrating_set_changed_callback", "Rrich_text_editor_indent", "Rrich_text_editor_insert_html", "Rrich_text_editor_insert_markdown", "Rrich_text_editor_insert_text", "Rrich_text_editor_redo", "Rrich_text_editor_select_all", "Rrich_text_editor_set_block", "Rrich_text_editor_set_changed_callback", "Rrich_text_editor_set_html", "Rrich_text_editor_set_link", "Rrich_text_editor_set_link_callback", "Rrich_text_editor_set_markdown", "Rrich_text_editor_set_selection", "Rrich_text_editor_set_selection_callback", "Rrich_text_editor_set_style", "Rrich_text_editor_set_text", "Rrich_text_editor_toggle_style", "Rrich_text_editor_undo", "Rscript_check", "Rscript_check_file", "Rscript_load", "Rscript_load_file", "Rscript_reset", "Rscript_set_diagnostic_callback", "Rscript_set_log_callback", "Rscroll_box_scroll_to_end", "Rscroll_box_set_offset", "Rset_app_event_callback", "Rset_device_reset_callback", "Rset_frame_callback", "Rset_ui_scale", "Rshare_show", "Rshutdown", "Rslider_set_changed_callback", "Rsound_play", "Rspin_box_set_changed_callback", "Rswitcher_set_index", "Rsystem_web_view_run_javascript", "Rsystem_web_view_set_event_callback", "Rsystem_web_view_set_message_callback", "Rtab_view_add_tab", "Rtab_view_set_active", "Rtab_view_set_changed_callback", "Rtab_view_set_close_callback", "Rtab_view_show_tab", "Rtable_clear_columns", "Rtable_clear_rows", "Rtable_edit_cell", "Rtable_end_edit", "Rtable_get_cell", "Rtable_get_column_width", "Rtable_is_cell_checked", "Rtable_remove_row", "Rtable_scroll_to_row", "Rtable_set_activated_callback", "Rtable_set_cell_color_callback", "Rtable_set_cell_edited_callback", "Rtable_set_column_kind", "Rtable_set_selection_changed_callback", "Rtable_set_sort_callback", "Rtable_set_virtual_rows", "Rtable_sort", "Rtask_post", "Rtask_run_async", "Rtest_click", "Rtest_click_at", "Rtest_double_click", "Rtest_drag", "Rtest_drag_to", "Rtest_dump_tree", "Rtest_expect_golden", "Rtest_get_text", "Rtest_hover", "Rtest_hover_at", "Rtest_is_checked", "Rtest_is_shown", "Rtest_key", "Rtest_pump", "Rtest_right_click", "Rtest_run_script", "Rtest_save_png", "Rtest_save_tree", "Rtest_scroll", "Rtest_settle", "Rtest_swipe", "Rtest_tap", "Rtest_type_text", "Rtext_editor_add_cursor", "Rtext_editor_add_next_occurrence", "Rtext_editor_add_selection", "Rtext_editor_find_next", "Rtext_editor_find_previous", "Rtext_editor_insert_text", "Rtext_editor_redo", "Rtext_editor_replace", "Rtext_editor_replace_all", "Rtext_editor_scroll_to_line", "Rtext_editor_select_all_occurrences", "Rtext_editor_select_match", "Rtext_editor_set_changed_callback", "Rtext_editor_set_completion", "Rtext_editor_set_completion_callback", "Rtext_editor_set_hover_callback", "Rtext_editor_set_language", "Rtext_editor_set_markdown", "Rtext_editor_set_syntax", "Rtext_editor_set_zoom", "Rtext_editor_set_zoom_callback", "Rtext_editor_show_completions", "Rtext_editor_show_find", "Rtext_editor_undo", "Rtext_input_set_changed_callback", "Rtext_input_set_committed_callback", "Rtexture_wait", "Rtile_view_set_activated_callback", "Rtile_view_set_context_callback", "Rtile_view_set_drag_data_callback", "Rtile_view_set_drag_out_callback", "Rtile_view_set_items", "Rtile_view_set_section_toggled_callback", "Rtile_view_set_sections", "Rtile_view_set_selection_changed_callback", "Rtime_picker_set_changed_callback", "Rtimeline_clear", "Rtimeline_set_activated_callback", "Rtimeline_set_changed_callback", "Rtimeline_set_removed_callback", "Rtimeline_set_selection_callback", "Rtimeline_set_time_callback", "Rtimer_create", "Rtoast_clear", "Rtoast_hide", "Rtoast_set_action_callback", "Rtoast_show", "Rtoast_show_kind", "Rtray_set_clicked_callback", "Rtree_item_destroy", "Rtree_table_collapse_all", "Rtree_table_expand_all", "Rtree_table_get_child", "Rtree_table_get_child_count", "Rtree_table_get_depth", "Rtree_table_get_node_cell", "Rtree_table_get_node_icon", "Rtree_table_get_node_row", "Rtree_table_get_parent", "Rtree_table_get_row_node", "Rtree_table_get_selected_node", "Rtree_table_is_node_valid", "Rtree_table_move_node", "Rtree_table_refresh", "Rtree_table_remove_node", "Rtree_table_reveal_node", "Rtree_table_select_node", "Rtree_table_set_expanded", "Rtree_table_set_expanded_callback", "Rtree_table_set_icon_callback", "Rtree_table_set_virtual", "Rtree_view_clear_items", "Rtree_view_set_activated_callback", "Rtree_view_set_context_callback", "Rtree_view_set_selection_changed_callback", "Rvideo_view_load_file", "Rvideo_view_load_url", "Rvideo_view_set_autoplay", "Rvideo_view_set_controls", "Rvideo_view_set_fullscreen", "Rvideo_view_set_fullscreen_callback", "Rviewport_get_pixel_size", "Rviewport_set_draw_callback", "Rviewport_set_native", "Rviewport_set_resize_callback", "Rwait_events", "Rwait_frame", "Rwidget_add_child", "Rwidget_clear_children", "Rwidget_create_from_xml", "Rwidget_create_from_xml_file", "Rwidget_destroy", "Rwidget_focus", "Rwidget_get_desired_size", "Rwidget_get_rect", "Rwidget_hit_test", "Rwidget_insert_child", "Rwidget_pick", "Rwidget_remove_child", "Rwidget_scroll_into_view", "Rwidget_set_accessible_action", "Rwidget_set_attribute", "Rwidget_set_destroy_callback", "Rwidget_set_drop_callback", "Rwidget_set_enabled", "Rwidget_set_event_callback", "Rwidget_set_focusable", "Rwidget_set_gesture_callback", "Rwidget_set_pen_callback", "Rwidget_set_text_key", "Rwidget_set_touch_callback", "Rwidget_set_visibility", "Rwindow_advance_touch", "Rwindow_begin_move", "Rwindow_begin_resize", "Rwindow_capture", "Rwindow_clear_focus", "Rwindow_close", "Rwindow_close_popups", "Rwindow_create", "Rwindow_create_from_xml", "Rwindow_create_from_xml_file", "Rwindow_destroy", "Rwindow_focus", "Rwindow_hide", "Rwindow_inject_back", "Rwindow_inject_composition", "Rwindow_inject_drag", "Rwindow_inject_drag_end", "Rwindow_inject_drop", "Rwindow_inject_key", "Rwindow_inject_mouse_button", "Rwindow_inject_mouse_move", "Rwindow_inject_mouse_wheel", "Rwindow_inject_pen", "Rwindow_inject_text", "Rwindow_inject_touch", "Rwindow_inject_trackpad_gesture", "Rwindow_inject_trackpad_scroll", "Rwindow_inject_trackpad_scroll_end", "Rwindow_maximize", "Rwindow_minimize", "Rwindow_replace_text_input", "Rwindow_restore", "Rwindow_restore_state", "Rwindow_save_state", "Rwindow_set_back_callback", "Rwindow_set_close_callback", "Rwindow_set_content", "Rwindow_set_drop_callback", "Rwindow_set_event_hook", "Rwindow_set_inspector", "Rwindow_set_island", "Rwindow_set_keyboard_callback", "Rwindow_set_picture_in_picture", "Rwindow_set_picture_in_picture_layout", "Rwindow_set_remember", "Rwindow_set_resize_callback", "Rwindow_set_size", "Rwindow_show", "Rxml_check_files", "Rxml_document_create_widget", "Rxml_document_create_window", "Rxml_document_load", "Rxml_document_parse", "Rxml_register_tag", "Rxml_register_widgets", "Rxml_register_widgets_from_file", "Rxml_set_base_path", "Rxml_set_live_reload", "Rxml_set_reload_callback" }) do
 	local ok, fn = pcall(function() return library[name] end)
 	if not ok or fn == nil then
 		error("Raven: the loaded libraven is missing or older: " .. name

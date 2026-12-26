@@ -29,6 +29,9 @@ type resource
 (** A timer handle. *)
 type timer
 
+(** A media player handle. *)
+type media_player
+
 (** A window or a widget, for the APIs that accept either ([Widget.find],
     the test functions and an XML node that became a window). *)
 type target =
@@ -61,6 +64,9 @@ val hash_resource : resource -> int
 
 val equal_timer : timer -> timer -> bool
 val hash_timer : timer -> int
+
+val equal_media_player : media_player -> media_player -> bool
+val hash_media_player : media_player -> int
 
 module Backend : sig
   type t =
@@ -697,6 +703,10 @@ module Widget_type : sig
     | System_web_view
     | Diff_view
     | Mermaid_view
+    | Tree_table
+    | Rich_text_editor
+    | Video_view
+    | Lottie_view
     | Unknown of int
   val of_int : int -> t
   val to_int : t -> int
@@ -1007,6 +1017,40 @@ module System_web_view_event : sig
   val to_int : t -> int
 end
 
+module Media_state : sig
+  type t =
+    | Empty
+    | Loading
+    | Paused
+    | Playing
+    | Ended
+    | Error
+    | Unknown of int
+  val of_int : int -> t
+  val to_int : t -> int
+end
+
+module Media_event : sig
+  type t =
+    | State
+    | Loaded
+    | Time
+    | Ended
+    | Error
+    | Unknown of int
+  val of_int : int -> t
+  val to_int : t -> int
+end
+
+module Lottie_event : sig
+  type t =
+    | Complete
+    | Loop
+    | Unknown of int
+  val of_int : int -> t
+  val to_int : t -> int
+end
+
 module Table_selection_mode : sig
   type t =
     | Single
@@ -1022,6 +1066,15 @@ module Table_column_kind : sig
     | Text
     | Check
     | Progress
+    | Unknown of int
+  val of_int : int -> t
+  val to_int : t -> int
+end
+
+module Date_selection_mode : sig
+  type t =
+    | Single
+    | Range
     | Unknown of int
   val of_int : int -> t
   val to_int : t -> int
@@ -1080,6 +1133,7 @@ module Search_flags : sig
   type t
   val match_case : t
   val whole_word : t
+  val regex : t
   val ( + ) : t -> t -> t
   val of_int : int -> t
   val to_int : t -> int
@@ -1090,6 +1144,35 @@ module Marker_kind : sig
     | Error
     | Warning
     | Info
+    | Unknown of int
+  val of_int : int -> t
+  val to_int : t -> int
+end
+
+(** RRichTextStyle: a bitmask. Combine two values with [( + )]. *)
+module Rich_text_style : sig
+  type t
+  val bold : t
+  val italic : t
+  val underline : t
+  val strikethrough : t
+  val code : t
+  val link : t
+  val ( + ) : t -> t -> t
+  val of_int : int -> t
+  val to_int : t -> int
+end
+
+module Rich_text_block : sig
+  type t =
+    | Paragraph
+    | Heading_1
+    | Heading_2
+    | Heading_3
+    | Bullet_list
+    | Numbered_list
+    | Quote
+    | Code_block
     | Unknown of int
   val of_int : int -> t
   val to_int : t -> int
@@ -1377,6 +1460,18 @@ module Haptic : sig
     | Success
     | Warning
     | Error
+    | Unknown of int
+  val of_int : int -> t
+  val to_int : t -> int
+end
+
+module Device_request : sig
+  type t =
+    | Open_files
+    | Save_file
+    | Select_folder
+    | Take_photo
+    | Pick_photos
     | Unknown of int
   val of_int : int -> t
   val to_int : t -> int

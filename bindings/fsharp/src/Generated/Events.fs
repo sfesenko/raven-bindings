@@ -864,6 +864,26 @@ module DatePicker =
             EventTokens.attach datePicker "changed|Rdate_picker_set_changed_callback" token subscription
             subscription :> IDisposable
 
+    /// Called once per range the user chooses in the calendar or with a preset.
+    let onSelectionChanged (datePicker: Raven.Types.Widget) (handler: int -> int -> int -> int -> int -> int -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "DatePicker.onSelectionChanged"
+        if not datePicker.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.DateSelectionCallback(fun _date_picker start_year start_month start_day end_year end_month end_day _user_data ->
+                    Runtime.protect "datepicker selectionChanged" (fun () -> handler (start_year) (start_month) (start_day) (end_year) (end_month) (end_day)))
+            let token = callback :> obj
+            Raven.Raw.Rdate_picker_set_selection_callback(datePicker.Value, callback, 0n)
+            EventTokens.rebind datePicker "selectionChanged|Rdate_picker_set_selection_callback" token
+            let subscription = Subscription.CreateForHandle(datePicker.Packed, token, fun () ->
+                if EventTokens.isCurrent datePicker "selectionChanged|Rdate_picker_set_selection_callback" token then
+                    if datePicker.IsCurrent then
+                        Raven.Raw.Rdate_picker_set_selection_callback(datePicker.Value, null, 0n)
+                    EventTokens.remove datePicker "selectionChanged|Rdate_picker_set_selection_callback" token |> ignore)
+            EventTokens.attach datePicker "selectionChanged|Rdate_picker_set_selection_callback" token subscription
+            subscription :> IDisposable
+
 module TimePicker =
 
     /// Called when the user changes the time.
@@ -2143,6 +2163,46 @@ module NodeGraph =
             EventTokens.attach nodeGraph "wireDropped|Rnode_graph_set_wire_dropped_callback" token subscription
             subscription :> IDisposable
 
+    /// Called for each group the user moved or resized.
+    let onGroupChanged (graph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "NodeGraph.onGroupChanged"
+        if not graph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
+                    Runtime.protect "nodegraph groupChanged" (fun () -> handler (item)))
+            let token = callback :> obj
+            Raven.Raw.Rnode_graph_set_group_changed_callback(graph.Value, callback, 0n)
+            EventTokens.rebind graph "groupChanged|Rnode_graph_set_group_changed_callback" token
+            let subscription = Subscription.CreateForHandle(graph.Packed, token, fun () ->
+                if EventTokens.isCurrent graph "groupChanged|Rnode_graph_set_group_changed_callback" token then
+                    if graph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_group_changed_callback(graph.Value, null, 0n)
+                    EventTokens.remove graph "groupChanged|Rnode_graph_set_group_changed_callback" token |> ignore)
+            EventTokens.attach graph "groupChanged|Rnode_graph_set_group_changed_callback" token subscription
+            subscription :> IDisposable
+
+    /// Called when the user deletes a selected group, before it is removed.
+    let onGroupRemoved (graph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "NodeGraph.onGroupRemoved"
+        if not graph.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.NodeGraphItemCallback(fun _graph item _user_data ->
+                    Runtime.protect "nodegraph groupRemoved" (fun () -> handler (item)))
+            let token = callback :> obj
+            Raven.Raw.Rnode_graph_set_group_removed_callback(graph.Value, callback, 0n)
+            EventTokens.rebind graph "groupRemoved|Rnode_graph_set_group_removed_callback" token
+            let subscription = Subscription.CreateForHandle(graph.Packed, token, fun () ->
+                if EventTokens.isCurrent graph "groupRemoved|Rnode_graph_set_group_removed_callback" token then
+                    if graph.IsCurrent then
+                        Raven.Raw.Rnode_graph_set_group_removed_callback(graph.Value, null, 0n)
+                    EventTokens.remove graph "groupRemoved|Rnode_graph_set_group_removed_callback" token |> ignore)
+            EventTokens.attach graph "groupRemoved|Rnode_graph_set_group_removed_callback" token subscription
+            subscription :> IDisposable
+
 module TextEditorEvents =
 
     /// Called after each change made by the user or by TextEditor.insertText.
@@ -2818,4 +2878,132 @@ module WidgetEvents =
                         Raven.Raw.Rwidget_set_destroy_callback(widget.Value, null, 0n)
                     EventTokens.remove widget "destroy|Rwidget_set_destroy_callback" token |> ignore)
             EventTokens.attach widget "destroy|Rwidget_set_destroy_callback" token subscription
+            subscription :> IDisposable
+
+module LottieView =
+
+    /// Called when the animation completes its segment or loops.
+    let onEvent (view: Raven.Types.Widget) (handler: Raven.Types.LottieEvent -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "LottieView.onEvent"
+        if not view.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.LottieCallback(fun _view event _user_data ->
+                    Runtime.protect "lottieview event" (fun () -> handler (enum<Raven.Types.LottieEvent> (int event))))
+            let token = callback :> obj
+            Raven.Raw.Rlottie_view_set_callback(view.Value, callback, 0n)
+            EventTokens.rebind view "event|Rlottie_view_set_callback" token
+            let subscription = Subscription.CreateForHandle(view.Packed, token, fun () ->
+                if EventTokens.isCurrent view "event|Rlottie_view_set_callback" token then
+                    if view.IsCurrent then
+                        Raven.Raw.Rlottie_view_set_callback(view.Value, null, 0n)
+                    EventTokens.remove view "event|Rlottie_view_set_callback" token |> ignore)
+            EventTokens.attach view "event|Rlottie_view_set_callback" token subscription
+            subscription :> IDisposable
+
+module RichTextEditor =
+
+    /// Called after each change of the document.
+    let onChanged (editor: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "RichTextEditor.onChanged"
+        if not editor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.RichTextChangedCallback(fun _editor _user_data ->
+                    Runtime.protect "richtexteditor changed" (fun () -> handler ()))
+            let token = callback :> obj
+            Raven.Raw.Rrich_text_editor_set_changed_callback(editor.Value, callback, 0n)
+            EventTokens.rebind editor "changed|Rrich_text_editor_set_changed_callback" token
+            let subscription = Subscription.CreateForHandle(editor.Packed, token, fun () ->
+                if EventTokens.isCurrent editor "changed|Rrich_text_editor_set_changed_callback" token then
+                    if editor.IsCurrent then
+                        Raven.Raw.Rrich_text_editor_set_changed_callback(editor.Value, null, 0n)
+                    EventTokens.remove editor "changed|Rrich_text_editor_set_changed_callback" token |> ignore)
+            EventTokens.attach editor "changed|Rrich_text_editor_set_changed_callback" token subscription
+            subscription :> IDisposable
+
+    /// Called when the selection or caret moves.
+    let onSelectionChanged (editor: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "RichTextEditor.onSelectionChanged"
+        if not editor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.RichTextChangedCallback(fun _editor _user_data ->
+                    Runtime.protect "richtexteditor selectionChanged" (fun () -> handler ()))
+            let token = callback :> obj
+            Raven.Raw.Rrich_text_editor_set_selection_callback(editor.Value, callback, 0n)
+            EventTokens.rebind editor "selectionChanged|Rrich_text_editor_set_selection_callback" token
+            let subscription = Subscription.CreateForHandle(editor.Packed, token, fun () ->
+                if EventTokens.isCurrent editor "selectionChanged|Rrich_text_editor_set_selection_callback" token then
+                    if editor.IsCurrent then
+                        Raven.Raw.Rrich_text_editor_set_selection_callback(editor.Value, null, 0n)
+                    EventTokens.remove editor "selectionChanged|Rrich_text_editor_set_selection_callback" token |> ignore)
+            EventTokens.attach editor "selectionChanged|Rrich_text_editor_set_selection_callback" token subscription
+            subscription :> IDisposable
+
+    /// Called when a link is followed.
+    let onLink (editor: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "RichTextEditor.onLink"
+        if not editor.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.RichTextLinkCallback(fun _editor url _user_data ->
+                    Runtime.protect "richtexteditor link" (fun () -> handler (Runtime.text url)))
+            let token = callback :> obj
+            Raven.Raw.Rrich_text_editor_set_link_callback(editor.Value, callback, 0n)
+            EventTokens.rebind editor "link|Rrich_text_editor_set_link_callback" token
+            let subscription = Subscription.CreateForHandle(editor.Packed, token, fun () ->
+                if EventTokens.isCurrent editor "link|Rrich_text_editor_set_link_callback" token then
+                    if editor.IsCurrent then
+                        Raven.Raw.Rrich_text_editor_set_link_callback(editor.Value, null, 0n)
+                    EventTokens.remove editor "link|Rrich_text_editor_set_link_callback" token |> ignore)
+            EventTokens.attach editor "link|Rrich_text_editor_set_link_callback" token subscription
+            subscription :> IDisposable
+
+module TreeTable =
+
+    /// Called when a node opens or closes.
+    let onExpanded (treeTable: Raven.Types.Widget) (handler: int -> bool -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "TreeTable.onExpanded"
+        if not treeTable.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.TreeTableExpandCallback(fun _tree_table node expanded _user_data ->
+                    Runtime.protect "treetable expanded" (fun () -> handler (node) ((expanded <> 0))))
+            let token = callback :> obj
+            Raven.Raw.Rtree_table_set_expanded_callback(treeTable.Value, callback, 0n)
+            EventTokens.rebind treeTable "expanded|Rtree_table_set_expanded_callback" token
+            let subscription = Subscription.CreateForHandle(treeTable.Packed, token, fun () ->
+                if EventTokens.isCurrent treeTable "expanded|Rtree_table_set_expanded_callback" token then
+                    if treeTable.IsCurrent then
+                        Raven.Raw.Rtree_table_set_expanded_callback(treeTable.Value, null, 0n)
+                    EventTokens.remove treeTable "expanded|Rtree_table_set_expanded_callback" token |> ignore)
+            EventTokens.attach treeTable "expanded|Rtree_table_set_expanded_callback" token subscription
+            subscription :> IDisposable
+
+module VideoView =
+
+    /// Called when the controls ask to enter or leave full screen.
+    let onFullscreenRequested (view: Raven.Types.Widget) (handler: bool -> unit) : IDisposable =
+        Raven.Runtime.assertUiThread "VideoView.onFullscreenRequested"
+        if not view.IsCurrent then
+            Subscription.Create(null, fun () -> ()) :> IDisposable
+        else
+            let callback =
+                Raven.Raw.VideoViewFullscreenCallback(fun _view fullscreen _user_data ->
+                    Runtime.protect "videoview fullscreenRequested" (fun () -> handler ((fullscreen <> 0))))
+            let token = callback :> obj
+            Raven.Raw.Rvideo_view_set_fullscreen_callback(view.Value, callback, 0n)
+            EventTokens.rebind view "fullscreenRequested|Rvideo_view_set_fullscreen_callback" token
+            let subscription = Subscription.CreateForHandle(view.Packed, token, fun () ->
+                if EventTokens.isCurrent view "fullscreenRequested|Rvideo_view_set_fullscreen_callback" token then
+                    if view.IsCurrent then
+                        Raven.Raw.Rvideo_view_set_fullscreen_callback(view.Value, null, 0n)
+                    EventTokens.remove view "fullscreenRequested|Rvideo_view_set_fullscreen_callback" token |> ignore)
+            EventTokens.attach view "fullscreenRequested|Rvideo_view_set_fullscreen_callback" token subscription
             subscription :> IDisposable

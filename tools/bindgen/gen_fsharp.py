@@ -89,7 +89,7 @@ def handwritten_value_type_names():
 # the typed records), plus the ErrorCode/ErrorSeverity aliases.
 API_HANDLE_TYPES = {
     "Window", "Widget", "Font", "Texture", "Document", "XmlNode", "Shader",
-    "Resource", "Timer",
+    "Resource", "Timer", "MediaPlayer",
 }
 API_FIXED_TYPES = API_HANDLE_TYPES | {
     "Target", "FileFilter", "FileDialogDesc", "PickedFile",
@@ -374,11 +374,12 @@ def emit_types(api):
         "Shader": "A shader resource. Dispose destroys a shader created by Shader.create*.",
         "Resource": "An opaque resource handle (tray or PDF document). Dispose destroys resources created by Shell.trayCreate and Pdf.pdfDocumentCreate; handles from elsewhere are borrowed.",
         "Timer": "An owned timer. Dispose stops and destroys it, like Core.timerStop.",
+        "MediaPlayer": "A media player handle (Controls.mediaPlayerCreate or soundPlay). Dispose destroys players not owned by a VideoView.",
     }
     owning = {"Window", "Widget", "Font", "Texture", "Document",
-              "Shader", "Resource", "Timer"}
+              "Shader", "Resource", "Timer", "MediaPlayer"}
     for name in ("Window", "Widget", "Font", "Texture", "Document",
-                 "XmlNode", "Shader", "Resource", "Timer"):
+                 "XmlNode", "Shader", "Resource", "Timer", "MediaPlayer"):
         w("/// %s" % ownership[name])
         w('[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]')
         w("[<Struct>]")
@@ -2490,6 +2491,123 @@ FS_EVENTS = [
         "key": "destroy",
         "doc": "Called when the widget is destroyed.",
     },
+    {
+        "setter": "Rdate_picker_set_selection_callback",
+        "module": "DatePicker",
+        "name": "onSelectionChanged",
+        "param": "datePicker",
+        "delegate": "DateSelectionCallback",
+        "handler": "int -> int -> int -> int -> int -> int -> unit",
+        "sender": "date_picker",
+        "args": [(1, "int"), (2, "int"), (3, "int"), (4, "int"), (5, "int"), (6, "int")],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called once per range the user chooses in the calendar or with a preset.",
+    },
+    {
+        "setter": "Rlottie_view_set_callback",
+        "module": "LottieView",
+        "name": "onEvent",
+        "param": "view",
+        "delegate": "LottieCallback",
+        "handler": "Raven.Types.LottieEvent -> unit",
+        "sender": "view",
+        "args": [(1, "enum:LottieEvent")],
+        "return": "void",
+        "key": "event",
+        "doc": "Called when the animation completes its segment or loops.",
+    },
+    {
+        "setter": "Rnode_graph_set_group_changed_callback",
+        "module": "NodeGraph",
+        "name": "onGroupChanged",
+        "param": "graph",
+        "delegate": "NodeGraphItemCallback",
+        "handler": "int -> unit",
+        "sender": "graph",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "groupChanged",
+        "doc": "Called for each group the user moved or resized.",
+    },
+    {
+        "setter": "Rnode_graph_set_group_removed_callback",
+        "module": "NodeGraph",
+        "name": "onGroupRemoved",
+        "param": "graph",
+        "delegate": "NodeGraphItemCallback",
+        "handler": "int -> unit",
+        "sender": "graph",
+        "args": [(1, "int")],
+        "return": "void",
+        "key": "groupRemoved",
+        "doc": "Called when the user deletes a selected group, before it is removed.",
+    },
+    {
+        "setter": "Rrich_text_editor_set_changed_callback",
+        "module": "RichTextEditor",
+        "name": "onChanged",
+        "param": "editor",
+        "delegate": "RichTextChangedCallback",
+        "handler": "unit -> unit",
+        "sender": "editor",
+        "args": [],
+        "return": "void",
+        "key": "changed",
+        "doc": "Called after each change of the document.",
+    },
+    {
+        "setter": "Rrich_text_editor_set_selection_callback",
+        "module": "RichTextEditor",
+        "name": "onSelectionChanged",
+        "param": "editor",
+        "delegate": "RichTextChangedCallback",
+        "handler": "unit -> unit",
+        "sender": "editor",
+        "args": [],
+        "return": "void",
+        "key": "selectionChanged",
+        "doc": "Called when the selection or caret moves.",
+    },
+    {
+        "setter": "Rrich_text_editor_set_link_callback",
+        "module": "RichTextEditor",
+        "name": "onLink",
+        "param": "editor",
+        "delegate": "RichTextLinkCallback",
+        "handler": "string -> unit",
+        "sender": "editor",
+        "args": [(1, "nativeint->string")],
+        "return": "void",
+        "key": "link",
+        "doc": "Called when a link is followed.",
+    },
+    {
+        "setter": "Rtree_table_set_expanded_callback",
+        "module": "TreeTable",
+        "name": "onExpanded",
+        "param": "treeTable",
+        "delegate": "TreeTableExpandCallback",
+        "handler": "int -> bool -> unit",
+        "sender": "tree_table",
+        "args": [(1, "int"), (2, "int->bool")],
+        "return": "void",
+        "key": "expanded",
+        "doc": "Called when a node opens or closes.",
+    },
+    {
+        "setter": "Rvideo_view_set_fullscreen_callback",
+        "module": "VideoView",
+        "name": "onFullscreenRequested",
+        "param": "view",
+        "delegate": "VideoViewFullscreenCallback",
+        "handler": "bool -> unit",
+        "sender": "view",
+        "args": [(1, "int->bool")],
+        "return": "void",
+        "key": "fullscreenRequested",
+        "doc": "Called when the controls ask to enter or leave full screen.",
+    },
 ]
 
 # Every callback-taking function in the C API is accounted for below: typed by
@@ -2536,6 +2654,14 @@ FS_RAW_ONLY = {
         "custom XML tag create/attribute callbacks; register tags through Raven.Raw directly",
     "Rdrag_begin_external":
         "external drag lifecycle callback; not wrapped by typed events, so use Raven.Raw directly",
+    "Rdevice_set_restored_callback":
+        "answers after an application restart carry RPickedFile* arrays and are not wrapped by the typed device API, so use Raven.Raw directly",
+    "Rmedia_player_set_event_callback":
+        "media player events have no typed Raven.Types event scope, so use Raven.Raw directly",
+    "Rtree_table_set_icon_callback":
+        "virtual tree icon callback returns a texture Rid; use Raven.Raw directly",
+    "Rtree_table_set_virtual":
+        "virtual tree data model callbacks supply node counts, children and text on demand, so use Raven.Raw directly",
 }
 
 FS_TYPED_ELSEWHERE = {
@@ -2608,7 +2734,8 @@ def function_name(name):
     return safe(parts[0] + "".join(p[:1].upper() + p[1:] for p in parts[1:]))
 
 
-FS_HANDLE_TYPE_NAMES = {"xml_node": "XmlNode", "document": "Document"}
+FS_HANDLE_TYPE_NAMES = {"xml_node": "XmlNode", "document": "Document",
+                        "media_player": "MediaPlayer"}
 
 # Raw destroy functions that the typed layer routes through Runtime.destroyHandle
 # so the managed token/subscription registries are pruned at the same time.
@@ -2622,6 +2749,7 @@ FS_DESTROY_KINDS = {
     "Rtimer_destroy": "Timer",
     "Rtray_destroy": "Resource",
     "Rpdf_document_delete": "Resource",
+    "Rmedia_player_destroy": "MediaPlayer",
 }
 
 # Resource creators whose native type needs its matching destroy function

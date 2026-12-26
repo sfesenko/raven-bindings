@@ -9,6 +9,8 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   let rwindow_create = foreign "Rwindow_create" (string @-> int @-> int @-> Raven_common.Helpers.bits_typ @-> returning (rid))
   let rwindow_destroy = foreign "Rwindow_destroy" (rid @-> returning (void))
   let rwindow_is_valid = foreign "Rwindow_is_valid" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rwindow_get_count = foreign "Rwindow_get_count" (void @-> returning (int))
+  let rwindow_get_at = foreign "Rwindow_get_at" (int @-> returning (rid))
   let rwindow_set_content = foreign "Rwindow_set_content" (rid @-> rid @-> returning (void))
   let rwindow_get_content = foreign "Rwindow_get_content" (rid @-> returning (rid))
   let rwindow_set_title = foreign "Rwindow_set_title" (rid @-> string @-> returning (void))
@@ -20,12 +22,12 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   let rwindow_set_keyboard_callback = foreign "Rwindow_set_keyboard_callback" (rid @-> r_keyboard_callback @-> ptr void @-> returning (void))
   let rwindow_clear_focus = foreign "Rwindow_clear_focus" (rid @-> returning (void))
   let rwindow_set_back_callback = foreign "Rwindow_set_back_callback" (rid @-> r_back_callback @-> ptr void @-> returning (void))
-  let rwindow_set_back_enabled = foreign "Rwindow_set_back_enabled" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
-  let rwindow_wants_back = foreign "Rwindow_wants_back" (rid @-> returning (Raven_common.Helpers.bool_typ))
 end
 
 module Chunk2 (F : Ctypes.FOREIGN) = struct
   open F
+  let rwindow_set_back_enabled = foreign "Rwindow_set_back_enabled" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rwindow_wants_back = foreign "Rwindow_wants_back" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_set_min_size = foreign "Rwindow_set_min_size" (rid @-> int @-> int @-> returning (void))
   let rwindow_set_position = foreign "Rwindow_set_position" (rid @-> int @-> int @-> returning (void))
   let rwindow_get_position = foreign "Rwindow_get_position" (rid @-> ptr int @-> ptr int @-> returning (void))
@@ -40,12 +42,12 @@ module Chunk2 (F : Ctypes.FOREIGN) = struct
   let rwindow_is_maximized = foreign "Rwindow_is_maximized" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_is_minimized = foreign "Rwindow_is_minimized" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_is_active = foreign "Rwindow_is_active" (rid @-> returning (Raven_common.Helpers.bool_typ))
-  let rwindow_close = foreign "Rwindow_close" (rid @-> returning (void))
-  let rwindow_begin_move = foreign "Rwindow_begin_move" (rid @-> returning (void))
 end
 
 module Chunk3 (F : Ctypes.FOREIGN) = struct
   open F
+  let rwindow_close = foreign "Rwindow_close" (rid @-> returning (void))
+  let rwindow_begin_move = foreign "Rwindow_begin_move" (rid @-> returning (void))
   let rwindow_begin_resize = foreign "Rwindow_begin_resize" (rid @-> int @-> returning (void))
   let rwindow_set_icon = foreign "Rwindow_set_icon" (rid @-> ptr uint8_t @-> int @-> int @-> returning (void))
   let rwindow_set_clear_color = foreign "Rwindow_set_clear_color" (rid @-> float @-> float @-> float @-> float @-> returning (void))
@@ -60,12 +62,12 @@ module Chunk3 (F : Ctypes.FOREIGN) = struct
   let rwindow_set_topmost = foreign "Rwindow_set_topmost" (rid @-> Raven_common.Helpers.bool_typ @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_set_owner = foreign "Rwindow_set_owner" (rid @-> rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_get_owner = foreign "Rwindow_get_owner" (rid @-> returning (rid))
-  let rwindow_set_picture_in_picture = foreign "Rwindow_set_picture_in_picture" (rid @-> Raven_common.Helpers.bool_typ @-> returning (Raven_common.Helpers.bool_typ))
-  let rwindow_is_picture_in_picture = foreign "Rwindow_is_picture_in_picture" (rid @-> returning (Raven_common.Helpers.bool_typ))
 end
 
 module Chunk4 (F : Ctypes.FOREIGN) = struct
   open F
+  let rwindow_set_picture_in_picture = foreign "Rwindow_set_picture_in_picture" (rid @-> Raven_common.Helpers.bool_typ @-> returning (Raven_common.Helpers.bool_typ))
+  let rwindow_is_picture_in_picture = foreign "Rwindow_is_picture_in_picture" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_set_picture_in_picture_layout = foreign "Rwindow_set_picture_in_picture_layout" (rid @-> int @-> int @-> int @-> returning (void))
   let rwindow_center = foreign "Rwindow_center" (rid @-> returning (void))
   let rwindow_set_inspector = foreign "Rwindow_set_inspector" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -80,12 +82,12 @@ module Chunk4 (F : Ctypes.FOREIGN) = struct
   let rdrop_set_highlight_rect = foreign "Rdrop_set_highlight_rect" (float @-> float @-> float @-> float @-> returning (void))
   let rwindow_set_user_handle = foreign "Rwindow_set_user_handle" (rid @-> ptr void @-> returning (void))
   let rwindow_get_user_handle = foreign "Rwindow_get_user_handle" (rid @-> returning (ptr void))
-  let rwindow_get_native_handle = foreign "Rwindow_get_native_handle" (rid @-> ptr r_native_window @-> returning (Raven_common.Helpers.bool_typ))
-  let rwindow_capture = foreign "Rwindow_capture" (rid @-> ptr int @-> ptr int @-> returning (ptr uint8_t))
 end
 
 module Chunk5 (F : Ctypes.FOREIGN) = struct
   open F
+  let rwindow_get_native_handle = foreign "Rwindow_get_native_handle" (rid @-> ptr r_native_window @-> returning (Raven_common.Helpers.bool_typ))
+  let rwindow_capture = foreign "Rwindow_capture" (rid @-> ptr int @-> ptr int @-> returning (ptr uint8_t))
   let rwindow_get_focused_widget = foreign "Rwindow_get_focused_widget" (rid @-> returning (rid))
   let rwindow_get_hovered_widget = foreign "Rwindow_get_hovered_widget" (rid @-> returning (rid))
   let rwindow_get_mouse_position = foreign "Rwindow_get_mouse_position" (rid @-> ptr float @-> ptr float @-> returning (void))
@@ -100,12 +102,12 @@ module Chunk5 (F : Ctypes.FOREIGN) = struct
   let rwindow_inject_drag_end = foreign "Rwindow_inject_drag_end" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_inject_back = foreign "Rwindow_inject_back" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_is_key_down = foreign "Rwindow_is_key_down" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
-  let rwindow_is_mouse_button_down = foreign "Rwindow_is_mouse_button_down" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
-  let rwindow_get_modifiers = foreign "Rwindow_get_modifiers" (rid @-> returning (Raven_common.Helpers.bits_typ))
 end
 
 module Chunk6 (F : Ctypes.FOREIGN) = struct
   open F
+  let rwindow_is_mouse_button_down = foreign "Rwindow_is_mouse_button_down" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
+  let rwindow_get_modifiers = foreign "Rwindow_get_modifiers" (rid @-> returning (Raven_common.Helpers.bits_typ))
   let rwindow_is_mouse_inside = foreign "Rwindow_is_mouse_inside" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_wants_text_input = foreign "Rwindow_wants_text_input" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rwindow_get_text_input_info = foreign "Rwindow_get_text_input_info" (rid @-> ptr r_text_input_info @-> returning (Raven_common.Helpers.bool_typ))
@@ -120,12 +122,12 @@ module Chunk6 (F : Ctypes.FOREIGN) = struct
   let rwindow_get_popup = foreign "Rwindow_get_popup" (rid @-> int @-> returning (rid))
   let rwindow_set_tab_navigation = foreign "Rwindow_set_tab_navigation" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rwindow_set_event_hook = foreign "Rwindow_set_event_hook" (rid @-> r_window_event_hook @-> ptr void @-> returning (void))
-  let rdrag_begin = foreign "Rdrag_begin" (rid @-> string @-> string @-> string @-> returning (Raven_common.Helpers.bool_typ))
-  let rdrag_is_active = foreign "Rdrag_is_active" (rid @-> returning (Raven_common.Helpers.bool_typ))
 end
 
 module Chunk7 (F : Ctypes.FOREIGN) = struct
   open F
+  let rdrag_begin = foreign "Rdrag_begin" (rid @-> string @-> string @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rdrag_is_active = foreign "Rdrag_is_active" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rdrag_get_type = foreign "Rdrag_get_type" (rid @-> returning (string_opt))
   let rdrag_get_data = foreign "Rdrag_get_data" (rid @-> returning (string_opt))
   let rdrag_cancel = foreign "Rdrag_cancel" (rid @-> returning (void))
@@ -140,12 +142,12 @@ module Chunk7 (F : Ctypes.FOREIGN) = struct
   let rwindow_set_remember = foreign "Rwindow_set_remember" (rid @-> string_opt @-> returning (void))
   let rwindow_get_remember = foreign "Rwindow_get_remember" (rid @-> returning (string_opt))
   let rwindow_save_state = foreign "Rwindow_save_state" (rid @-> returning (Raven_common.Helpers.bool_typ))
-  let rwindow_restore_state = foreign "Rwindow_restore_state" (rid @-> returning (Raven_common.Helpers.bool_typ))
-  let rwidget_set_remember = foreign "Rwidget_set_remember" (rid @-> int @-> returning (void))
 end
 
 module Chunk8 (F : Ctypes.FOREIGN) = struct
   open F
+  let rwindow_restore_state = foreign "Rwindow_restore_state" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rwidget_set_remember = foreign "Rwidget_set_remember" (rid @-> int @-> returning (void))
   let rwidget_get_remember = foreign "Rwidget_get_remember" (rid @-> returning (int))
   let rstate_set_string = foreign "Rstate_set_string" (string @-> string_opt @-> returning (void))
   let rstate_get_string = foreign "Rstate_get_string" (string @-> string_opt @-> returning (string_opt))

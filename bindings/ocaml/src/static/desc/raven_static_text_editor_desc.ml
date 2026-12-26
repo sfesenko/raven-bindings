@@ -97,15 +97,16 @@ module Chunk5 (F : Ctypes.FOREIGN) = struct
   let rtext_editor_set_search = foreign "Rtext_editor_set_search" (rid @-> string_opt @-> Raven_common.Helpers.bits_typ @-> returning (void))
   let rtext_editor_get_search = foreign "Rtext_editor_get_search" (rid @-> returning (string_opt))
   let rtext_editor_get_search_flags = foreign "Rtext_editor_get_search_flags" (rid @-> returning (Raven_common.Helpers.bits_typ))
+  let rtext_editor_get_search_error = foreign "Rtext_editor_get_search_error" (rid @-> returning (string_opt))
   let rtext_editor_find_next = foreign "Rtext_editor_find_next" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_find_previous = foreign "Rtext_editor_find_previous" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_get_match_count = foreign "Rtext_editor_get_match_count" (rid @-> returning (int))
   let rtext_editor_get_match_index = foreign "Rtext_editor_get_match_index" (rid @-> returning (int))
-  let rtext_editor_get_match = foreign "Rtext_editor_get_match" (rid @-> int @-> ptr int @-> ptr int @-> ptr int @-> returning (Raven_common.Helpers.bool_typ))
 end
 
 module Chunk6 (F : Ctypes.FOREIGN) = struct
   open F
+  let rtext_editor_get_match = foreign "Rtext_editor_get_match" (rid @-> int @-> ptr int @-> ptr int @-> ptr int @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_select_match = foreign "Rtext_editor_select_match" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_replace = foreign "Rtext_editor_replace" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_replace_all = foreign "Rtext_editor_replace_all" (rid @-> string @-> returning (int))
@@ -117,6 +118,64 @@ module Chunk6 (F : Ctypes.FOREIGN) = struct
   let rtheme_get_token_color = foreign "Rtheme_get_token_color" (int @-> ptr float @-> ptr float @-> ptr float @-> ptr float @-> returning (void))
   let rtheme_clear_token_colors = foreign "Rtheme_clear_token_colors" (void @-> returning (void))
   let rtext_editor_set_changed_callback = foreign "Rtext_editor_set_changed_callback" (rid @-> r_text_editor_changed_callback @-> ptr void @-> returning (void))
+  let rrich_text_editor_create = foreign "Rrich_text_editor_create" (void @-> returning (rid))
+  let rrich_text_editor_set_markdown = foreign "Rrich_text_editor_set_markdown" (rid @-> string @-> returning (void))
+  let rrich_text_editor_get_markdown = foreign "Rrich_text_editor_get_markdown" (rid @-> returning (string_opt))
+  let rrich_text_editor_set_html = foreign "Rrich_text_editor_set_html" (rid @-> string @-> returning (void))
+end
+
+module Chunk7 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rrich_text_editor_get_html = foreign "Rrich_text_editor_get_html" (rid @-> returning (string_opt))
+  let rrich_text_editor_set_text = foreign "Rrich_text_editor_set_text" (rid @-> string @-> returning (void))
+  let rrich_text_editor_get_text = foreign "Rrich_text_editor_get_text" (rid @-> returning (string_opt))
+  let rrich_text_editor_insert_text = foreign "Rrich_text_editor_insert_text" (rid @-> string @-> returning (void))
+  let rrich_text_editor_insert_html = foreign "Rrich_text_editor_insert_html" (rid @-> string @-> returning (void))
+  let rrich_text_editor_insert_markdown = foreign "Rrich_text_editor_insert_markdown" (rid @-> string @-> returning (void))
+  let rrich_text_editor_get_paragraph_count = foreign "Rrich_text_editor_get_paragraph_count" (rid @-> returning (int))
+  let rrich_text_editor_get_paragraph_text = foreign "Rrich_text_editor_get_paragraph_text" (rid @-> int @-> returning (string_opt))
+  let rrich_text_editor_get_paragraph_block = foreign "Rrich_text_editor_get_paragraph_block" (rid @-> int @-> returning (int))
+  let rrich_text_editor_get_paragraph_indent = foreign "Rrich_text_editor_get_paragraph_indent" (rid @-> int @-> returning (int))
+  let rrich_text_editor_get_style_at = foreign "Rrich_text_editor_get_style_at" (rid @-> int @-> int @-> returning (Raven_common.Helpers.bits_typ))
+  let rrich_text_editor_set_selection = foreign "Rrich_text_editor_set_selection" (rid @-> int @-> int @-> int @-> int @-> returning (void))
+  let rrich_text_editor_get_selection = foreign "Rrich_text_editor_get_selection" (rid @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> returning (void))
+  let rrich_text_editor_select_all = foreign "Rrich_text_editor_select_all" (rid @-> returning (void))
+  let rrich_text_editor_get_selected_text = foreign "Rrich_text_editor_get_selected_text" (rid @-> returning (string_opt))
+  let rrich_text_editor_set_style = foreign "Rrich_text_editor_set_style" (rid @-> Raven_common.Helpers.bits_typ @-> Raven_common.Helpers.bool_typ @-> returning (void))
+end
+
+module Chunk8 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rrich_text_editor_toggle_style = foreign "Rrich_text_editor_toggle_style" (rid @-> Raven_common.Helpers.bits_typ @-> returning (void))
+  let rrich_text_editor_get_style = foreign "Rrich_text_editor_get_style" (rid @-> returning (Raven_common.Helpers.bits_typ))
+  let rrich_text_editor_set_block = foreign "Rrich_text_editor_set_block" (rid @-> int @-> returning (void))
+  let rrich_text_editor_get_block = foreign "Rrich_text_editor_get_block" (rid @-> returning (int))
+  let rrich_text_editor_indent = foreign "Rrich_text_editor_indent" (rid @-> int @-> returning (void))
+  let rrich_text_editor_set_link = foreign "Rrich_text_editor_set_link" (rid @-> string_opt @-> returning (void))
+  let rrich_text_editor_get_link = foreign "Rrich_text_editor_get_link" (rid @-> returning (string_opt))
+  let rrich_text_editor_edit_link = foreign "Rrich_text_editor_edit_link" (rid @-> returning (void))
+  let rrich_text_editor_undo = foreign "Rrich_text_editor_undo" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_redo = foreign "Rrich_text_editor_redo" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_can_undo = foreign "Rrich_text_editor_can_undo" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_can_redo = foreign "Rrich_text_editor_can_redo" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_clear_history = foreign "Rrich_text_editor_clear_history" (rid @-> returning (void))
+  let rrich_text_editor_set_read_only = foreign "Rrich_text_editor_set_read_only" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_is_read_only = foreign "Rrich_text_editor_is_read_only" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_set_placeholder = foreign "Rrich_text_editor_set_placeholder" (rid @-> string @-> returning (void))
+end
+
+module Chunk9 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rrich_text_editor_set_toolbar = foreign "Rrich_text_editor_set_toolbar" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_get_toolbar = foreign "Rrich_text_editor_get_toolbar" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_set_markdown_shortcuts = foreign "Rrich_text_editor_set_markdown_shortcuts" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_set_spell_check = foreign "Rrich_text_editor_set_spell_check" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_set_spell_language = foreign "Rrich_text_editor_set_spell_language" (rid @-> string @-> returning (void))
+  let rrich_text_editor_set_font = foreign "Rrich_text_editor_set_font" (rid @-> rid @-> float @-> returning (void))
+  let rrich_text_editor_scroll_to_caret = foreign "Rrich_text_editor_scroll_to_caret" (rid @-> returning (void))
+  let rrich_text_editor_set_changed_callback = foreign "Rrich_text_editor_set_changed_callback" (rid @-> r_rich_text_changed_callback @-> ptr void @-> returning (void))
+  let rrich_text_editor_set_selection_callback = foreign "Rrich_text_editor_set_selection_callback" (rid @-> r_rich_text_changed_callback @-> ptr void @-> returning (void))
+  let rrich_text_editor_set_link_callback = foreign "Rrich_text_editor_set_link_callback" (rid @-> r_rich_text_link_callback @-> ptr void @-> returning (void))
 end
 
 module Functions (F : Ctypes.FOREIGN) = struct
@@ -132,4 +191,10 @@ module Functions (F : Ctypes.FOREIGN) = struct
   include Part5
   module Part6 = Chunk6(F)
   include Part6
+  module Part7 = Chunk7(F)
+  include Part7
+  module Part8 = Chunk8(F)
+  include Part8
+  module Part9 = Chunk9(F)
+  include Part9
 end

@@ -55,6 +55,7 @@ NULLABLE_CSTR_RETURNS = {
     "Rxml_node_get_attribute",
     "Rxml_node_get_attribute_name",
     "Rxml_node_get_attribute_value",
+    "Rrich_text_editor_get_link",
 }
 
 NULLABLE_CSTR_ARGS = {
@@ -138,6 +139,10 @@ NULLABLE_CSTR_ARGS = {
     ("Rwindow_set_theme", "name"),
     ("Rxml_node_set_attribute", "value"),
     ("Rxml_set_base_path", "path"),
+    ("Rdate_picker_set_placeholder", "text"),
+    ("Rtree_table_add_node", "cells"),
+    ("Rtree_table_insert_node", "cells"),
+    ("Rrich_text_editor_set_link", "url"),
 }
 
 NULLABLE_CSTR_CALLBACK_ARGS = {
@@ -391,6 +396,41 @@ BOOLEAN_RETURN_FUNCTIONS = {
     'Rxml_node_is_valid',
     'Rxml_node_move',
     'Rxml_register_tag',
+    'Rdate_picker_get_selection',
+    'Rdate_picker_get_selection_instants',
+    'Rlabel_get_code_copy',
+    'Rlottie_get_info',
+    'Rlottie_view_get_loop',
+    'Rlottie_view_is_loaded',
+    'Rlottie_view_is_playing',
+    'Rlottie_view_load_data',
+    'Rlottie_view_load_file',
+    'Rmedia_is_supported',
+    'Rmedia_player_get_loop',
+    'Rmedia_player_get_video_size',
+    'Rmedia_player_has_audio',
+    'Rmedia_player_is_muted',
+    'Rmedia_player_is_valid',
+    'Rmedia_player_load_file',
+    'Rmedia_player_load_url',
+    'Rnode_graph_get_minimap',
+    'Rnode_graph_is_group_selected',
+    'Rrich_text_editor_can_redo',
+    'Rrich_text_editor_can_undo',
+    'Rrich_text_editor_get_toolbar',
+    'Rrich_text_editor_is_read_only',
+    'Rrich_text_editor_redo',
+    'Rrich_text_editor_undo',
+    'Rtree_table_get_guide_lines',
+    'Rtree_table_is_expanded',
+    'Rtree_table_is_node_valid',
+    'Rtree_table_move_node',
+    'Rvideo_view_are_controls_visible',
+    'Rvideo_view_get_autoplay',
+    'Rvideo_view_get_controls',
+    'Rvideo_view_is_fullscreen',
+    'Rvideo_view_load_file',
+    'Rvideo_view_load_url',
 }
 
 # Every (function, parameter) pair whose int parameter is a boolean. This is
@@ -555,6 +595,24 @@ BOOLEAN_PARAMS = {
     ('Rwindow_set_topmost', 'topmost'),
     ('Rxml_set_auto_load', 'enabled'),
     ('Rxml_set_live_reload', 'enabled'),
+    ('Rlabel_set_code_copy', 'enabled'),
+    ('Rlottie_view_set_autoplay', 'autoplay'),
+    ('Rlottie_view_set_loop', 'loop'),
+    ('Rmedia_player_set_loop', 'loop'),
+    ('Rmedia_player_set_muted', 'muted'),
+    ('Rnode_graph_set_minimap', 'visible'),
+    ('Rrich_text_editor_set_markdown_shortcuts', 'enabled'),
+    ('Rrich_text_editor_set_read_only', 'read_only'),
+    ('Rrich_text_editor_set_spell_check', 'enabled'),
+    ('Rrich_text_editor_set_style', 'enabled'),
+    ('Rrich_text_editor_set_toolbar', 'visible'),
+    ('Rtree_table_set_expanded', 'expanded'),
+    ('Rtree_table_set_guide_lines', 'visible'),
+    ('Rtree_table_set_node_has_children', 'has_children'),
+    ('Rtree_table_set_type_search', 'enabled'),
+    ('Rvideo_view_set_autoplay', 'autoplay'),
+    ('Rvideo_view_set_controls', 'shown'),
+    ('Rvideo_view_set_fullscreen', 'fullscreen'),
 }
 
 # Audited setter/param/getter pairs of boolean properties. Every getter returns
@@ -610,6 +668,18 @@ BOOLEAN_PROPERTIES = {
     ('Rwindow_set_picture_in_picture', 'enabled', 'Rwindow_is_picture_in_picture'),
     ('Rxml_set_auto_load', 'enabled', 'Rxml_get_auto_load'),
     ('Rxml_set_live_reload', 'enabled', 'Rxml_get_live_reload'),
+    ('Rlabel_set_code_copy', 'enabled', 'Rlabel_get_code_copy'),
+    ('Rlottie_view_set_loop', 'loop', 'Rlottie_view_get_loop'),
+    ('Rmedia_player_set_loop', 'loop', 'Rmedia_player_get_loop'),
+    ('Rmedia_player_set_muted', 'muted', 'Rmedia_player_is_muted'),
+    ('Rnode_graph_set_minimap', 'visible', 'Rnode_graph_get_minimap'),
+    ('Rrich_text_editor_set_read_only', 'read_only', 'Rrich_text_editor_is_read_only'),
+    ('Rrich_text_editor_set_toolbar', 'visible', 'Rrich_text_editor_get_toolbar'),
+    ('Rtree_table_set_expanded', 'expanded', 'Rtree_table_is_expanded'),
+    ('Rtree_table_set_guide_lines', 'visible', 'Rtree_table_get_guide_lines'),
+    ('Rvideo_view_set_autoplay', 'autoplay', 'Rvideo_view_get_autoplay'),
+    ('Rvideo_view_set_controls', 'shown', 'Rvideo_view_get_controls'),
+    ('Rvideo_view_set_fullscreen', 'fullscreen', 'Rvideo_view_is_fullscreen'),
 }
 
 
@@ -688,6 +758,8 @@ BITS_PARAMS = {
     ("Rdiff_unified", "flags"),
     ("Rdiff_count_changes", "flags"),
     ("Rdiff_view_set_flags", "flags"),
+    ("Rrich_text_editor_set_style", "style"),
+    ("Rrich_text_editor_toggle_style", "style"),
 }
 
 BITS_RETURNS = {
@@ -695,6 +767,8 @@ BITS_RETURNS = {
     "Rtext_editor_get_search_flags",
     "Rshader_get_flags",
     "Rdiff_view_get_flags",
+    "Rrich_text_editor_get_style",
+    "Rrich_text_editor_get_style_at",
 }
 
 # (text parameter, length parameter): the length is the OCaml string length, so
@@ -765,6 +839,10 @@ OPTION_RETURNS = {
     "Rtree_view_get_item_at", "Rtree_view_get_selection",
     "Rfont_get_variant", "Reffect_get", "Rborder_get_effect",
     "Rtheme_get_wallpaper", "Rtest_find",
+    "Rwindow_get_at",
+    "Rtree_table_get_node_icon",
+    "Rmedia_player_get_texture",
+    "Rvideo_view_get_player",
 }
 RESULT_RETURNS = {
     "Rfont_create", "Rfont_create_from_file",
@@ -780,6 +858,7 @@ RESULT_RETURNS = {
     "Rmenu_add_separator", "Rmenu_add_header", "Rmenu_bar_add_divider",
     "Rwidget_add_child", "Rwidget_insert_child",
     "Rdock_area_float_panel",
+    "Rsound_play",
 }
 OPTION_PARAMS = {
     ("Rfont_set_variant", "variant"),
@@ -812,6 +891,8 @@ OPTION_PARAMS = {
     ("Rwidget_set_context_menu", "menu"),
     ("Rtest_dump_tree", "target"),
     ("Rtest_save_tree", "target"),
+    ("Rtree_table_set_node_icon", "texture"),
+    ("Rrich_text_editor_set_font", "font"),
 }
 OPTION_RETURNS.update({
     "Rwidget_find", "Rwidget_hit_test", "Rwidget_pick", "Rwidget_get_xml_node",
@@ -874,6 +955,8 @@ BITS_DOMAINS = {
     ("Rpdf_document_draw_rect", "paint"): "RPdfPaint",
     ("Rpdf_document_draw_ellipse", "paint"): "RPdfPaint",
     ("Rpdf_document_set_font", "style"): "RPdfTextStyle",
+    ("Rrich_text_editor_set_style", "style"): "RRichTextStyle",
+    ("Rrich_text_editor_toggle_style", "style"): "RRichTextStyle",
 }
 
 BITS_RETURN_DOMAINS = {
@@ -881,6 +964,8 @@ BITS_RETURN_DOMAINS = {
     "Rtext_editor_get_search_flags": "RSearchFlags",
     "Rshader_get_flags": "RShaderFlags",
     "Rdiff_view_get_flags": "RDiffFlags",
+    "Rrich_text_editor_get_style": "RRichTextStyle",
+    "Rrich_text_editor_get_style_at": "RRichTextStyle",
 }
 
 

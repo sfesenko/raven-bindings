@@ -153,6 +153,30 @@ let rnode_graph_set_pin_style graph pin ~property ~value =
 let rnode_graph_connect graph ~output_pin ~input_pin =
   Raw.rnode_graph_connect graph output_pin input_pin
 
+let rnode_graph_add_group graph title ~x ~y ~width ~height =
+  Raw.rnode_graph_add_group graph title x y width height
+
+let rnode_graph_get_group_title graph group =
+  let result = Raw.rnode_graph_get_group_title graph group in
+  Raven_common.Helpers.text_of_opt result
+
+let rnode_graph_set_group_rect graph group ~x ~y ~width ~height =
+  Raw.rnode_graph_set_group_rect graph group x y width height
+
+let rnode_graph_get_group_rect graph group =
+  let x_out = allocate float (0.0) in
+  let y_out = allocate float (0.0) in
+  let width_out = allocate float (0.0) in
+  let height_out = allocate float (0.0) in
+  Raw.rnode_graph_get_group_rect graph group x_out y_out width_out height_out;
+  (!@x_out, !@y_out, !@width_out, !@height_out)
+
+let rnode_graph_set_group_color graph group ~r ~g ~b =
+  Raw.rnode_graph_set_group_color graph group r g b
+
+let rnode_graph_get_group_at graph ~x ~y =
+  Raw.rnode_graph_get_group_at graph x y
+
 let rnode_graph_set_view graph ~center_x ~center_y ~zoom =
   Raw.rnode_graph_set_view graph center_x center_y zoom
 

@@ -54,6 +54,14 @@ val rlabel_set_mermaid : rid -> bool -> unit
 
 val rlabel_get_mermaid : rid -> bool
 
+(** Markdown: shows a floating copy button in the top-right corner
+    of fenced code blocks (on by default; CodeCopy="false" in XML turns it
+    off). Clicking it copies the raw code of the block to the clipboard.
+*)
+val rlabel_set_code_copy : rid -> bool -> unit
+
+val rlabel_get_code_copy : rid -> bool
+
 val rlabel_set_link_callback : rid -> r_label_link_callback option -> unit ptr -> unit
 
 (** The text of a Markdown label without its marks, as a reader sees it. Valid until the next call. *)
@@ -190,6 +198,112 @@ val rimage_set_loop_count : rid -> int -> unit
 val rimage_get_loop_count : rid -> int
 
 val rimage_set_finished_callback : rid -> r_image_finished_callback option -> unit ptr -> unit
+
+(** A LottieView with no animation; it plays the one it is given (Rlottie_view_load_file). *)
+val rlottie_view_create : unit -> rid
+
+(** Loads a Lottie file (.json) and plays it from its start unless
+    autoplay is off. XML: Source (relative to the XML file).
+    Returns: R_FALSE when it cannot be read or is not a Lottie animation (Rlottie_view_get_error); the view is then empty.
+*)
+val rlottie_view_load_file : rid -> string -> bool
+
+(** Loads a Lottie animation held in memory (the JSON text, `size` bytes). Returns: R_FALSE as Rlottie_view_load_file. *)
+val rlottie_view_load_data : rid -> unit ptr -> Unsigned.size_t -> bool
+
+(** R_TRUE when the view holds an animation. *)
+val rlottie_view_is_loaded : rid -> bool
+
+(** Returns: Why the last load failed (with the byte of the JSON where it went wrong), or "". *)
+val rlottie_view_get_error : rid -> string
+
+(** Returns: The name the file gives the animation ("nm"), or "". *)
+val rlottie_view_get_name : rid -> string
+
+(** Plays from the frame it is on (from the start of its segment again when it had completed). *)
+val rlottie_view_play : rid -> unit
+
+(** Stops on the frame it is on. *)
+val rlottie_view_pause : rid -> unit
+
+(** Stops and goes back to the start of its segment (its end, played backwards). *)
+val rlottie_view_stop : rid -> unit
+
+val rlottie_view_is_playing : rid -> bool
+
+(** R_FALSE: an animation loaded waits for Rlottie_view_play (default R_TRUE). XML: AutoPlay. *)
+val rlottie_view_set_autoplay : rid -> bool -> unit
+
+(** Shows a frame (from 0 to Rlottie_view_get_frame_count; fractions allowed), playing on from it if it plays. XML: Frame. *)
+val rlottie_view_set_frame : rid -> float -> unit
+
+val rlottie_view_get_frame : rid -> float
+
+(** Shows the frame at `progress` (0..1) of its segment. XML: Progress. *)
+val rlottie_view_set_progress : rid -> float -> unit
+
+val rlottie_view_get_progress : rid -> float
+
+(** R_TRUE (the default): it starts its segment again when it reaches its end; R_FALSE: it stops there. XML: Loop. *)
+val rlottie_view_set_loop : rid -> bool -> unit
+
+val rlottie_view_get_loop : rid -> bool
+
+(** Speed of the playback (1: as the file says, 2: twice as fast, negative: backwards). XML: Speed. *)
+val rlottie_view_set_speed : rid -> float -> unit
+
+val rlottie_view_get_speed : rid -> float
+
+(** Plays only the frames from `from_frame` to `to_frame` (an intro,
+    then a loop of its middle). `to_frame` <= `from_frame` plays the whole
+    animation again. XML: Segment="from, to".
+*)
+val rlottie_view_set_segment : rid -> from_frame:float -> to_frame:float -> unit
+
+(** Returns (from_frame, to_frame). *)
+val rlottie_view_get_segment : rid -> float * float
+
+(** Returns: The frames of the animation (its end frame); 0 without an animation. *)
+val rlottie_view_get_frame_count : rid -> float
+
+(** Returns: The frames per second of the animation. *)
+val rlottie_view_get_frame_rate : rid -> float
+
+(** Returns: The seconds one play of the whole animation lasts at speed 1. *)
+val rlottie_view_get_duration : rid -> float
+
+(** The size of the animation, in its units (the size the view asks for unless it is given one).
+
+    Returns (width, height).
+*)
+val rlottie_view_get_size : rid -> float * float
+
+(** How the animation fits the view (default R_STRETCH_FIT), as an Image. XML: Stretch. *)
+val rlottie_view_set_stretch : rid -> int -> unit
+
+val rlottie_view_set_callback : rid -> r_lottie_callback option -> unit ptr -> unit
+
+(** Draws a frame of its animation into tightly packed RGBA8 pixels,
+    fitted in `width` x `height` (at most 4096 each), whatever the view
+    shows: a texture of the application, a test.
+    Returns: The pixels, to release with Rpixels_free; NULL without an animation.
+*)
+val rlottie_view_render : rid -> float -> width:int -> height:int -> Unsigned.uint8 ptr
+
+(** Draws a frame of a Lottie animation held in memory into tightly
+    packed RGBA8 pixels, fitted in `width` x `height`, without a widget.
+    Thread-safe.
+    Returns: The pixels, to release with Rpixels_free; NULL when the data is not a Lottie animation.
+*)
+val rlottie_render : unit ptr -> Unsigned.size_t -> float -> width:int -> height:int -> Unsigned.uint8 ptr
+
+(** Reads what a Lottie animation held in memory is: its size, its
+    frames per second and its frames. Each pointer may be NULL. Thread-safe.
+    Returns: R_FALSE when the data is not a Lottie animation.
+
+    Returns (result, width, height, frame_rate, frame_count).
+*)
+val rlottie_get_info : unit ptr -> Unsigned.size_t -> bool * float * float * float * float
 
 val rtext_input_set_text : rid -> string -> unit
 
@@ -810,6 +924,111 @@ val rtable_is_cell_checked : rid -> row:int -> column:int -> bool
 (** Stored rows: writes "1" or "0" in the cell (no callback is called). *)
 val rtable_set_cell_checked : rid -> row:int -> column:int -> bool -> unit
 
+(** Adds a node at the end of the children of `parent` (0: the top
+    level), with its cells separated by '|' as in Rtable_add_row (NULL:
+    empty). Returns: The number naming the node (> 0), or 0 on error.
+*)
+val rtree_table_add_node : rid -> int -> string option -> int
+
+(** Adds a node among the children of `parent` at `index` (from 0; -1 or past the end: last). *)
+val rtree_table_insert_node : rid -> parent:int -> index:int -> string option -> int
+
+(** Removes a node and every node under it. *)
+val rtree_table_remove_node : rid -> int -> unit
+
+(** Moves a node, with its subtree, among the children of `parent` at
+    `index` (-1: last). A node cannot go under itself. Returns: R_TRUE when moved.
+*)
+val rtree_table_move_node : rid -> node:int -> parent:int -> index:int -> bool
+
+(** R_TRUE for a node of the tree table (0, the root, included). Virtual: a node expanded or shown. *)
+val rtree_table_is_node_valid : rid -> int -> bool
+
+(** Stored nodes, shown or not (the root not counted). *)
+val rtree_table_get_node_count : rid -> int
+
+(** The parent of a node (0 at the top level), -1 for none. Virtual: of a node expanded or shown. *)
+val rtree_table_get_parent : rid -> int -> int
+
+(** Children of a node (0: the top-level nodes). Virtual: asks the application. *)
+val rtree_table_get_child_count : rid -> int -> int
+
+(** The child of a node at `index`, or 0. Virtual: asks the application. *)
+val rtree_table_get_child : rid -> node:int -> index:int -> int
+
+(** Level of a node: 0 at the top, -1 for none. Virtual: of a node expanded or shown. *)
+val rtree_table_get_depth : rid -> int -> int
+
+(** The text of a cell of a stored node, shown or not. *)
+val rtree_table_set_node_cell : rid -> node:int -> column:int -> string -> unit
+
+(** The text of a cell of a node (virtual: asks the application). "" for none. *)
+val rtree_table_get_node_cell : rid -> node:int -> column:int -> string
+
+(** An icon before the text of the first column (Ricon_get("folder"), any texture), R_INVALID_ID for none. *)
+val rtree_table_set_node_icon : rid -> int -> rid -> unit
+
+val rtree_table_get_node_icon : rid -> int -> rid
+
+(** A stored node shows a chevron before it has children
+    (HasChildren="true"): opening it calls the expanded callback, where the
+    application adds them (now, or later when they are loaded).
+*)
+val rtree_table_set_node_has_children : rid -> int -> bool -> unit
+
+(** Opens or closes a node (a node inside a closed one keeps the state it is given). *)
+val rtree_table_set_expanded : rid -> int -> bool -> unit
+
+val rtree_table_is_expanded : rid -> int -> bool
+
+(** Opens a node and every node under it (0: the whole tree). Virtual: asks for every node under it. *)
+val rtree_table_expand_all : rid -> int -> unit
+
+(** Closes a node and every node under it (0: the whole tree). *)
+val rtree_table_collapse_all : rid -> int -> unit
+
+(** The node shown at a row, 0 for none. *)
+val rtree_table_get_row_node : rid -> int -> int
+
+(** The row a node is shown at, -1 when it is inside a closed node (or does not exist). *)
+val rtree_table_get_node_row : rid -> int -> int
+
+(** Opens the parents of a stored node and scrolls to it. *)
+val rtree_table_reveal_node : rid -> int -> unit
+
+(** Reveals a node and makes it the selection (0: none); the selection callback is not called. *)
+val rtree_table_select_node : rid -> int -> unit
+
+(** The node of the selected row (the last one clicked in multiple selection), 0 for none. *)
+val rtree_table_get_selected_node : rid -> int
+
+(** Called when the user or the application opens or closes a node (lazy loading). *)
+val rtree_table_set_expanded_callback : rid -> r_tree_table_expand_callback option -> unit ptr -> unit
+
+(** Makes the tree virtual: the stored nodes are removed and the
+    application gives the tree with the callbacks, asked for the rows
+    drawn only. `has_children` may be NULL (the count is asked then).
+    `child_count` NULL makes the tree stored again, empty.
+*)
+val rtree_table_set_virtual : rid -> r_tree_table_child_count_callback option -> r_tree_table_child_callback option -> r_tree_table_has_children_callback option -> r_tree_table_node_text_callback option -> unit ptr -> unit
+
+(** Virtual tree: the icons of the nodes. *)
+val rtree_table_set_icon_callback : rid -> r_tree_table_node_icon_callback option -> unit ptr -> unit
+
+(** Virtual tree: the children of `node` changed (0: anything, after a
+    sort for instance). Their counts are asked again; the nodes that were
+    open stay open, found again by their numbers.
+*)
+val rtree_table_refresh : rid -> int -> unit
+
+(** Vertical lines that join the children of a node (GuideLines="true"). *)
+val rtree_table_set_guide_lines : rid -> bool -> unit
+
+val rtree_table_get_guide_lines : rid -> bool
+
+(** Typing the first letters of a name goes to it (TypeSearch, on by default). *)
+val rtree_table_set_type_search : rid -> bool -> unit
+
 (** Sets the date (today when the picker is created). An invalid date is refused. *)
 val rdate_picker_set_date : rid -> year:int -> month:int -> day:int -> unit
 
@@ -848,6 +1067,66 @@ val rdate_picker_set_instant : rid -> float -> unit
 
 (** The first instant of the date in the zone: its midnight (or, where the clocks skip midnight, the time they go to). *)
 val rdate_picker_get_instant : rid -> float
+
+(** One date (default) or a range of two. In the range mode the field
+    shows "first – last" in the Format of the picker (the placeholder while
+    there is no range) and the calendar shows two months unless
+    Rdate_picker_set_month_count says another number.
+*)
+val rdate_picker_set_selection_mode : rid -> int -> unit
+
+val rdate_picker_get_selection_mode : rid -> int
+
+(** Sets the range (no callback is called): the ends are swapped if the
+    first is the later, and kept inside the bounds of Rdate_picker_set_range.
+    The date (Rdate_picker_get_date) becomes the first day. Selection="YYYY-MM-DD/YYYY-MM-DD" in XML.
+*)
+val rdate_picker_set_selection : rid -> start_year:int -> start_month:int -> start_day:int -> end_year:int -> end_month:int -> end_day:int -> unit
+
+(** The range, first and last day included; R_FALSE (and zeros) when there is none. Any pointer may be NULL.
+
+    Returns (result, start_year, start_month, start_day, end_year, end_month, end_day).
+*)
+val rdate_picker_get_selection : rid -> bool * int * int * int * int * int * int
+
+(** No range any more: the field shows its placeholder. *)
+val rdate_picker_clear_selection : rid -> unit
+
+(** The range as instants of the time zone of the picker: the first
+    instant of the first day, and the first instant of the day after the
+    last one (an end excluded, so that the range holds its last day whole).
+    R_FALSE (and zeros) when there is no range.
+
+    Returns (result, start_utc, end_utc).
+*)
+val rdate_picker_get_selection_instants : rid -> bool * float * float
+
+val rdate_picker_set_selection_callback : rid -> r_date_selection_callback option -> unit ptr -> unit
+
+(** The months the calendar shows side by side, 1 to 3; 0 (default): 2 for a range, 1 for a date. Months="2" in XML. *)
+val rdate_picker_set_month_count : rid -> int -> unit
+
+(** The months the calendar shows (the default resolved). *)
+val rdate_picker_get_month_count : rid -> int
+
+(** The fewest and the most days a range chosen by the user can have,
+    both ends counted (2 days = 1 night); 0: no limit. The days that would
+    break them cannot be clicked as the second end. MinDays, MaxDays in XML.
+*)
+val rdate_picker_set_selection_limits : rid -> min_days:int -> max_days:int -> unit
+
+(** Shown, dimmed, while a range picker has no range; NULL: "Start date – End date" (Raven.DateRangePlaceholder). *)
+val rdate_picker_set_placeholder : rid -> string option -> unit
+
+(** Adds a preset to the column at the left of the calendar: a click
+    chooses its range at once. Presets="Today|Yesterday|Last7Days|Last30Days|ThisMonth|LastMonth"
+    in XML adds those computed from the day they are used (their names: Raven.DatePresetToday...).
+*)
+val rdate_picker_add_preset : rid -> string -> start_year:int -> start_month:int -> start_day:int -> end_year:int -> end_month:int -> end_day:int -> unit
+
+val rdate_picker_clear_presets : rid -> unit
+
+val rdate_picker_get_preset_count : rid -> int
 
 val rtime_picker_set_time : rid -> hour:int -> minute:int -> second:int -> unit
 
@@ -1569,6 +1848,166 @@ val rsystem_web_view_set_event_callback : rid -> r_system_web_view_event_callbac
     where unsupported.
 *)
 val rsystem_web_view_get_native_handle : rid -> unit ptr
+
+(** Returns: R_TRUE when the system can play media here (the framework is there). *)
+val rmedia_is_supported : unit -> bool
+
+(** Returns: The framework that plays: "AVFoundation", "Media Foundation", "GStreamer"; "" where none. *)
+val rmedia_get_backend_name : unit -> string
+
+(** A player with nothing loaded, for sound or for pictures drawn by the application. *)
+val rmedia_player_create : unit -> rid
+
+(** Stops and deletes a player made by Rmedia_player_create (the one of a VideoView goes with it). *)
+val rmedia_player_destroy : rid -> unit
+
+(** Returns: R_TRUE while the player exists (a sound of Rsound_play is gone once it ended). *)
+val rmedia_player_is_valid : rid -> bool
+
+(** Opens a file; it is then paused at its start (R_MEDIA_LOADING,
+    then R_MEDIA_PAUSED). What was loaded before is stopped.
+    Returns: R_FALSE when it cannot even be opened (the state is then R_MEDIA_ERROR).
+*)
+val rmedia_player_load_file : rid -> string -> bool
+
+(** Opens an address ("https://...", "file:///..."), where the system streams it. *)
+val rmedia_player_load_url : rid -> string -> bool
+
+(** Stops and lets go of what is loaded (R_MEDIA_EMPTY). *)
+val rmedia_player_close : rid -> unit
+
+(** Returns: The file or address loaded, "" when none. *)
+val rmedia_player_get_source : rid -> string
+
+(** Plays. While it loads, it plays as soon as it can; at its end, it starts again. *)
+val rmedia_player_play : rid -> unit
+
+val rmedia_player_pause : rid -> unit
+
+(** Pauses and goes back to the start. *)
+val rmedia_player_stop : rid -> unit
+
+(** Goes to a time, in seconds from the start (playing or paused, it stays so). *)
+val rmedia_player_seek : rid -> float -> unit
+
+val rmedia_player_get_state : rid -> int
+
+(** Returns: Seconds from the start. *)
+val rmedia_player_get_position : rid -> float
+
+(** Returns: Seconds; 0 while it loads, and for a live stream. *)
+val rmedia_player_get_duration : rid -> float
+
+(** Returns: R_TRUE when it has a picture; `width` and `height` (may be NULL) receive its size in pixels.
+
+    Returns (result, width, height).
+*)
+val rmedia_player_get_video_size : rid -> bool * int * int
+
+val rmedia_player_has_audio : rid -> bool
+
+(** Returns: Why it cannot be played, "" when all is well. *)
+val rmedia_player_get_error : rid -> string
+
+(** The loudness, 0 (silent) to 1 (as recorded, the default). *)
+val rmedia_player_set_volume : rid -> float -> unit
+
+val rmedia_player_get_volume : rid -> float
+
+val rmedia_player_set_muted : rid -> bool -> unit
+
+val rmedia_player_is_muted : rid -> bool
+
+(** R_TRUE: at its end it starts again (R_MEDIA_EVENT_ENDED is not sent). *)
+val rmedia_player_set_loop : rid -> bool -> unit
+
+val rmedia_player_get_loop : rid -> bool
+
+(** The speed: 1 normal, 0.5 half, 2 twice (0.25 to 4; the sound follows where the system can). *)
+val rmedia_player_set_rate : rid -> float -> unit
+
+val rmedia_player_get_rate : rid -> float
+
+(** The picture of now, as a texture to draw (Rdraw_image, an
+    Image): brought up to date by this call, so call it each time you
+    draw, from the UI thread. The same texture all along, while the size of
+    the picture stays the same. R_INVALID_ID before the first picture.
+*)
+val rmedia_player_get_texture : rid -> rid
+
+(** Returns: The pictures taken from the stream since it was loaded (a measure of the frame rate, a test). *)
+val rmedia_player_get_frame_count : rid -> int
+
+(** Called when the player changes; `player` is the player itself, even for the player of a VideoView. *)
+val rmedia_player_set_event_callback : rid -> r_media_event_callback option -> unit ptr -> unit
+
+(** Plays a sound once, for the interface (a click, a chime), and
+    forgets it: the player it makes deletes itself at the end, or on an
+    error. Several play at once.
+    volume 0 to 1.
+    Returns: That player, valid until the sound ends (to stop it sooner);
+    R_INVALID_ID when it cannot be played.
+*)
+val rsound_play : string -> float -> rid
+
+(** Stops every sound of Rsound_play. *)
+val rsound_stop_all : unit -> unit
+
+(** VideoView: the picture of a media player, fitted in the widget as an
+    Image (Rvideo_view_set_stretch), with controls over it when asked:
+    play / pause, the time, a bar to go anywhere in it, the sound and its
+    loudness, and full screen when the application handles it. The
+    keyboard: Space or K plays and pauses, Left / Right go 5 seconds back
+    and forth, Home / End to the start and the end, Up / Down change the
+    loudness, M turns the sound off and on. A sound without picture shows
+    its name. Where media cannot be played (Rmedia_is_supported) it shows
+    why.
+
+    The action of the widget (Rwidget_set_action, OnChanged in XML) is
+    fired each time its state changes.
+*)
+val rvideo_view_create : unit -> rid
+
+(** Returns: Its player, for every Rmedia_player_* function (they also take the VideoView itself). *)
+val rvideo_view_get_player : rid -> rid
+
+(** Shortcuts for Rmedia_player_load_file / _load_url on its player; with AutoPlay, it plays. *)
+val rvideo_view_load_file : rid -> string -> bool
+
+val rvideo_view_load_url : rid -> string -> bool
+
+(** R_TRUE: what is loaded plays at once (XML AutoPlay). Default R_FALSE. *)
+val rvideo_view_set_autoplay : rid -> bool -> unit
+
+val rvideo_view_get_autoplay : rid -> bool
+
+(** How the picture fills the widget, as an Image: R_STRETCH_FIT (the default) keeps all of it. *)
+val rvideo_view_set_stretch : rid -> int -> unit
+
+val rvideo_view_get_stretch : rid -> int
+
+(** R_TRUE shows the controls over the bottom of the picture (XML
+    Controls): always while it does not play, while the pointer moves
+    over it or the keyboard uses them; they hide 3 seconds after. Default R_FALSE.
+*)
+val rvideo_view_set_controls : rid -> bool -> unit
+
+val rvideo_view_get_controls : rid -> bool
+
+(** Returns: R_TRUE while the controls are shown (they hide while it plays). *)
+val rvideo_view_are_controls_visible : rid -> bool
+
+(** The controls get a full screen button, which calls this with
+    the state asked for: the application gives the view the room (hides
+    what is around it, makes its window fill the screen) and the button
+    shows the way back. NULL removes the button.
+*)
+val rvideo_view_set_fullscreen_callback : rid -> r_video_view_fullscreen_callback option -> unit ptr -> unit
+
+(** The state the button shows (also set by its clicks). *)
+val rvideo_view_set_fullscreen : rid -> bool -> unit
+
+val rvideo_view_is_fullscreen : rid -> bool
 
 val rpdf_document_create : unit -> rid
 

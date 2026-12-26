@@ -6119,6 +6119,84 @@ let main args =
                 check "Window.capture of an invalid handle returns ValueNone"
                     ((Window.capture (Window.FromRaw Raven.Raw.R_INVALID_ID)).IsNone)
 
+                // Re-pinned Raven APIs: window list, media players and new widgets.
+                let windowCountBefore = Window.getCount ()
+                match Window.create "phase7.window-list" 80 60 WindowFlags.Hidden with
+                | Error _ -> check "Window.getCount/getAt" false
+                | Ok window ->
+                    let count = Window.getCount ()
+                    let found =
+                        [ 0 .. count - 1 ]
+                        |> List.exists (fun index ->
+                            match Window.getAt index with
+                            | ValueSome candidate -> candidate.Value = window.Value
+                            | ValueNone -> false)
+                    check "Window.getCount/getAt includes the new window"
+                        (count = windowCountBefore + 1 && found
+                         && (Window.getAt count).IsNone)
+                    Window.destroy window
+                match Controls.mediaPlayerCreate () with
+                | Error _ -> check "Controls.mediaPlayerCreate" false
+                | Ok player ->
+                    check "media player is valid after create"
+                        (Controls.mediaPlayerIsValid player)
+                    Controls.mediaPlayerDestroy player
+                    check "media player destroy invalidates the handle"
+                        (not (Controls.mediaPlayerIsValid player))
+                match Controls.soundPlay "missing-media-file.xyz" 0.5f with
+                | Error _ -> check "Controls.soundPlay rejects a missing file" true
+                | Ok _ -> check "Controls.soundPlay rejects a missing file" false
+                match Controls.videoViewCreate () with
+                | Error _ -> check "Controls.videoViewCreate" false
+                | Ok view ->
+                    match Controls.videoViewGetPlayer view with
+                    | ValueSome player ->
+                        check "video view player is valid"
+                            (Controls.mediaPlayerIsValid player)
+                        player.Dispose()
+                        check "video view player Dispose is refused"
+                            (Controls.mediaPlayerIsValid player)
+                    | ValueNone -> check "video view exposes its player" false
+                    Widget.destroy view
+                match Controls.lottieViewCreate () with
+                | Error _ -> check "Controls.lottieViewCreate" false
+                | Ok view ->
+                    check "LottieView starts unloaded"
+                        (not (Controls.lottieViewIsLoaded view))
+                    Widget.destroy view
+                match TextEditor.richTextEditorCreate () with
+                | Error _ -> check "TextEditor.richTextEditorCreate" false
+                | Ok editor ->
+                    TextEditor.richTextEditorSetText editor "hello"
+                    check "rich text round-trips text"
+                        (TextEditor.richTextEditorGetText editor = "hello")
+                    check "rich text link is absent"
+                        ((TextEditor.richTextEditorGetLink editor).IsNone)
+                    TextEditor.richTextEditorSetFont editor None 12.0f
+                    Widget.destroy editor
+                match Widget.create WidgetType.TreeTable with
+                | Error _ -> check "TreeTable create" false
+                | Ok table ->
+                    check "TreeTable starts empty and unruled"
+                        (Controls.treeTableGetNodeCount table = 0
+                         && not (Controls.treeTableGetGuideLines table))
+                    Controls.treeTableSetGuideLines table true
+                    check "TreeTable guide lines toggle"
+                        (Controls.treeTableGetGuideLines table)
+                    Widget.destroy table
+                match Tools.nodeGraphCreate () with
+                | Error _ -> check "Tools.nodeGraphCreate" false
+                | Ok graph ->
+                    let group =
+                        Tools.nodeGraphAddGroup graph "group" 0.0f 0.0f 100.0f 100.0f
+                    Tools.nodeGraphSetMinimap graph true
+                    check "NodeGraph group and minimap APIs"
+                        (group > 0
+                         && Tools.nodeGraphGetGroupCount graph = 1
+                         && Tools.nodeGraphGetMinimap graph)
+                    Tools.nodeGraphRemoveGroup graph group
+                    Widget.destroy graph
+
                 let mutable liveWindow : Window option = None
                 let mutable liveWidget : Widget option = None
                 let mutable liveSubscription : IDisposable = null

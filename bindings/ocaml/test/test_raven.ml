@@ -4804,6 +4804,83 @@ let () =
          in
          Core.timer_stop timer;
          raised);
+  (* Re-pinned Raven APIs: window list, media players and new widgets. *)
+  (match Controls.media_player_create () with
+   | Ok player ->
+       check "media player create/is_valid" (Controls.media_player_is_valid player);
+       Controls.media_player_destroy player;
+       check "media player destroy invalidates handle"
+         (not (Controls.media_player_is_valid player))
+   | Error _ -> check "media player create" false);
+  (match Controls.sound_play "missing-media-file.xyz" 0.5 with
+   | Error _ -> check "sound_play rejects missing file" true
+   | Ok _ -> check "sound_play rejects missing file" false);
+  (match Controls.video_view_create () with
+   | Ok view ->
+       (match Controls.video_view_get_player view with
+        | Some player ->
+            check "video view player is valid"
+              (Controls.media_player_is_valid player);
+            Controls.media_player_destroy player;
+            check "video view player destroy is refused"
+              (Controls.media_player_is_valid player)
+        | None -> check "video view exposes player" false);
+       Widget.destroy view
+   | Error _ -> check "video view create" false);
+  (match Controls.lottie_view_create () with
+   | Ok view ->
+       check "lottie view starts unloaded"
+         (not (Controls.lottie_view_is_loaded view));
+       Widget.destroy view
+   | Error _ -> check "lottie view create" false);
+  (match Text_editor.rich_text_editor_create () with
+   | Ok editor ->
+       Text_editor.rich_text_editor_set_text editor "hello";
+       check "rich text round-trips text"
+         (Text_editor.rich_text_editor_get_text editor = "hello");
+       check "rich text link is absent"
+         (Text_editor.rich_text_editor_get_link editor = None);
+       Text_editor.rich_text_editor_set_font ~editor ~font:None 12.0;
+       Widget.destroy editor
+   | Error _ -> check "rich text editor create" false);
+  (match Widget.create Types.Widget_type.Tree_table with
+   | Ok table ->
+       check "tree table starts empty"
+         (Controls.tree_table_get_node_count table = 0);
+       Controls.tree_table_set_guide_lines table true;
+       check "tree table guide lines toggle"
+         (Controls.tree_table_get_guide_lines table);
+       Widget.destroy table
+   | Error _ -> check "tree table create" false);
+  (match Tools.node_graph_create () with
+   | Ok graph ->
+       let group =
+         Tools.node_graph_add_group graph "group"
+           ~x:0.0 ~y:0.0 ~width:100.0 ~height:100.0
+       in
+       Tools.node_graph_set_minimap graph true;
+       check "node graph group and minimap APIs"
+         (group > 0
+          && Tools.node_graph_get_group_count graph = 1
+          && Tools.node_graph_get_minimap graph);
+       Tools.node_graph_remove_group graph group;
+       Widget.destroy graph
+   | Error _ -> check "node graph create" false);
+  (let before = Window.get_count () in
+   match Window.create "window-list" ~width:80 ~height:60
+           ~flags:Types.Window_flags.hidden with
+   | Ok window ->
+       let count = Window.get_count () in
+       let found = ref false in
+       for index = 0 to count - 1 do
+         match Window.get_at index with
+         | Some candidate when candidate = window -> found := true
+         | _ -> ()
+       done;
+       check "Window.get_count/get_at includes the new window"
+         (count = before + 1 && !found && Window.get_at count = None);
+       Window.destroy window
+   | Error _ -> check "Window.get_count/get_at" false);
   Core.shutdown ();
   Gc.full_major ();
   Gc.compact ();

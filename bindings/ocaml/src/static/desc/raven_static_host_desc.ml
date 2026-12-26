@@ -24,7 +24,14 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   let rhost_service_complete = foreign "Rhost_service_complete" (uint32_t @-> int @-> ptr r_picked_file @-> int @-> returning (void))
 end
 
+module Chunk2 (F : Ctypes.FOREIGN) = struct
+  open F
+  let rhost_service_restored = foreign "Rhost_service_restored" (int @-> int @-> ptr r_picked_file @-> int @-> returning (void))
+end
+
 module Functions (F : Ctypes.FOREIGN) = struct
   module Part1 = Chunk1(F)
   include Part1
+  module Part2 = Chunk2(F)
+  include Part2
 end

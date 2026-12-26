@@ -9,11 +9,13 @@ local EXPECTED_GENERATED = {
 	"BackgroundBlur", "BlockEditor", "Border", "Breadcrumb", "Carousel",
 	"Chart", "ColorPicker", "Custom", "DatePicker", "DiffView", "DockArea",
 	"Expander", "FileBrowser", "Grid", "HeaderBar", "Image", "Island",
-	"MapView", "Menu", "MenuBar", "MenuItem", "MermaidView", "NodeGraph",
-	"Pagination", "PdfView", "Plot", "Rating", "ScrollBox",
+	"LottieView", "MapView", "Menu", "MenuBar", "MenuItem", "MermaidView",
+	"NodeGraph", "Pagination", "PdfView", "Plot", "Rating", "RichTextEditor",
+	"ScrollBox",
 	"Separator", "SizeBox", "Spacer", "SpinBox", "Splitter", "Switcher",
 	"SystemWebView", "Table", "TabView", "TextEditor", "TileView",
-	"Timeline", "TimePicker", "Toast", "TreeView", "UniformGrid", "Viewport",
+	"Timeline", "TimePicker", "Toast", "TreeTable", "TreeView", "UniformGrid",
+	"VideoView", "Viewport",
 }
 
 local EXPECTED_HANDWRITTEN = {
@@ -21,9 +23,9 @@ local EXPECTED_HANDWRITTEN = {
 	"Checkbox", "Slider", "ProgressBar", "ComboBox", "ListView",
 }
 
-local EXPECTED_GENERATED_EVENTS = 71
+local EXPECTED_GENERATED_EVENTS = 80
 local EXPECTED_HANDWRITTEN_EVENTS = 11
-local EXPECTED_GENERATED_EVENT_CLASSES = 30
+local EXPECTED_GENERATED_EVENT_CLASSES = 34
 local EXPECTED_HANDWRITTEN_EVENT_CLASSES = 7
 
 local function is_convert_kind(kind)

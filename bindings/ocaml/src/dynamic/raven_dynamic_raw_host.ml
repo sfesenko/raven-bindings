@@ -22,6 +22,7 @@ module Raw = struct
   let rhost_inject_close = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rhost_inject_close" (rid @-> returning (void))
   let rhost_permission_answer = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rhost_permission_answer" (int @-> int @-> returning (void))
   let rhost_service_complete = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rhost_service_complete" (uint32_t @-> int @-> ptr r_picked_file @-> int @-> returning (void))
+  let rhost_service_restored = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rhost_service_restored" (int @-> int @-> ptr r_picked_file @-> int @-> returning (void))
 end
 
 include Raw
@@ -43,3 +44,6 @@ let rhost_inject_composition window text ~selection_start ~selection_end =
 
 let rhost_permission_answer ~permission ~status =
   Raw.rhost_permission_answer permission status
+
+let rhost_service_restored ~service ~result files count =
+  Raw.rhost_service_restored service result files count

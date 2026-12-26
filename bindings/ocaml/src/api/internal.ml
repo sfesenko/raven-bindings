@@ -713,6 +713,15 @@ let destroy_pdf_document handle =
     end
   end
 
+let destroy_media_player handle =
+  if is_valid_media_player handle then begin
+    require_ui_thread "Controls.media_player_destroy";
+    let raw = media_player_raw_rid handle in
+    Raw_controls.rmedia_player_destroy raw;
+    if not (Raw_controls.rmedia_player_is_valid raw) then
+      mark_media_player_destroyed handle
+  end
+
 let destroy_document handle =
   if is_valid_document handle then begin
     require_ui_thread "Xml.document_destroy";

@@ -18,6 +18,7 @@ let onChanged (comboBox: Raven.Types.Widget) (handler: int -> unit) : IDisposabl
 let onTextChanged (comboBox: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
 module DatePicker =
 let onChanged (datePicker: Raven.Types.Widget) (handler: int -> int -> int -> unit) : IDisposable =
+let onSelectionChanged (datePicker: Raven.Types.Widget) (handler: int -> int -> int -> int -> int -> int -> unit) : IDisposable =
 module TimePicker =
 let onChanged (timePicker: Raven.Types.Widget) (handler: int -> int -> int -> unit) : IDisposable =
 module Rating =
@@ -102,6 +103,8 @@ let onRemoved (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposab
 let onSelectionChanged (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
 let onUnlinked (nodeGraph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
 let onWireDropped (nodeGraph: Raven.Types.Widget) (handler: int -> float32 -> float32 -> unit) : IDisposable =
+let onGroupChanged (graph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
+let onGroupRemoved (graph: Raven.Types.Widget) (handler: int -> unit) : IDisposable =
 module TextEditorEvents =
 let onChanged (editor: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
 let onCompletion (editor: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
@@ -148,3 +151,13 @@ let onGesture (widget: Raven.Types.Widget) (handler: Raven.Types.GestureEvent ->
 let onDrop (widget: Raven.Types.Widget) (handler: Raven.Types.DropEvent -> bool) : IDisposable =
 let onEvent (widget: Raven.Types.Widget) (handler: Raven.Types.InputEvent -> bool) : IDisposable =
 let onDestroy (widget: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
+module LottieView =
+let onEvent (view: Raven.Types.Widget) (handler: Raven.Types.LottieEvent -> unit) : IDisposable =
+module RichTextEditor =
+let onChanged (editor: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
+let onSelectionChanged (editor: Raven.Types.Widget) (handler: unit -> unit) : IDisposable =
+let onLink (editor: Raven.Types.Widget) (handler: string -> unit) : IDisposable =
+module TreeTable =
+let onExpanded (treeTable: Raven.Types.Widget) (handler: int -> bool -> unit) : IDisposable =
+module VideoView =
+let onFullscreenRequested (view: Raven.Types.Widget) (handler: bool -> unit) : IDisposable =

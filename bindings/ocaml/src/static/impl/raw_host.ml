@@ -24,3 +24,6 @@ let rhost_inject_composition window text ~selection_start ~selection_end =
 
 let rhost_permission_answer ~permission ~status =
   Raw.rhost_permission_answer permission status
+
+let rhost_service_restored ~service ~result files count =
+  Raw.rhost_service_restored service result files count

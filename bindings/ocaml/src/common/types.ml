@@ -66,13 +66,19 @@ and r_plot_marker = int
 and r_plot_legend = int
 and r_chart_kind = int
 and r_system_web_view_event = int
+and r_media_state = int
+and r_media_event = int
+and r_lottie_event = int
 and r_table_selection_mode = int
 and r_table_column_kind = int
+and r_date_selection_mode = int
 and r_syntax = int
 and r_language_flags = int
 and r_token = int
 and r_search_flags = int
 and r_marker_kind = int
+and r_rich_text_style = int
+and r_rich_text_block = int
 and r_header_buttons = int
 and r_taskbar_progress = int
 and r_dock_side = int
@@ -98,6 +104,7 @@ and r_permission = int
 and r_permission_status = int
 and r_device_result = int
 and r_haptic = int
+and r_device_request = int
 and r_motion = int
 and r_effect = int
 and r_shader_flags = int
@@ -184,6 +191,7 @@ and r_button_clicked_callback = rid -> unit ptr -> unit
 and r_checkbox_changed_callback = rid -> int -> unit ptr -> unit
 and r_slider_changed_callback = rid -> float -> unit ptr -> unit
 and r_image_finished_callback = rid -> unit ptr -> unit
+and r_lottie_callback = rid -> int -> unit ptr -> unit
 and r_text_changed_callback = rid -> string -> unit ptr -> unit
 and r_spin_box_changed_callback = rid -> float -> unit ptr -> unit
 and r_combo_box_changed_callback = rid -> int -> unit ptr -> unit
@@ -204,7 +212,14 @@ and r_table_cell_color_callback = rid -> int -> int -> float ptr -> float ptr ->
 and r_table_event_callback = rid -> int -> unit ptr -> unit
 and r_table_sort_callback = rid -> int -> int -> unit ptr -> unit
 and r_table_cell_edited_callback = rid -> int -> int -> string -> unit ptr -> int
+and r_tree_table_expand_callback = rid -> int -> int -> unit ptr -> unit
+and r_tree_table_child_count_callback = rid -> int -> unit ptr -> int
+and r_tree_table_child_callback = rid -> int -> int -> unit ptr -> int
+and r_tree_table_has_children_callback = rid -> int -> unit ptr -> int
+and r_tree_table_node_text_callback = rid -> int -> int -> unit ptr -> char ptr
+and r_tree_table_node_icon_callback = rid -> int -> unit ptr -> rid
 and r_date_changed_callback = rid -> int -> int -> int -> unit ptr -> unit
+and r_date_selection_callback = rid -> int -> int -> int -> int -> int -> int -> unit ptr -> unit
 and r_time_changed_callback = rid -> int -> int -> int -> unit ptr -> unit
 and r_toast_callback = rid -> unit ptr -> unit
 and r_breadcrumb_callback = rid -> int -> unit ptr -> unit
@@ -223,10 +238,14 @@ and r_map_view_callback = rid -> float -> float -> float -> unit ptr -> unit
 and r_system_web_view_result_callback = rid -> string option -> string option -> unit ptr -> unit
 and r_system_web_view_message_callback = rid -> string -> unit ptr -> unit
 and r_system_web_view_event_callback = rid -> int -> unit ptr -> unit
+and r_media_event_callback = rid -> int -> unit ptr -> unit
+and r_video_view_fullscreen_callback = rid -> int -> unit ptr -> unit
 and r_text_editor_zoom_callback = rid -> float -> unit ptr -> unit
 and r_completion_callback = rid -> string -> unit ptr -> unit
 and r_text_editor_hover_callback = rid -> int -> int -> unit ptr -> char ptr
 and r_text_editor_changed_callback = rid -> unit ptr -> unit
+and r_rich_text_changed_callback = rid -> unit ptr -> unit
+and r_rich_text_link_callback = rid -> string -> unit ptr -> unit
 and r_tray_clicked_callback = rid -> int -> unit ptr -> unit
 and r_dock_close_callback = rid -> rid -> unit ptr -> int
 and r_dock_float_window_callback = rid -> rid -> rid -> rid -> unit ptr -> rid
@@ -249,6 +268,7 @@ and r_notification_clicked_callback = unit ptr -> unit
 and r_notification_callback = string -> int -> string option -> unit ptr -> unit
 and r_permission_callback = int -> int -> unit ptr -> unit
 and r_device_callback = int -> r_picked_file structure ptr -> int -> unit ptr -> unit
+and r_device_restored_callback = int -> int -> r_picked_file structure ptr -> int -> unit ptr -> unit
 and r_viewport_draw_callback = r_viewport_draw_info structure ptr -> unit ptr -> unit
 and r_viewport_resize_callback = rid -> int -> int -> unit ptr -> unit
 and r_paint_callback = rid -> r_painter structure ptr -> float -> float -> unit ptr -> unit
@@ -730,6 +750,10 @@ let r_widget_carousel : r_widget_type = 566
 let r_widget_system_web_view : r_widget_type = 567
 let r_widget_diff_view : r_widget_type = 568
 let r_widget_mermaid_view : r_widget_type = 569
+let r_widget_tree_table : r_widget_type = 570
+let r_widget_rich_text_editor : r_widget_type = 571
+let r_widget_video_view : r_widget_type = 572
+let r_widget_lottie_view : r_widget_type = 573
 
 let rh_align : rh_align typ = int
 let r_halign_fill : rh_align = 576
@@ -898,6 +922,25 @@ let r_system_web_view_loading : r_system_web_view_event = 2962
 let r_system_web_view_loaded : r_system_web_view_event = 2963
 let r_system_web_view_failed : r_system_web_view_event = 2964
 
+let r_media_state : r_media_state typ = int
+let r_media_empty : r_media_state = 3280
+let r_media_loading : r_media_state = 3281
+let r_media_paused : r_media_state = 3282
+let r_media_playing : r_media_state = 3283
+let r_media_ended : r_media_state = 3284
+let r_media_error : r_media_state = 3285
+
+let r_media_event : r_media_event typ = int
+let r_media_event_state : r_media_event = 3288
+let r_media_event_loaded : r_media_event = 3289
+let r_media_event_time : r_media_event = 3290
+let r_media_event_ended : r_media_event = 3291
+let r_media_event_error : r_media_event = 3292
+
+let r_lottie_event : r_lottie_event typ = int
+let r_lottie_complete : r_lottie_event = 3712
+let r_lottie_loop : r_lottie_event = 3713
+
 let r_table_selection_mode : r_table_selection_mode typ = int
 let r_table_selection_single : r_table_selection_mode = 3008
 let r_table_selection_multiple : r_table_selection_mode = 3009
@@ -907,6 +950,10 @@ let r_table_column_kind : r_table_column_kind typ = int
 let r_table_column_text : r_table_column_kind = 3024
 let r_table_column_check : r_table_column_kind = 3025
 let r_table_column_progress : r_table_column_kind = 3026
+
+let r_date_selection_mode : r_date_selection_mode typ = int
+let r_date_selection_single : r_date_selection_mode = 3328
+let r_date_selection_range : r_date_selection_mode = 3329
 
 let r_syntax : r_syntax typ = int
 let r_syntax_none : r_syntax = 832
@@ -943,11 +990,30 @@ let r_token_link : r_token = 942
 let r_search_flags : r_search_flags typ = int
 let r_search_match_case : r_search_flags = 1
 let r_search_whole_word : r_search_flags = 2
+let r_search_regex : r_search_flags = 4
 
 let r_marker_kind : r_marker_kind typ = int
 let r_marker_error : r_marker_kind = 848
 let r_marker_warning : r_marker_kind = 849
 let r_marker_info : r_marker_kind = 850
+
+let r_rich_text_style : r_rich_text_style typ = int
+let r_rich_text_bold : r_rich_text_style = 1
+let r_rich_text_italic : r_rich_text_style = 2
+let r_rich_text_underline : r_rich_text_style = 4
+let r_rich_text_strikethrough : r_rich_text_style = 8
+let r_rich_text_code : r_rich_text_style = 16
+let r_rich_text_link : r_rich_text_style = 32
+
+let r_rich_text_block : r_rich_text_block typ = int
+let r_rich_text_paragraph : r_rich_text_block = 3264
+let r_rich_text_heading_1 : r_rich_text_block = 3265
+let r_rich_text_heading_2 : r_rich_text_block = 3266
+let r_rich_text_heading_3 : r_rich_text_block = 3267
+let r_rich_text_bullet_list : r_rich_text_block = 3268
+let r_rich_text_numbered_list : r_rich_text_block = 3269
+let r_rich_text_quote : r_rich_text_block = 3270
+let r_rich_text_code_block : r_rich_text_block = 3271
 
 let r_header_buttons : r_header_buttons typ = int
 let r_header_no_buttons : r_header_buttons = 0
@@ -1106,6 +1172,13 @@ let r_haptic_selection : r_haptic = 3123
 let r_haptic_success : r_haptic = 3124
 let r_haptic_warning : r_haptic = 3125
 let r_haptic_error : r_haptic = 3126
+
+let r_device_request : r_device_request typ = int
+let r_device_request_open_files : r_device_request = 3152
+let r_device_request_save_file : r_device_request = 3153
+let r_device_request_select_folder : r_device_request = 3154
+let r_device_request_take_photo : r_device_request = 3155
+let r_device_request_pick_photos : r_device_request = 3156
 
 let r_motion : r_motion typ = int
 let r_motion_snappy : r_motion = 800
@@ -1695,6 +1768,9 @@ let r_slider_changed_callback : r_slider_changed_callback option typ =
 let r_image_finished_callback : r_image_finished_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> ptr void @-> returning (void))
 
+let r_lottie_callback : r_lottie_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> ptr void @-> returning (void))
+
 let r_text_changed_callback : r_text_changed_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> Helpers.text_typ @-> ptr void @-> returning (void))
 
@@ -1755,8 +1831,29 @@ let r_table_sort_callback : r_table_sort_callback option typ =
 let r_table_cell_edited_callback : r_table_cell_edited_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> int @-> Helpers.text_typ @-> ptr void @-> returning (int))
 
+let r_tree_table_expand_callback : r_tree_table_expand_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> int @-> ptr void @-> returning (void))
+
+let r_tree_table_child_count_callback : r_tree_table_child_count_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> ptr void @-> returning (int))
+
+let r_tree_table_child_callback : r_tree_table_child_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> int @-> ptr void @-> returning (int))
+
+let r_tree_table_has_children_callback : r_tree_table_has_children_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> ptr void @-> returning (int))
+
+let r_tree_table_node_text_callback : r_tree_table_node_text_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> int @-> ptr void @-> returning (ptr char))
+
+let r_tree_table_node_icon_callback : r_tree_table_node_icon_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> ptr void @-> returning (rid))
+
 let r_date_changed_callback : r_date_changed_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> int @-> int @-> ptr void @-> returning (void))
+
+let r_date_selection_callback : r_date_selection_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> int @-> int @-> int @-> int @-> int @-> ptr void @-> returning (void))
 
 let r_time_changed_callback : r_time_changed_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> int @-> int @-> ptr void @-> returning (void))
@@ -1812,6 +1909,12 @@ let r_system_web_view_message_callback : r_system_web_view_message_callback opti
 let r_system_web_view_event_callback : r_system_web_view_event_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> ptr void @-> returning (void))
 
+let r_media_event_callback : r_media_event_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> ptr void @-> returning (void))
+
+let r_video_view_fullscreen_callback : r_video_view_fullscreen_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> ptr void @-> returning (void))
+
 let r_text_editor_zoom_callback : r_text_editor_zoom_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> float @-> ptr void @-> returning (void))
 
@@ -1823,6 +1926,12 @@ let r_text_editor_hover_callback : r_text_editor_hover_callback option typ =
 
 let r_text_editor_changed_callback : r_text_editor_changed_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> ptr void @-> returning (void))
+
+let r_rich_text_changed_callback : r_rich_text_changed_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> ptr void @-> returning (void))
+
+let r_rich_text_link_callback : r_rich_text_link_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> Helpers.text_typ @-> ptr void @-> returning (void))
 
 let r_tray_clicked_callback : r_tray_clicked_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (rid @-> int @-> ptr void @-> returning (void))
@@ -1889,6 +1998,9 @@ let r_permission_callback : r_permission_callback option typ =
 
 let r_device_callback : r_device_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (int @-> ptr r_picked_file @-> int @-> ptr void @-> returning (void))
+
+let r_device_restored_callback : r_device_restored_callback option typ =
+  Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (int @-> int @-> ptr r_picked_file @-> int @-> ptr void @-> returning (void))
 
 let r_viewport_draw_callback : r_viewport_draw_callback option typ =
   Foreign.funptr_opt ~runtime_lock:true ~thread_registration:true (ptr r_viewport_draw_info @-> ptr void @-> returning (void))

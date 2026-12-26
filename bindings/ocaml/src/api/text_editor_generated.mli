@@ -267,6 +267,9 @@ val get_search : Types.widget -> string
 (** Returns: The RSearchFlags of the search. *)
 val get_search_flags : Types.widget -> Types.Search_flags.t
 
+(** Returns: What is wrong with the regular expression searched for (R_SEARCH_REGEX), in English; "" when it is valid. An expression that is not valid finds nothing. *)
+val get_search_error : Types.widget -> string
+
 (** Selects the next match after the selection (or the cursor),
     going on from the start of the text after its end, and scrolls to it.
     Returns R_FALSE when the text has no match.
@@ -290,8 +293,9 @@ val get_match : Types.widget -> int -> bool * int * int * int
 (** Selects a match by its index and scrolls to it. Returns R_FALSE when `index` is out of range. *)
 val select_match : Types.widget -> int -> bool
 
-(** Replaces the selected match by `replacement`, as one step of
-    the history, then selects the next match. When the selection is not a
+(** Replaces the selected match by `replacement` (where $1 is a
+    group of a regular expression: R_SEARCH_REGEX), as one step of the
+    history, then selects the next match. When the selection is not a
     match, only selects the next one (the user sees what will be replaced).
     Returns R_TRUE when something was replaced. As with
     Rtext_editor_insert_text, the changed callback is called.
@@ -337,3 +341,127 @@ val theme_get_token_color : Types.Token.t -> float * float * float * float
 
 (** Back to the colors Raven picks. *)
 val theme_clear_token_colors : unit -> unit
+
+val rich_text_editor_create : unit -> (Types.widget, Error.t) result
+
+(** Replaces the document with Markdown (CommonMark: titles, lists, quotes, code, emphasis, links; <u> for underlined). Clears the history. XML: the text inside the element, or Markdown. *)
+val rich_text_editor_set_markdown : Types.widget -> string -> unit
+
+(** The document as Markdown; set_markdown gives the same document back. Valid until the next call. *)
+val rich_text_editor_get_markdown : Types.widget -> string
+
+(** Replaces the document with HTML, keeping what it can hold. Clears the history. XML: Html. *)
+val rich_text_editor_set_html : Types.widget -> string -> unit
+
+(** The document as HTML (a fragment: h1-h3, p, ul / ol / li, blockquote, pre, strong, em, u, s, code, a). Valid until the next call. *)
+val rich_text_editor_get_html : Types.widget -> string
+
+(** Replaces the document with plain text: a paragraph per line. Clears the history. *)
+val rich_text_editor_set_text : Types.widget -> string -> unit
+
+(** The text without its looks, a line per paragraph. Valid until the next call. *)
+val rich_text_editor_get_text : Types.widget -> string
+
+(** Types plain text in place of the selection, as one step of the history (the changed callback is called). *)
+val rich_text_editor_insert_text : Types.widget -> string -> unit
+
+(** Puts HTML in place of the selection, as pasting it would (one step of the history). *)
+val rich_text_editor_insert_html : Types.widget -> string -> unit
+
+(** Puts Markdown in place of the selection (one step of the history). *)
+val rich_text_editor_insert_markdown : Types.widget -> string -> unit
+
+val rich_text_editor_get_paragraph_count : Types.widget -> int
+
+(** The text of a paragraph, without its looks. Valid until the next call. *)
+val rich_text_editor_get_paragraph_text : Types.widget -> int -> string
+
+val rich_text_editor_get_paragraph_block : Types.widget -> int -> Types.Rich_text_block.t
+
+(** How deep an item of a list is (0: not in another list). *)
+val rich_text_editor_get_paragraph_indent : Types.widget -> int -> int
+
+(** The looks (RRichTextStyle) of the character at `offset` of a paragraph. *)
+val rich_text_editor_get_style_at : Types.widget -> paragraph:int -> offset:int -> Types.Rich_text_style.t
+
+(** Selects from the anchor to the caret (equal: no selection, the caret there). *)
+val rich_text_editor_set_selection : Types.widget -> anchor_paragraph:int -> anchor_offset:int -> caret_paragraph:int -> caret_offset:int -> unit
+
+val rich_text_editor_get_selection : Types.widget -> int * int * int * int
+
+val rich_text_editor_select_all : Types.widget -> unit
+
+(** The selected text, without its looks. Valid until the next call. *)
+val rich_text_editor_get_selected_text : Types.widget -> string
+
+(** Turns looks (RRichTextStyle, R_RICH_TEXT_LINK aside) on or off
+    over the selection; with no selection, for what is typed next at the
+    caret.
+*)
+val rich_text_editor_set_style : Types.widget -> Types.Rich_text_style.t -> bool -> unit
+
+(** Turns a look off where all the selection has it, else on (Ctrl+B...). *)
+val rich_text_editor_toggle_style : Types.widget -> Types.Rich_text_style.t -> unit
+
+(** The looks the whole selection has (with no selection: those
+    that what is typed will have), R_RICH_TEXT_LINK when some of it is a link.
+*)
+val rich_text_editor_get_style : Types.widget -> Types.Rich_text_style.t
+
+(** Makes the paragraphs of the selection of a kind. Lines of code lose their looks. *)
+val rich_text_editor_set_block : Types.widget -> Types.Rich_text_block.t -> unit
+
+(** The kind of the paragraph of the caret. *)
+val rich_text_editor_get_block : Types.widget -> Types.Rich_text_block.t
+
+(** Indents (`levels` > 0) or outdents the items of lists of the selection (Tab, Shift+Tab). *)
+val rich_text_editor_indent : Types.widget -> int -> unit
+
+(** Makes the selection a link to `url` (NULL or "": no link any
+    more). With no selection: the link the caret is in; outside of any, the
+    address is typed as a link.
+*)
+val rich_text_editor_set_link : Types.widget -> string option -> unit
+
+(** The address of the link at the caret (or at the start of the selection), NULL when there is none. *)
+val rich_text_editor_get_link : Types.widget -> string option
+
+(** Opens the bar where the address of the link of the selection is typed (Ctrl+K). *)
+val rich_text_editor_edit_link : Types.widget -> unit
+
+val rich_text_editor_undo : Types.widget -> bool
+
+val rich_text_editor_redo : Types.widget -> bool
+
+val rich_text_editor_can_undo : Types.widget -> bool
+
+val rich_text_editor_can_redo : Types.widget -> bool
+
+val rich_text_editor_clear_history : Types.widget -> unit
+
+(** The text can be selected and copied, not changed; links follow on a plain click. XML: ReadOnly. *)
+val rich_text_editor_set_read_only : Types.widget -> bool -> unit
+
+val rich_text_editor_is_read_only : Types.widget -> bool
+
+(** Text shown while the document is empty. XML: Placeholder. *)
+val rich_text_editor_set_placeholder : Types.widget -> string -> unit
+
+(** Shows or hides the toolbar (shown by default). XML: Toolbar. *)
+val rich_text_editor_set_toolbar : Types.widget -> bool -> unit
+
+val rich_text_editor_get_toolbar : Types.widget -> bool
+
+(** Formats what is typed as Markdown ("# ", "- ", **bold**...), on by default. XML: MarkdownShortcuts. *)
+val rich_text_editor_set_markdown_shortcuts : Types.widget -> bool -> unit
+
+(** Underlines the misspelled words (off by default; widgets/spelling.c, as TextEditor). XML: SpellCheck, SpellLanguage. *)
+val rich_text_editor_set_spell_check : Types.widget -> bool -> unit
+
+val rich_text_editor_set_spell_language : Types.widget -> string -> unit
+
+(** The font of the text (titles are made from it, code is in the monospace font) and its size (0: the theme's). XML: Font, TextSize. *)
+val rich_text_editor_set_font : editor:Types.widget -> font:Types.font option -> float -> unit
+
+(** Scrolls so that the caret is seen. *)
+val rich_text_editor_scroll_to_caret : Types.widget -> unit

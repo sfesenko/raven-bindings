@@ -555,6 +555,61 @@ let node_graph_get_input_link graph input_pin =
   else
     Raw_tools.rnode_graph_get_input_link (Internal.widget_raw_rid graph) (input_pin)
 
+let node_graph_add_group graph title ~x ~y ~width ~height =
+  if not ((Internal.is_valid_widget graph)) then 0
+  else
+    Raw_tools.rnode_graph_add_group (Internal.widget_raw_rid graph) (title) ~x:(x) ~y:(y) ~width:(width) ~height:(height)
+
+let node_graph_remove_group graph group =
+  if not ((Internal.is_valid_widget graph)) then ()
+  else
+    Raw_tools.rnode_graph_remove_group (Internal.widget_raw_rid graph) (group)
+
+let node_graph_get_group_count graph =
+  if not ((Internal.is_valid_widget graph)) then 0
+  else
+    Raw_tools.rnode_graph_get_group_count (Internal.widget_raw_rid graph)
+
+let node_graph_get_group graph index =
+  if not ((Internal.is_valid_widget graph)) then 0
+  else
+    Raw_tools.rnode_graph_get_group (Internal.widget_raw_rid graph) (index)
+
+let node_graph_set_group_title graph group title =
+  if not ((Internal.is_valid_widget graph)) then ()
+  else
+    Raw_tools.rnode_graph_set_group_title (Internal.widget_raw_rid graph) (group) (title)
+
+let node_graph_get_group_title graph group =
+  if not ((Internal.is_valid_widget graph)) then ""
+  else
+    Raw_tools.rnode_graph_get_group_title (Internal.widget_raw_rid graph) (group)
+
+let node_graph_set_group_rect graph group ~x ~y ~width ~height =
+  if not ((Internal.is_valid_widget graph)) then ()
+  else
+    Raw_tools.rnode_graph_set_group_rect (Internal.widget_raw_rid graph) (group) ~x:(x) ~y:(y) ~width:(width) ~height:(height)
+
+let node_graph_get_group_rect graph group =
+  if not ((Internal.is_valid_widget graph)) then (0.0, 0.0, 0.0, 0.0)
+  else
+    Raw_tools.rnode_graph_get_group_rect (Internal.widget_raw_rid graph) (group)
+
+let node_graph_set_group_color graph group ~r ~g ~b =
+  if not ((Internal.is_valid_widget graph)) then ()
+  else
+    Raw_tools.rnode_graph_set_group_color (Internal.widget_raw_rid graph) (group) ~r:(r) ~g:(g) ~b:(b)
+
+let node_graph_is_group_selected graph group =
+  if not ((Internal.is_valid_widget graph)) then false
+  else
+    Raw_tools.rnode_graph_is_group_selected (Internal.widget_raw_rid graph) (group)
+
+let node_graph_get_group_at graph ~x ~y =
+  if not ((Internal.is_valid_widget graph)) then 0
+  else
+    Raw_tools.rnode_graph_get_group_at (Internal.widget_raw_rid graph) ~x:(x) ~y:(y)
+
 let node_graph_set_view graph ~center_x ~center_y ~zoom =
   if not ((Internal.is_valid_widget graph)) then ()
   else
@@ -584,6 +639,16 @@ let node_graph_set_grid_visible graph visible =
   if not ((Internal.is_valid_widget graph)) then ()
   else
     Raw_tools.rnode_graph_set_grid_visible (Internal.widget_raw_rid graph) (visible)
+
+let node_graph_set_minimap graph visible =
+  if not ((Internal.is_valid_widget graph)) then ()
+  else
+    Raw_tools.rnode_graph_set_minimap (Internal.widget_raw_rid graph) (visible)
+
+let node_graph_get_minimap graph =
+  if not ((Internal.is_valid_widget graph)) then false
+  else
+    Raw_tools.rnode_graph_get_minimap (Internal.widget_raw_rid graph)
 
 let node_graph_set_flow_visible graph visible =
   if not ((Internal.is_valid_widget graph)) then ()

@@ -81,6 +81,7 @@ module Raw = struct
   let rtext_editor_set_search = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_set_search" (rid @-> string_opt @-> Raven_common.Helpers.bits_typ @-> returning (void))
   let rtext_editor_get_search = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_search" (rid @-> returning (string_opt))
   let rtext_editor_get_search_flags = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_search_flags" (rid @-> returning (Raven_common.Helpers.bits_typ))
+  let rtext_editor_get_search_error = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_search_error" (rid @-> returning (string_opt))
   let rtext_editor_find_next = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_find_next" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_find_previous = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_find_previous" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_editor_get_match_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_get_match_count" (rid @-> returning (int))
@@ -97,6 +98,52 @@ module Raw = struct
   let rtheme_get_token_color = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_get_token_color" (int @-> ptr float @-> ptr float @-> ptr float @-> ptr float @-> returning (void))
   let rtheme_clear_token_colors = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtheme_clear_token_colors" (void @-> returning (void))
   let rtext_editor_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_editor_set_changed_callback" (rid @-> r_text_editor_changed_callback @-> ptr void @-> returning (void))
+  let rrich_text_editor_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_create" (void @-> returning (rid))
+  let rrich_text_editor_set_markdown = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_markdown" (rid @-> string @-> returning (void))
+  let rrich_text_editor_get_markdown = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_markdown" (rid @-> returning (string_opt))
+  let rrich_text_editor_set_html = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_html" (rid @-> string @-> returning (void))
+  let rrich_text_editor_get_html = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_html" (rid @-> returning (string_opt))
+  let rrich_text_editor_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_text" (rid @-> string @-> returning (void))
+  let rrich_text_editor_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_text" (rid @-> returning (string_opt))
+  let rrich_text_editor_insert_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_insert_text" (rid @-> string @-> returning (void))
+  let rrich_text_editor_insert_html = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_insert_html" (rid @-> string @-> returning (void))
+  let rrich_text_editor_insert_markdown = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_insert_markdown" (rid @-> string @-> returning (void))
+  let rrich_text_editor_get_paragraph_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_paragraph_count" (rid @-> returning (int))
+  let rrich_text_editor_get_paragraph_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_paragraph_text" (rid @-> int @-> returning (string_opt))
+  let rrich_text_editor_get_paragraph_block = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_paragraph_block" (rid @-> int @-> returning (int))
+  let rrich_text_editor_get_paragraph_indent = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_paragraph_indent" (rid @-> int @-> returning (int))
+  let rrich_text_editor_get_style_at = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_style_at" (rid @-> int @-> int @-> returning (Raven_common.Helpers.bits_typ))
+  let rrich_text_editor_set_selection = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_selection" (rid @-> int @-> int @-> int @-> int @-> returning (void))
+  let rrich_text_editor_get_selection = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_selection" (rid @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> returning (void))
+  let rrich_text_editor_select_all = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_select_all" (rid @-> returning (void))
+  let rrich_text_editor_get_selected_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_selected_text" (rid @-> returning (string_opt))
+  let rrich_text_editor_set_style = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_style" (rid @-> Raven_common.Helpers.bits_typ @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_toggle_style = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_toggle_style" (rid @-> Raven_common.Helpers.bits_typ @-> returning (void))
+  let rrich_text_editor_get_style = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_style" (rid @-> returning (Raven_common.Helpers.bits_typ))
+  let rrich_text_editor_set_block = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_block" (rid @-> int @-> returning (void))
+  let rrich_text_editor_get_block = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_block" (rid @-> returning (int))
+  let rrich_text_editor_indent = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_indent" (rid @-> int @-> returning (void))
+  let rrich_text_editor_set_link = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_link" (rid @-> string_opt @-> returning (void))
+  let rrich_text_editor_get_link = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_link" (rid @-> returning (string_opt))
+  let rrich_text_editor_edit_link = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_edit_link" (rid @-> returning (void))
+  let rrich_text_editor_undo = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_undo" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_redo = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_redo" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_can_undo = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_can_undo" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_can_redo = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_can_redo" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_clear_history = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_clear_history" (rid @-> returning (void))
+  let rrich_text_editor_set_read_only = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_read_only" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_is_read_only = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_is_read_only" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_set_placeholder = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_placeholder" (rid @-> string @-> returning (void))
+  let rrich_text_editor_set_toolbar = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_toolbar" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_get_toolbar = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_get_toolbar" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rrich_text_editor_set_markdown_shortcuts = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_markdown_shortcuts" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_set_spell_check = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_spell_check" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rrich_text_editor_set_spell_language = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_spell_language" (rid @-> string @-> returning (void))
+  let rrich_text_editor_set_font = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_font" (rid @-> rid @-> float @-> returning (void))
+  let rrich_text_editor_scroll_to_caret = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_scroll_to_caret" (rid @-> returning (void))
+  let rrich_text_editor_set_changed_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_changed_callback" (rid @-> r_rich_text_changed_callback @-> ptr void @-> returning (void))
+  let rrich_text_editor_set_selection_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_selection_callback" (rid @-> r_rich_text_changed_callback @-> ptr void @-> returning (void))
+  let rrich_text_editor_set_link_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rrich_text_editor_set_link_callback" (rid @-> r_rich_text_link_callback @-> ptr void @-> returning (void))
 end
 
 include Raw
@@ -168,6 +215,10 @@ let rtext_editor_get_search editor =
   let result = Raw.rtext_editor_get_search editor in
   Raven_common.Helpers.text_of_opt result
 
+let rtext_editor_get_search_error editor =
+  let result = Raw.rtext_editor_get_search_error editor in
+  Raven_common.Helpers.text_of_opt result
+
 let rtext_editor_get_match editor index =
   let line_out = allocate int (0) in
   let from_column_out = allocate int (0) in
@@ -185,3 +236,40 @@ let rtheme_get_token_color token =
   let a_out = allocate float (0.0) in
   Raw.rtheme_get_token_color token r_out g_out b_out a_out;
   (!@r_out, !@g_out, !@b_out, !@a_out)
+
+let rrich_text_editor_get_markdown editor =
+  let result = Raw.rrich_text_editor_get_markdown editor in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_get_html editor =
+  let result = Raw.rrich_text_editor_get_html editor in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_get_text editor =
+  let result = Raw.rrich_text_editor_get_text editor in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_get_paragraph_text editor paragraph =
+  let result = Raw.rrich_text_editor_get_paragraph_text editor paragraph in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_get_style_at editor ~paragraph ~offset =
+  Raw.rrich_text_editor_get_style_at editor paragraph offset
+
+let rrich_text_editor_set_selection editor ~anchor_paragraph ~anchor_offset ~caret_paragraph ~caret_offset =
+  Raw.rrich_text_editor_set_selection editor anchor_paragraph anchor_offset caret_paragraph caret_offset
+
+let rrich_text_editor_get_selection editor =
+  let anchor_paragraph_out = allocate int (0) in
+  let anchor_offset_out = allocate int (0) in
+  let caret_paragraph_out = allocate int (0) in
+  let caret_offset_out = allocate int (0) in
+  Raw.rrich_text_editor_get_selection editor anchor_paragraph_out anchor_offset_out caret_paragraph_out caret_offset_out;
+  (!@anchor_paragraph_out, !@anchor_offset_out, !@caret_paragraph_out, !@caret_offset_out)
+
+let rrich_text_editor_get_selected_text editor =
+  let result = Raw.rrich_text_editor_get_selected_text editor in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_set_font ~editor ~font size =
+  Raw.rrich_text_editor_set_font editor font size

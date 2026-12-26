@@ -76,6 +76,10 @@ let rtext_editor_get_search editor =
   let result = Raw.rtext_editor_get_search editor in
   Raven_common.Helpers.text_of_opt result
 
+let rtext_editor_get_search_error editor =
+  let result = Raw.rtext_editor_get_search_error editor in
+  Raven_common.Helpers.text_of_opt result
+
 let rtext_editor_get_match editor index =
   let line_out = allocate int (0) in
   let from_column_out = allocate int (0) in
@@ -93,3 +97,40 @@ let rtheme_get_token_color token =
   let a_out = allocate float (0.0) in
   Raw.rtheme_get_token_color token r_out g_out b_out a_out;
   (!@r_out, !@g_out, !@b_out, !@a_out)
+
+let rrich_text_editor_get_markdown editor =
+  let result = Raw.rrich_text_editor_get_markdown editor in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_get_html editor =
+  let result = Raw.rrich_text_editor_get_html editor in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_get_text editor =
+  let result = Raw.rrich_text_editor_get_text editor in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_get_paragraph_text editor paragraph =
+  let result = Raw.rrich_text_editor_get_paragraph_text editor paragraph in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_get_style_at editor ~paragraph ~offset =
+  Raw.rrich_text_editor_get_style_at editor paragraph offset
+
+let rrich_text_editor_set_selection editor ~anchor_paragraph ~anchor_offset ~caret_paragraph ~caret_offset =
+  Raw.rrich_text_editor_set_selection editor anchor_paragraph anchor_offset caret_paragraph caret_offset
+
+let rrich_text_editor_get_selection editor =
+  let anchor_paragraph_out = allocate int (0) in
+  let anchor_offset_out = allocate int (0) in
+  let caret_paragraph_out = allocate int (0) in
+  let caret_offset_out = allocate int (0) in
+  Raw.rrich_text_editor_get_selection editor anchor_paragraph_out anchor_offset_out caret_paragraph_out caret_offset_out;
+  (!@anchor_paragraph_out, !@anchor_offset_out, !@caret_paragraph_out, !@caret_offset_out)
+
+let rrich_text_editor_get_selected_text editor =
+  let result = Raw.rrich_text_editor_get_selected_text editor in
+  Raven_common.Helpers.text_of_opt result
+
+let rrich_text_editor_set_font ~editor ~font size =
+  Raw.rrich_text_editor_set_font editor font size

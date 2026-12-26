@@ -112,6 +112,7 @@ FLAG_ENUMS = {
     "RNotificationFeature": "notification feature bitmask",
     "RFileDialogFlags": "file dialog option bitmask",
     "RShaderFlags": "shader feature bitmask",
+    "RRichTextStyle": "rich text style bitmask",
 }
 
 # Audited mapping for typedef aliases whose semantic scalar kind differs from

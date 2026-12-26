@@ -310,6 +310,41 @@ type Timer =
     override this.ToString() =
         "Timer(0x" + this.Value.ToString("X8") + ")"
 
+/// A media player handle (Controls.mediaPlayerCreate or soundPlay). Dispose destroys players not owned by a VideoView.
+[<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
+[<Struct>]
+type MediaPlayer =
+    val mutable private value : uint64
+    internal new(value: uint64) = { value = value }
+    member this.Value = uint32 this.value
+    member internal this.Packed = this.value
+    member internal this.IsCurrent =
+        let epoch = uint32 (this.value >>> 32)
+        let rid = uint32 this.value
+        epoch <> 0u
+        && epoch = Raven.Runtime.currentSessionEpoch()
+        && rid <> 0u && rid <> 0xFFFFFFFFu
+        && not (Raven.Runtime.isHandleDestroyed this.value)
+    /// The typed handle for a raw id returned by Raven.Raw. The
+    /// handle belongs to the current session; an uninitialized
+    /// session or an invalid id gives an invalid handle.
+    static member FromRaw(value: uint32) =
+        let epoch = uint64 (Raven.Runtime.currentSessionEpoch())
+        new MediaPlayer ((epoch <<< 32) ||| uint64 value)
+    /// Destroys the owned native object once and invalidates this
+    /// handle locally after Raven confirms it is gone; repeated
+    /// disposal is safe and makes later calls on this handle inert.
+    member this.Dispose() =
+        let packed = this.value
+        if packed <> 0UL then
+            let current = this.IsCurrent
+            if current && Raven.Runtime.destroyHandle Raven.Runtime.HandleKind.MediaPlayer packed (uint32 packed) then
+                this.value <- 0UL
+    interface IDisposable with
+        member this.Dispose() = this.Dispose()
+    override this.ToString() =
+        "MediaPlayer(0x" + this.Value.ToString("X8") + ")"
+
 /// A window or a widget, for the APIs that accept either.
 [<System.Diagnostics.DebuggerDisplay("{ToString()}")>]
 type Target =
@@ -1040,6 +1075,14 @@ type WidgetType =
     | DiffView = 568
     /// A diagram written in Mermaid: flowchart, sequence, state, pie (raven_tools.h).
     | MermaidView = 569
+    /// A Table whose rows nest (files and folders): a hierarchy with columns, stored or virtual (raven_controls.h).
+    | TreeTable = 570
+    /// Styled text edited: paragraphs, titles, lists, quotes, code; bold, italic, links; Markdown and HTML (raven_text_editor.h).
+    | RichTextEditor = 571
+    /// The picture of a media player, with controls (raven_controls.h, VIDEO AND SOUND).
+    | VideoView = 572
+    /// A Lottie animation (Bodymovin JSON from After Effects or LottieFiles), played (raven_controls.h).
+    | LottieView = 573
 
 type HAlign =
     | Fill = 576
@@ -1303,6 +1346,40 @@ type SystemWebViewEvent =
     /// The page could not be loaded, or the engine showing it stopped (Rsystem_web_view_get_error).
     | Failed = 2964
 
+/// Where a media player is (Rmedia_player_get_state).
+type MediaState =
+    /// Nothing is loaded.
+    | Empty = 3280
+    /// A file or an address is being opened: its duration and its size are not known yet.
+    | Loading = 3281
+    /// Loaded and still: paused, stopped, or loaded without being played.
+    | Paused = 3282
+    | Playing = 3283
+    /// It played to its end (without Loop); Rmedia_player_play starts it again.
+    | Ended = 3284
+    /// It cannot be played (Rmedia_player_get_error).
+    | Error = 3285
+
+/// What a media player tells (Rmedia_player_set_event_callback).
+type MediaEvent =
+    /// The state changed (Rmedia_player_get_state).
+    | State = 3288
+    /// It is opened: its duration, the size of its picture and its tracks are known.
+    | Loaded = 3289
+    /// The position moved: about four times a second while it plays, and after a seek.
+    | Time = 3290
+    /// It played to its end. With Loop it starts again instead, and this is not sent.
+    | Ended = 3291
+    /// It cannot be played: a missing file, a format the system does not read... (Rmedia_player_get_error).
+    | Error = 3292
+
+/// What happened to the playback of a LottieView (RLottieCallback).
+type LottieEvent =
+    /// It played to the end of its segment (to its start, played backwards) and stopped there.
+    | Complete = 3712
+    /// It reached the end of its segment and starts it again (Loop).
+    | Loop = 3713
+
 /// How the rows of a Table are selected (Rtable_set_selection_mode).
 type TableSelectionMode =
     /// One row at a time (the default).
@@ -1322,6 +1399,13 @@ type TableColumnKind =
     | Check = 3025
     /// A progress bar, from a number 0..1 or a percentage ("45%"); an empty cell shows nothing.
     | Progress = 3026
+
+/// What a DatePicker chooses (SelectionMode="Single|Range" in XML).
+type DateSelectionMode =
+    /// One date (the default): Rdate_picker_get_date.
+    | Single = 3328
+    /// A first and a last day: Rdate_picker_get_selection.
+    | Range = 3329
 
 /// Shorthands of Rtext_editor_set_language for two languages.
 type Syntax =
@@ -1384,12 +1468,45 @@ type SearchFlags =
     | MatchCase = 1
     /// A match is a whole word: "for" does not find the start of "format".
     | WholeWord = 2
+    /// The query is a regular expression: . [a-z] [^a-z] \d \w \s \b ^ $
+    /// (...) (?:...) a|b * + ? {n,m}, and lazy with a ? after. No back
+    /// reference inside the expression and no look-around: in exchange, the
+    /// time of a search only grows with the text, whatever the expression.
+    /// A match is never empty. In the replacement, $1 to $9 are the groups,
+    /// $0 the whole match, $$ a dollar, \n a line break, \t a tab.
+    | Regex = 4
 
 /// What a marker says about the text it underlines.
 type MarkerKind =
     | Error = 848
     | Warning = 849
     | Info = 850
+
+/// Looks of text: a bitmask.
+[<Flags>]
+type RichTextStyle =
+    | Bold = 1
+    | Italic = 2
+    | Underline = 4
+    | Strikethrough = 8
+    /// Inline code: a monospace font on a tile.
+    | Code = 16
+    /// Only in what Rrich_text_editor_get_style returns: the text is a link (Rrich_text_editor_set_link sets it).
+    | Link = 32
+
+/// Kinds of paragraphs.
+type RichTextBlock =
+    | Paragraph = 3264
+    | Heading1 = 3265
+    | Heading2 = 3266
+    | Heading3 = 3267
+    /// An item of a bulleted list.
+    | BulletList = 3268
+    /// An item of a numbered list: numbered 1, 2, 3... in its list and its level.
+    | NumberedList = 3269
+    | Quote = 3270
+    /// A line of a block of code: monospace, kept as typed, no looks.
+    | CodeBlock = 3271
 
 /// Buttons of a header bar.
 [<Flags>]
@@ -1638,6 +1755,19 @@ type Haptic =
     | Success = 3124
     | Warning = 3125
     | Error = 3126
+
+/// Which request an answer given after a restart was for (Rdevice_set_restored_callback).
+type DeviceRequest =
+    /// Rfile_open_async.
+    | OpenFiles = 3152
+    /// Rfile_save_async, Rfile_export_async.
+    | SaveFile = 3153
+    /// Rfile_select_folder_async.
+    | SelectFolder = 3154
+    /// Rcamera_take_photo.
+    | TakePhoto = 3155
+    /// Rphoto_pick.
+    | PickPhotos = 3156
 
 /// How a spring moves. Animations in Raven are springs, as on iOS: a value is
 /// pulled toward its target and may run past it before settling, which is what

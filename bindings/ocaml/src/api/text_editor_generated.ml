@@ -478,6 +478,11 @@ let get_search_flags editor =
     let raw_value = Raw_text_editor.rtext_editor_get_search_flags (Internal.widget_raw_rid editor) in
     Types.Search_flags.of_int raw_value
 
+let get_search_error editor =
+  if not ((Internal.is_valid_widget editor)) then ""
+  else
+    Raw_text_editor.rtext_editor_get_search_error (Internal.widget_raw_rid editor)
+
 let find_next editor =
   if not ((Internal.is_valid_widget editor)) then false
   else
@@ -581,3 +586,223 @@ let theme_get_token_color token =
 
 let theme_clear_token_colors () =
   Raw_text_editor.rtheme_clear_token_colors ()
+
+let rich_text_editor_create () =
+  let rid = Raw_text_editor.rrich_text_editor_create () in
+  if Internal.is_valid_rid rid then
+    Ok (Internal.widget_of_rid rid)
+  else Error (Error.last_or "Rrich_text_editor_create")
+
+let rich_text_editor_set_markdown editor markdown =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_markdown (Internal.widget_raw_rid editor) (markdown)
+
+let rich_text_editor_get_markdown editor =
+  if not ((Internal.is_valid_widget editor)) then ""
+  else
+    Raw_text_editor.rrich_text_editor_get_markdown (Internal.widget_raw_rid editor)
+
+let rich_text_editor_set_html editor html =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_html (Internal.widget_raw_rid editor) (html)
+
+let rich_text_editor_get_html editor =
+  if not ((Internal.is_valid_widget editor)) then ""
+  else
+    Raw_text_editor.rrich_text_editor_get_html (Internal.widget_raw_rid editor)
+
+let rich_text_editor_set_text editor text =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_text (Internal.widget_raw_rid editor) (text)
+
+let rich_text_editor_get_text editor =
+  if not ((Internal.is_valid_widget editor)) then ""
+  else
+    Raw_text_editor.rrich_text_editor_get_text (Internal.widget_raw_rid editor)
+
+let rich_text_editor_insert_text editor text =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_insert_text (Internal.widget_raw_rid editor) (text)
+
+let rich_text_editor_insert_html editor html =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_insert_html (Internal.widget_raw_rid editor) (html)
+
+let rich_text_editor_insert_markdown editor markdown =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_insert_markdown (Internal.widget_raw_rid editor) (markdown)
+
+let rich_text_editor_get_paragraph_count editor =
+  if not ((Internal.is_valid_widget editor)) then 0
+  else
+    Raw_text_editor.rrich_text_editor_get_paragraph_count (Internal.widget_raw_rid editor)
+
+let rich_text_editor_get_paragraph_text editor paragraph =
+  if not ((Internal.is_valid_widget editor)) then ""
+  else
+    Raw_text_editor.rrich_text_editor_get_paragraph_text (Internal.widget_raw_rid editor) (paragraph)
+
+let rich_text_editor_get_paragraph_block editor paragraph =
+  if not ((Internal.is_valid_widget editor)) then Types.Rich_text_block.of_int 0
+  else
+    let raw_value = Raw_text_editor.rrich_text_editor_get_paragraph_block (Internal.widget_raw_rid editor) (paragraph) in
+    Types.Rich_text_block.of_int raw_value
+
+let rich_text_editor_get_paragraph_indent editor paragraph =
+  if not ((Internal.is_valid_widget editor)) then 0
+  else
+    Raw_text_editor.rrich_text_editor_get_paragraph_indent (Internal.widget_raw_rid editor) (paragraph)
+
+let rich_text_editor_get_style_at editor ~paragraph ~offset =
+  if not ((Internal.is_valid_widget editor)) then Types.Rich_text_style.of_int 0
+  else
+    let raw_value = Raw_text_editor.rrich_text_editor_get_style_at (Internal.widget_raw_rid editor) ~paragraph:(paragraph) ~offset:(offset) in
+    Types.Rich_text_style.of_int raw_value
+
+let rich_text_editor_set_selection editor ~anchor_paragraph ~anchor_offset ~caret_paragraph ~caret_offset =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_selection (Internal.widget_raw_rid editor) ~anchor_paragraph:(anchor_paragraph) ~anchor_offset:(anchor_offset) ~caret_paragraph:(caret_paragraph) ~caret_offset:(caret_offset)
+
+let rich_text_editor_get_selection editor =
+  if not ((Internal.is_valid_widget editor)) then (0, 0, 0, 0)
+  else
+    Raw_text_editor.rrich_text_editor_get_selection (Internal.widget_raw_rid editor)
+
+let rich_text_editor_select_all editor =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_select_all (Internal.widget_raw_rid editor)
+
+let rich_text_editor_get_selected_text editor =
+  if not ((Internal.is_valid_widget editor)) then ""
+  else
+    Raw_text_editor.rrich_text_editor_get_selected_text (Internal.widget_raw_rid editor)
+
+let rich_text_editor_set_style editor style enabled =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_style (Internal.widget_raw_rid editor) (Types.Rich_text_style.to_int style) (enabled)
+
+let rich_text_editor_toggle_style editor style =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_toggle_style (Internal.widget_raw_rid editor) (Types.Rich_text_style.to_int style)
+
+let rich_text_editor_get_style editor =
+  if not ((Internal.is_valid_widget editor)) then Types.Rich_text_style.of_int 0
+  else
+    let raw_value = Raw_text_editor.rrich_text_editor_get_style (Internal.widget_raw_rid editor) in
+    Types.Rich_text_style.of_int raw_value
+
+let rich_text_editor_set_block editor block =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_block (Internal.widget_raw_rid editor) (Types.Rich_text_block.to_int block)
+
+let rich_text_editor_get_block editor =
+  if not ((Internal.is_valid_widget editor)) then Types.Rich_text_block.of_int 0
+  else
+    let raw_value = Raw_text_editor.rrich_text_editor_get_block (Internal.widget_raw_rid editor) in
+    Types.Rich_text_block.of_int raw_value
+
+let rich_text_editor_indent editor levels =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_indent (Internal.widget_raw_rid editor) (levels)
+
+let rich_text_editor_set_link editor url =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_link (Internal.widget_raw_rid editor) (url)
+
+let rich_text_editor_get_link editor =
+  if not ((Internal.is_valid_widget editor)) then None
+  else
+    Raw_text_editor.rrich_text_editor_get_link (Internal.widget_raw_rid editor)
+
+let rich_text_editor_edit_link editor =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_edit_link (Internal.widget_raw_rid editor)
+
+let rich_text_editor_undo editor =
+  if not ((Internal.is_valid_widget editor)) then false
+  else
+    Raw_text_editor.rrich_text_editor_undo (Internal.widget_raw_rid editor)
+
+let rich_text_editor_redo editor =
+  if not ((Internal.is_valid_widget editor)) then false
+  else
+    Raw_text_editor.rrich_text_editor_redo (Internal.widget_raw_rid editor)
+
+let rich_text_editor_can_undo editor =
+  if not ((Internal.is_valid_widget editor)) then false
+  else
+    Raw_text_editor.rrich_text_editor_can_undo (Internal.widget_raw_rid editor)
+
+let rich_text_editor_can_redo editor =
+  if not ((Internal.is_valid_widget editor)) then false
+  else
+    Raw_text_editor.rrich_text_editor_can_redo (Internal.widget_raw_rid editor)
+
+let rich_text_editor_clear_history editor =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_clear_history (Internal.widget_raw_rid editor)
+
+let rich_text_editor_set_read_only editor read_only =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_read_only (Internal.widget_raw_rid editor) (read_only)
+
+let rich_text_editor_is_read_only editor =
+  if not ((Internal.is_valid_widget editor)) then false
+  else
+    Raw_text_editor.rrich_text_editor_is_read_only (Internal.widget_raw_rid editor)
+
+let rich_text_editor_set_placeholder editor text =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_placeholder (Internal.widget_raw_rid editor) (text)
+
+let rich_text_editor_set_toolbar editor visible =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_toolbar (Internal.widget_raw_rid editor) (visible)
+
+let rich_text_editor_get_toolbar editor =
+  if not ((Internal.is_valid_widget editor)) then false
+  else
+    Raw_text_editor.rrich_text_editor_get_toolbar (Internal.widget_raw_rid editor)
+
+let rich_text_editor_set_markdown_shortcuts editor enabled =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_markdown_shortcuts (Internal.widget_raw_rid editor) (enabled)
+
+let rich_text_editor_set_spell_check editor enabled =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_spell_check (Internal.widget_raw_rid editor) (enabled)
+
+let rich_text_editor_set_spell_language editor language =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_spell_language (Internal.widget_raw_rid editor) (language)
+
+let rich_text_editor_set_font ~editor ~font size =
+  if not ((Internal.is_valid_widget editor) && ((match font with None -> true | Some value -> Internal.is_valid_font value))) then ()
+  else
+    Raw_text_editor.rrich_text_editor_set_font ~editor:(Internal.widget_raw_rid editor) ~font:((match font with None -> Raven_common.Types.r_invalid_id | Some value -> Internal.font_raw_rid value)) (size)
+
+let rich_text_editor_scroll_to_caret editor =
+  if not ((Internal.is_valid_widget editor)) then ()
+  else
+    Raw_text_editor.rrich_text_editor_scroll_to_caret (Internal.widget_raw_rid editor)

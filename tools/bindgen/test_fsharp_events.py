@@ -54,6 +54,14 @@ RAW_ONLY = {
         'accessibility press callback; configure accessible actions through Raven.Raw directly',
     'Rxml_register_tag':
         'custom XML tag create/attribute callbacks; register tags through Raven.Raw directly',
+    'Rdevice_set_restored_callback':
+        'answers after an application restart carry RPickedFile* arrays and are not wrapped by the typed device API, so use Raven.Raw directly',
+    'Rmedia_player_set_event_callback':
+        'media player events have no typed Raven.Types event scope, so use Raven.Raw directly',
+    'Rtree_table_set_icon_callback':
+        'virtual tree icon callback returns a texture Rid; use Raven.Raw directly',
+    'Rtree_table_set_virtual':
+        'virtual tree data model callbacks supply node counts, children and text on demand, so use Raven.Raw directly',
 }
 
 TYPED_ELSEWHERE = {

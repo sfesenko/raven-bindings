@@ -18,6 +18,8 @@ module Raw = struct
   let rlabel_get_markdown = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_markdown" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rlabel_set_mermaid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_mermaid" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rlabel_get_mermaid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_mermaid" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rlabel_set_code_copy = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_code_copy" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rlabel_get_code_copy = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_code_copy" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rlabel_set_link_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_link_callback" (rid @-> r_label_link_callback @-> ptr void @-> returning (void))
   let rlabel_get_plain_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_get_plain_text" (rid @-> returning (string_opt))
   let rlabel_set_selectable = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlabel_set_selectable" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -64,6 +66,36 @@ module Raw = struct
   let rimage_set_loop_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rimage_set_loop_count" (rid @-> int @-> returning (void))
   let rimage_get_loop_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rimage_get_loop_count" (rid @-> returning (int))
   let rimage_set_finished_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rimage_set_finished_callback" (rid @-> r_image_finished_callback @-> ptr void @-> returning (void))
+  let rlottie_view_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_create" (void @-> returning (rid))
+  let rlottie_view_load_file = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_load_file" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_load_data = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_load_data" (rid @-> ptr void @-> size_t @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_is_loaded = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_is_loaded" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_get_error = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_error" (rid @-> returning (string_opt))
+  let rlottie_view_get_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_name" (rid @-> returning (string_opt))
+  let rlottie_view_play = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_play" (rid @-> returning (void))
+  let rlottie_view_pause = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_pause" (rid @-> returning (void))
+  let rlottie_view_stop = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_stop" (rid @-> returning (void))
+  let rlottie_view_is_playing = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_is_playing" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_set_autoplay = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_set_autoplay" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rlottie_view_set_frame = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_set_frame" (rid @-> double @-> returning (void))
+  let rlottie_view_get_frame = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_frame" (rid @-> returning (double))
+  let rlottie_view_set_progress = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_set_progress" (rid @-> double @-> returning (void))
+  let rlottie_view_get_progress = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_progress" (rid @-> returning (double))
+  let rlottie_view_set_loop = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_set_loop" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rlottie_view_get_loop = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_loop" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rlottie_view_set_speed = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_set_speed" (rid @-> float @-> returning (void))
+  let rlottie_view_get_speed = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_speed" (rid @-> returning (float))
+  let rlottie_view_set_segment = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_set_segment" (rid @-> double @-> double @-> returning (void))
+  let rlottie_view_get_segment = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_segment" (rid @-> ptr double @-> ptr double @-> returning (void))
+  let rlottie_view_get_frame_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_frame_count" (rid @-> returning (double))
+  let rlottie_view_get_frame_rate = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_frame_rate" (rid @-> returning (float))
+  let rlottie_view_get_duration = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_duration" (rid @-> returning (double))
+  let rlottie_view_get_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_get_size" (rid @-> ptr float @-> ptr float @-> returning (void))
+  let rlottie_view_set_stretch = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_set_stretch" (rid @-> int @-> returning (void))
+  let rlottie_view_set_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_set_callback" (rid @-> r_lottie_callback @-> ptr void @-> returning (void))
+  let rlottie_view_render = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_view_render" (rid @-> double @-> int @-> int @-> returning (ptr uint8_t))
+  let rlottie_render = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_render" (ptr void @-> size_t @-> double @-> int @-> int @-> returning (ptr uint8_t))
+  let rlottie_get_info = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rlottie_get_info" (ptr void @-> size_t @-> ptr float @-> ptr float @-> ptr float @-> ptr double @-> returning (Raven_common.Helpers.bool_typ))
   let rtext_input_set_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_set_text" (rid @-> string @-> returning (void))
   let rtext_input_get_text = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_get_text" (rid @-> returning (string_opt))
   let rtext_input_set_placeholder = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtext_input_set_placeholder" (rid @-> string @-> returning (void))
@@ -269,6 +301,37 @@ module Raw = struct
   let rtable_get_column_kind = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_get_column_kind" (rid @-> int @-> returning (int))
   let rtable_is_cell_checked = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_is_cell_checked" (rid @-> int @-> int @-> returning (Raven_common.Helpers.bool_typ))
   let rtable_set_cell_checked = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtable_set_cell_checked" (rid @-> int @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rtree_table_add_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_add_node" (rid @-> int @-> string_opt @-> returning (int))
+  let rtree_table_insert_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_insert_node" (rid @-> int @-> int @-> string_opt @-> returning (int))
+  let rtree_table_remove_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_remove_node" (rid @-> int @-> returning (void))
+  let rtree_table_move_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_move_node" (rid @-> int @-> int @-> int @-> returning (Raven_common.Helpers.bool_typ))
+  let rtree_table_is_node_valid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_is_node_valid" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
+  let rtree_table_get_node_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_node_count" (rid @-> returning (int))
+  let rtree_table_get_parent = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_parent" (rid @-> int @-> returning (int))
+  let rtree_table_get_child_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_child_count" (rid @-> int @-> returning (int))
+  let rtree_table_get_child = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_child" (rid @-> int @-> int @-> returning (int))
+  let rtree_table_get_depth = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_depth" (rid @-> int @-> returning (int))
+  let rtree_table_set_node_cell = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_node_cell" (rid @-> int @-> int @-> string @-> returning (void))
+  let rtree_table_get_node_cell = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_node_cell" (rid @-> int @-> int @-> returning (string_opt))
+  let rtree_table_set_node_icon = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_node_icon" (rid @-> int @-> rid @-> returning (void))
+  let rtree_table_get_node_icon = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_node_icon" (rid @-> int @-> returning (rid))
+  let rtree_table_set_node_has_children = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_node_has_children" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rtree_table_set_expanded = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_expanded" (rid @-> int @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rtree_table_is_expanded = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_is_expanded" (rid @-> int @-> returning (Raven_common.Helpers.bool_typ))
+  let rtree_table_expand_all = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_expand_all" (rid @-> int @-> returning (void))
+  let rtree_table_collapse_all = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_collapse_all" (rid @-> int @-> returning (void))
+  let rtree_table_get_row_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_row_node" (rid @-> int @-> returning (int))
+  let rtree_table_get_node_row = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_node_row" (rid @-> int @-> returning (int))
+  let rtree_table_reveal_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_reveal_node" (rid @-> int @-> returning (void))
+  let rtree_table_select_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_select_node" (rid @-> int @-> returning (void))
+  let rtree_table_get_selected_node = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_selected_node" (rid @-> returning (int))
+  let rtree_table_set_expanded_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_expanded_callback" (rid @-> r_tree_table_expand_callback @-> ptr void @-> returning (void))
+  let rtree_table_set_virtual = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_virtual" (rid @-> r_tree_table_child_count_callback @-> r_tree_table_child_callback @-> r_tree_table_has_children_callback @-> r_tree_table_node_text_callback @-> ptr void @-> returning (void))
+  let rtree_table_set_icon_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_icon_callback" (rid @-> r_tree_table_node_icon_callback @-> ptr void @-> returning (void))
+  let rtree_table_refresh = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_refresh" (rid @-> int @-> returning (void))
+  let rtree_table_set_guide_lines = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_guide_lines" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rtree_table_get_guide_lines = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_get_guide_lines" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rtree_table_set_type_search = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtree_table_set_type_search" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
   let rdate_picker_set_date = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_date" (rid @-> int @-> int @-> int @-> returning (void))
   let rdate_picker_get_date = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_date" (rid @-> ptr int @-> ptr int @-> ptr int @-> returning (void))
   let rdate_picker_set_range = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_range" (rid @-> int @-> int @-> int @-> int @-> int @-> int @-> returning (void))
@@ -282,6 +345,20 @@ module Raw = struct
   let rdate_picker_get_time_zone = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_time_zone" (rid @-> returning (string_opt))
   let rdate_picker_set_instant = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_instant" (rid @-> double @-> returning (void))
   let rdate_picker_get_instant = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_instant" (rid @-> returning (double))
+  let rdate_picker_set_selection_mode = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_selection_mode" (rid @-> int @-> returning (void))
+  let rdate_picker_get_selection_mode = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_selection_mode" (rid @-> returning (int))
+  let rdate_picker_set_selection = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_selection" (rid @-> int @-> int @-> int @-> int @-> int @-> int @-> returning (void))
+  let rdate_picker_get_selection = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_selection" (rid @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> ptr int @-> returning (Raven_common.Helpers.bool_typ))
+  let rdate_picker_clear_selection = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_clear_selection" (rid @-> returning (void))
+  let rdate_picker_get_selection_instants = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_selection_instants" (rid @-> ptr double @-> ptr double @-> returning (Raven_common.Helpers.bool_typ))
+  let rdate_picker_set_selection_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_selection_callback" (rid @-> r_date_selection_callback @-> ptr void @-> returning (void))
+  let rdate_picker_set_month_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_month_count" (rid @-> int @-> returning (void))
+  let rdate_picker_get_month_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_month_count" (rid @-> returning (int))
+  let rdate_picker_set_selection_limits = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_selection_limits" (rid @-> int @-> int @-> returning (void))
+  let rdate_picker_set_placeholder = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_set_placeholder" (rid @-> string_opt @-> returning (void))
+  let rdate_picker_add_preset = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_add_preset" (rid @-> string @-> int @-> int @-> int @-> int @-> int @-> int @-> returning (void))
+  let rdate_picker_clear_presets = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_clear_presets" (rid @-> returning (void))
+  let rdate_picker_get_preset_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdate_picker_get_preset_count" (rid @-> returning (int))
   let rtime_picker_set_time = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_set_time" (rid @-> int @-> int @-> int @-> returning (void))
   let rtime_picker_get_time = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_get_time" (rid @-> ptr int @-> ptr int @-> ptr int @-> returning (void))
   let rtime_picker_set_seconds_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rtime_picker_set_seconds_visible" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
@@ -520,6 +597,52 @@ module Raw = struct
   let rsystem_web_view_set_message_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_set_message_callback" (rid @-> r_system_web_view_message_callback @-> ptr void @-> returning (void))
   let rsystem_web_view_set_event_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_set_event_callback" (rid @-> r_system_web_view_event_callback @-> ptr void @-> returning (void))
   let rsystem_web_view_get_native_handle = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsystem_web_view_get_native_handle" (rid @-> returning (ptr void))
+  let rmedia_is_supported = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_is_supported" (void @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_get_backend_name = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_get_backend_name" (void @-> returning (string_opt))
+  let rmedia_player_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_create" (void @-> returning (rid))
+  let rmedia_player_destroy = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_destroy" (rid @-> returning (void))
+  let rmedia_player_is_valid = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_is_valid" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_load_file = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_load_file" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_load_url = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_load_url" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_close = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_close" (rid @-> returning (void))
+  let rmedia_player_get_source = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_source" (rid @-> returning (string_opt))
+  let rmedia_player_play = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_play" (rid @-> returning (void))
+  let rmedia_player_pause = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_pause" (rid @-> returning (void))
+  let rmedia_player_stop = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_stop" (rid @-> returning (void))
+  let rmedia_player_seek = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_seek" (rid @-> double @-> returning (void))
+  let rmedia_player_get_state = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_state" (rid @-> returning (int))
+  let rmedia_player_get_position = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_position" (rid @-> returning (double))
+  let rmedia_player_get_duration = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_duration" (rid @-> returning (double))
+  let rmedia_player_get_video_size = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_video_size" (rid @-> ptr int @-> ptr int @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_has_audio = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_has_audio" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_get_error = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_error" (rid @-> returning (string_opt))
+  let rmedia_player_set_volume = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_set_volume" (rid @-> float @-> returning (void))
+  let rmedia_player_get_volume = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_volume" (rid @-> returning (float))
+  let rmedia_player_set_muted = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_set_muted" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rmedia_player_is_muted = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_is_muted" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_set_loop = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_set_loop" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rmedia_player_get_loop = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_loop" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rmedia_player_set_rate = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_set_rate" (rid @-> float @-> returning (void))
+  let rmedia_player_get_rate = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_rate" (rid @-> returning (float))
+  let rmedia_player_get_texture = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_texture" (rid @-> returning (rid))
+  let rmedia_player_get_frame_count = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_get_frame_count" (rid @-> returning (int))
+  let rmedia_player_set_event_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rmedia_player_set_event_callback" (rid @-> r_media_event_callback @-> ptr void @-> returning (void))
+  let rsound_play = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsound_play" (string @-> float @-> returning (rid))
+  let rsound_stop_all = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rsound_stop_all" (void @-> returning (void))
+  let rvideo_view_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_create" (void @-> returning (rid))
+  let rvideo_view_get_player = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_get_player" (rid @-> returning (rid))
+  let rvideo_view_load_file = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_load_file" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_load_url = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_load_url" (rid @-> string @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_set_autoplay = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_set_autoplay" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rvideo_view_get_autoplay = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_get_autoplay" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_set_stretch = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_set_stretch" (rid @-> int @-> returning (void))
+  let rvideo_view_get_stretch = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_get_stretch" (rid @-> returning (int))
+  let rvideo_view_set_controls = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_set_controls" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rvideo_view_get_controls = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_get_controls" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_are_controls_visible = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_are_controls_visible" (rid @-> returning (Raven_common.Helpers.bool_typ))
+  let rvideo_view_set_fullscreen_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_set_fullscreen_callback" (rid @-> r_video_view_fullscreen_callback @-> ptr void @-> returning (void))
+  let rvideo_view_set_fullscreen = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_set_fullscreen" (rid @-> Raven_common.Helpers.bool_typ @-> returning (void))
+  let rvideo_view_is_fullscreen = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rvideo_view_is_fullscreen" (rid @-> returning (Raven_common.Helpers.bool_typ))
   let rpdf_document_create = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_document_create" (void @-> returning (rid))
   let rpdf_document_delete = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_document_delete" (rid @-> returning (void))
   let rpdf_document_set_title = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rpdf_document_set_title" (rid @-> string @-> returning (void))
@@ -591,6 +714,43 @@ let rimage_set_tint_color image ~r ~g ~b ~a =
 
 let rimage_set_region image ~min_u ~min_v ~max_u ~max_v =
   Raw.rimage_set_region image min_u min_v max_u max_v
+
+let rlottie_view_get_error view =
+  let result = Raw.rlottie_view_get_error view in
+  Raven_common.Helpers.text_of_opt result
+
+let rlottie_view_get_name view =
+  let result = Raw.rlottie_view_get_name view in
+  Raven_common.Helpers.text_of_opt result
+
+let rlottie_view_set_segment view ~from_frame ~to_frame =
+  Raw.rlottie_view_set_segment view from_frame to_frame
+
+let rlottie_view_get_segment view =
+  let from_frame_out = allocate double (0.0) in
+  let to_frame_out = allocate double (0.0) in
+  Raw.rlottie_view_get_segment view from_frame_out to_frame_out;
+  (!@from_frame_out, !@to_frame_out)
+
+let rlottie_view_get_size view =
+  let width_out = allocate float (0.0) in
+  let height_out = allocate float (0.0) in
+  Raw.rlottie_view_get_size view width_out height_out;
+  (!@width_out, !@height_out)
+
+let rlottie_view_render view frame ~width ~height =
+  Raw.rlottie_view_render view frame width height
+
+let rlottie_render data size frame ~width ~height =
+  Raw.rlottie_render data size frame width height
+
+let rlottie_get_info data size =
+  let width_out = allocate float (0.0) in
+  let height_out = allocate float (0.0) in
+  let frame_rate_out = allocate float (0.0) in
+  let frame_count_out = allocate double (0.0) in
+  let result = Raw.rlottie_get_info data size width_out height_out frame_rate_out frame_count_out in
+  (result, !@width_out, !@height_out, !@frame_rate_out, !@frame_count_out)
 
 let rtext_input_get_text text_input =
   let result = Raw.rtext_input_get_text text_input in
@@ -719,6 +879,22 @@ let rtable_is_cell_checked table ~row ~column =
 let rtable_set_cell_checked table ~row ~column checked =
   Raw.rtable_set_cell_checked table row column checked
 
+let rtree_table_insert_node tree_table ~parent ~index cells =
+  Raw.rtree_table_insert_node tree_table parent index cells
+
+let rtree_table_move_node tree_table ~node ~parent ~index =
+  Raw.rtree_table_move_node tree_table node parent index
+
+let rtree_table_get_child tree_table ~node ~index =
+  Raw.rtree_table_get_child tree_table node index
+
+let rtree_table_set_node_cell tree_table ~node ~column text =
+  Raw.rtree_table_set_node_cell tree_table node column text
+
+let rtree_table_get_node_cell tree_table ~node ~column =
+  let result = Raw.rtree_table_get_node_cell tree_table node column in
+  Raven_common.Helpers.text_of_opt result
+
 let rdate_picker_set_date date_picker ~year ~month ~day =
   Raw.rdate_picker_set_date date_picker year month day
 
@@ -739,6 +915,31 @@ let rdate_picker_get_text date_picker =
 let rdate_picker_get_time_zone date_picker =
   let result = Raw.rdate_picker_get_time_zone date_picker in
   Raven_common.Helpers.text_of_opt result
+
+let rdate_picker_set_selection date_picker ~start_year ~start_month ~start_day ~end_year ~end_month ~end_day =
+  Raw.rdate_picker_set_selection date_picker start_year start_month start_day end_year end_month end_day
+
+let rdate_picker_get_selection date_picker =
+  let start_year_out = allocate int (0) in
+  let start_month_out = allocate int (0) in
+  let start_day_out = allocate int (0) in
+  let end_year_out = allocate int (0) in
+  let end_month_out = allocate int (0) in
+  let end_day_out = allocate int (0) in
+  let result = Raw.rdate_picker_get_selection date_picker start_year_out start_month_out start_day_out end_year_out end_month_out end_day_out in
+  (result, !@start_year_out, !@start_month_out, !@start_day_out, !@end_year_out, !@end_month_out, !@end_day_out)
+
+let rdate_picker_get_selection_instants date_picker =
+  let start_utc_out = allocate double (0.0) in
+  let end_utc_out = allocate double (0.0) in
+  let result = Raw.rdate_picker_get_selection_instants date_picker start_utc_out end_utc_out in
+  (result, !@start_utc_out, !@end_utc_out)
+
+let rdate_picker_set_selection_limits date_picker ~min_days ~max_days =
+  Raw.rdate_picker_set_selection_limits date_picker min_days max_days
+
+let rdate_picker_add_preset date_picker label ~start_year ~start_month ~start_day ~end_year ~end_month ~end_day =
+  Raw.rdate_picker_add_preset date_picker label start_year start_month start_day end_year end_month end_day
 
 let rtime_picker_set_time time_picker ~hour ~minute ~second =
   Raw.rtime_picker_set_time time_picker hour minute second
@@ -995,6 +1196,24 @@ let rsystem_web_view_get_title view =
 
 let rsystem_web_view_get_error view =
   let result = Raw.rsystem_web_view_get_error view in
+  Raven_common.Helpers.text_of_opt result
+
+let rmedia_get_backend_name () =
+  let result = Raw.rmedia_get_backend_name () in
+  Raven_common.Helpers.text_of_opt result
+
+let rmedia_player_get_source player =
+  let result = Raw.rmedia_player_get_source player in
+  Raven_common.Helpers.text_of_opt result
+
+let rmedia_player_get_video_size player =
+  let width_out = allocate int (0) in
+  let height_out = allocate int (0) in
+  let result = Raw.rmedia_player_get_video_size player width_out height_out in
+  (result, !@width_out, !@height_out)
+
+let rmedia_player_get_error player =
+  let result = Raw.rmedia_player_get_error player in
   Raven_common.Helpers.text_of_opt result
 
 let rpdf_document_add_page document ~width ~height =

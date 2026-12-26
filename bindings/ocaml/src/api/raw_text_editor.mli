@@ -297,6 +297,9 @@ val rtext_editor_get_search : rid -> string
 *)
 val rtext_editor_get_search_flags : rid -> int
 
+(** Returns: What is wrong with the regular expression searched for (R_SEARCH_REGEX), in English; "" when it is valid. An expression that is not valid finds nothing. *)
+val rtext_editor_get_search_error : rid -> string
+
 (** Selects the next match after the selection (or the cursor),
     going on from the start of the text after its end, and scrolls to it.
     Returns R_FALSE when the text has no match.
@@ -322,8 +325,9 @@ val rtext_editor_get_match : rid -> int -> bool * int * int * int
 (** Selects a match by its index and scrolls to it. Returns R_FALSE when `index` is out of range. *)
 val rtext_editor_select_match : rid -> int -> bool
 
-(** Replaces the selected match by `replacement`, as one step of
-    the history, then selects the next match. When the selection is not a
+(** Replaces the selected match by `replacement` (where $1 is a
+    group of a regular expression: R_SEARCH_REGEX), as one step of the
+    history, then selects the next match. When the selection is not a
     match, only selects the next one (the user sees what will be replaced).
     Returns R_TRUE when something was replaced. As with
     Rtext_editor_insert_text, the changed callback is called.
@@ -372,3 +376,135 @@ val rtheme_get_token_color : int -> float * float * float * float
 val rtheme_clear_token_colors : unit -> unit
 
 val rtext_editor_set_changed_callback : rid -> r_text_editor_changed_callback option -> unit ptr -> unit
+
+val rrich_text_editor_create : unit -> rid
+
+(** Replaces the document with Markdown (CommonMark: titles, lists, quotes, code, emphasis, links; <u> for underlined). Clears the history. XML: the text inside the element, or Markdown. *)
+val rrich_text_editor_set_markdown : rid -> string -> unit
+
+(** The document as Markdown; set_markdown gives the same document back. Valid until the next call. *)
+val rrich_text_editor_get_markdown : rid -> string
+
+(** Replaces the document with HTML, keeping what it can hold. Clears the history. XML: Html. *)
+val rrich_text_editor_set_html : rid -> string -> unit
+
+(** The document as HTML (a fragment: h1-h3, p, ul / ol / li, blockquote, pre, strong, em, u, s, code, a). Valid until the next call. *)
+val rrich_text_editor_get_html : rid -> string
+
+(** Replaces the document with plain text: a paragraph per line. Clears the history. *)
+val rrich_text_editor_set_text : rid -> string -> unit
+
+(** The text without its looks, a line per paragraph. Valid until the next call. *)
+val rrich_text_editor_get_text : rid -> string
+
+(** Types plain text in place of the selection, as one step of the history (the changed callback is called). *)
+val rrich_text_editor_insert_text : rid -> string -> unit
+
+(** Puts HTML in place of the selection, as pasting it would (one step of the history). *)
+val rrich_text_editor_insert_html : rid -> string -> unit
+
+(** Puts Markdown in place of the selection (one step of the history). *)
+val rrich_text_editor_insert_markdown : rid -> string -> unit
+
+val rrich_text_editor_get_paragraph_count : rid -> int
+
+(** The text of a paragraph, without its looks. Valid until the next call. *)
+val rrich_text_editor_get_paragraph_text : rid -> int -> string
+
+val rrich_text_editor_get_paragraph_block : rid -> int -> int
+
+(** How deep an item of a list is (0: not in another list). *)
+val rrich_text_editor_get_paragraph_indent : rid -> int -> int
+
+(** The looks (RRichTextStyle) of the character at `offset` of a paragraph. *)
+val rrich_text_editor_get_style_at : rid -> paragraph:int -> offset:int -> int
+
+(** Selects from the anchor to the caret (equal: no selection, the caret there). *)
+val rrich_text_editor_set_selection : rid -> anchor_paragraph:int -> anchor_offset:int -> caret_paragraph:int -> caret_offset:int -> unit
+
+(** Returns (anchor_paragraph, anchor_offset, caret_paragraph, caret_offset). *)
+val rrich_text_editor_get_selection : rid -> int * int * int * int
+
+val rrich_text_editor_select_all : rid -> unit
+
+(** The selected text, without its looks. Valid until the next call. *)
+val rrich_text_editor_get_selected_text : rid -> string
+
+(** Turns looks (RRichTextStyle, R_RICH_TEXT_LINK aside) on or off
+    over the selection; with no selection, for what is typed next at the
+    caret.
+*)
+val rrich_text_editor_set_style : rid -> int -> bool -> unit
+
+(** Turns a look off where all the selection has it, else on (Ctrl+B...). *)
+val rrich_text_editor_toggle_style : rid -> int -> unit
+
+(** The looks the whole selection has (with no selection: those
+    that what is typed will have), R_RICH_TEXT_LINK when some of it is a link.
+*)
+val rrich_text_editor_get_style : rid -> int
+
+(** Makes the paragraphs of the selection of a kind. Lines of code lose their looks. *)
+val rrich_text_editor_set_block : rid -> int -> unit
+
+(** The kind of the paragraph of the caret. *)
+val rrich_text_editor_get_block : rid -> int
+
+(** Indents (`levels` > 0) or outdents the items of lists of the selection (Tab, Shift+Tab). *)
+val rrich_text_editor_indent : rid -> int -> unit
+
+(** Makes the selection a link to `url` (NULL or "": no link any
+    more). With no selection: the link the caret is in; outside of any, the
+    address is typed as a link.
+*)
+val rrich_text_editor_set_link : rid -> string option -> unit
+
+(** The address of the link at the caret (or at the start of the selection), NULL when there is none. *)
+val rrich_text_editor_get_link : rid -> string option
+
+(** Opens the bar where the address of the link of the selection is typed (Ctrl+K). *)
+val rrich_text_editor_edit_link : rid -> unit
+
+val rrich_text_editor_undo : rid -> bool
+
+val rrich_text_editor_redo : rid -> bool
+
+val rrich_text_editor_can_undo : rid -> bool
+
+val rrich_text_editor_can_redo : rid -> bool
+
+val rrich_text_editor_clear_history : rid -> unit
+
+(** The text can be selected and copied, not changed; links follow on a plain click. XML: ReadOnly. *)
+val rrich_text_editor_set_read_only : rid -> bool -> unit
+
+val rrich_text_editor_is_read_only : rid -> bool
+
+(** Text shown while the document is empty. XML: Placeholder. *)
+val rrich_text_editor_set_placeholder : rid -> string -> unit
+
+(** Shows or hides the toolbar (shown by default). XML: Toolbar. *)
+val rrich_text_editor_set_toolbar : rid -> bool -> unit
+
+val rrich_text_editor_get_toolbar : rid -> bool
+
+(** Formats what is typed as Markdown ("# ", "- ", **bold**...), on by default. XML: MarkdownShortcuts. *)
+val rrich_text_editor_set_markdown_shortcuts : rid -> bool -> unit
+
+(** Underlines the misspelled words (off by default; widgets/spelling.c, as TextEditor). XML: SpellCheck, SpellLanguage. *)
+val rrich_text_editor_set_spell_check : rid -> bool -> unit
+
+val rrich_text_editor_set_spell_language : rid -> string -> unit
+
+(** The font of the text (titles are made from it, code is in the monospace font) and its size (0: the theme's). XML: Font, TextSize. *)
+val rrich_text_editor_set_font : editor:rid -> font:rid -> float -> unit
+
+(** Scrolls so that the caret is seen. *)
+val rrich_text_editor_scroll_to_caret : rid -> unit
+
+val rrich_text_editor_set_changed_callback : rid -> r_rich_text_changed_callback option -> unit ptr -> unit
+
+(** Called when the selection or the caret moved (to update a toolbar of the application). *)
+val rrich_text_editor_set_selection_callback : rid -> r_rich_text_changed_callback option -> unit ptr -> unit
+
+val rrich_text_editor_set_link_callback : rid -> r_rich_text_link_callback option -> unit ptr -> unit

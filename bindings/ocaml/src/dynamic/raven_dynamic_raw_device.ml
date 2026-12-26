@@ -21,6 +21,7 @@ module Raw = struct
   let rhaptic_is_supported = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rhaptic_is_supported" (void @-> returning (Raven_common.Helpers.bool_typ))
   let rhaptic_play = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rhaptic_play" (int @-> returning (Raven_common.Helpers.bool_typ))
   let rshare_show = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rshare_show" (ptr r_share_desc @-> r_device_callback @-> ptr void @-> returning (void))
+  let rdevice_set_restored_callback = Foreign.foreign ~from:Loader.library ~release_runtime_lock:true "Rdevice_set_restored_callback" (r_device_restored_callback @-> ptr void @-> returning (void))
 end
 
 include Raw

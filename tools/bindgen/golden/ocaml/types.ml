@@ -10,6 +10,7 @@ type xml_node
 type shader
 type resource
 type timer
+type media_player
 type target =
   | Window_target of window
   | Widget_target of widget
@@ -49,6 +50,10 @@ let hash_resource value = Hashtbl.hash (resource_to_packed value)
 external timer_to_packed : timer -> int = "%identity"
 let equal_timer left right = timer_to_packed left = timer_to_packed right
 let hash_timer value = Hashtbl.hash (timer_to_packed value)
+
+external media_player_to_packed : media_player -> int = "%identity"
+let equal_media_player left right = media_player_to_packed left = media_player_to_packed right
+let hash_media_player value = Hashtbl.hash (media_player_to_packed value)
 
 module Backend = struct
   type t =
@@ -1456,6 +1461,10 @@ module Widget_type = struct
     | System_web_view
     | Diff_view
     | Mermaid_view
+    | Tree_table
+    | Rich_text_editor
+    | Video_view
+    | Lottie_view
     | Unknown of int
 
   let of_int = function
@@ -1517,6 +1526,10 @@ module Widget_type = struct
     | 567 -> System_web_view
     | 568 -> Diff_view
     | 569 -> Mermaid_view
+    | 570 -> Tree_table
+    | 571 -> Rich_text_editor
+    | 572 -> Video_view
+    | 573 -> Lottie_view
     | value -> Unknown value
 
   let to_int = function
@@ -1578,6 +1591,10 @@ module Widget_type = struct
     | System_web_view -> 567
     | Diff_view -> 568
     | Mermaid_view -> 569
+    | Tree_table -> 570
+    | Rich_text_editor -> 571
+    | Video_view -> 572
+    | Lottie_view -> 573
     | Unknown value -> value
 end
 
@@ -2193,6 +2210,78 @@ module System_web_view_event = struct
     | Unknown value -> value
 end
 
+module Media_state = struct
+  type t =
+    | Empty
+    | Loading
+    | Paused
+    | Playing
+    | Ended
+    | Error
+    | Unknown of int
+
+  let of_int = function
+    | 3280 -> Empty
+    | 3281 -> Loading
+    | 3282 -> Paused
+    | 3283 -> Playing
+    | 3284 -> Ended
+    | 3285 -> Error
+    | value -> Unknown value
+
+  let to_int = function
+    | Empty -> 3280
+    | Loading -> 3281
+    | Paused -> 3282
+    | Playing -> 3283
+    | Ended -> 3284
+    | Error -> 3285
+    | Unknown value -> value
+end
+
+module Media_event = struct
+  type t =
+    | State
+    | Loaded
+    | Time
+    | Ended
+    | Error
+    | Unknown of int
+
+  let of_int = function
+    | 3288 -> State
+    | 3289 -> Loaded
+    | 3290 -> Time
+    | 3291 -> Ended
+    | 3292 -> Error
+    | value -> Unknown value
+
+  let to_int = function
+    | State -> 3288
+    | Loaded -> 3289
+    | Time -> 3290
+    | Ended -> 3291
+    | Error -> 3292
+    | Unknown value -> value
+end
+
+module Lottie_event = struct
+  type t =
+    | Complete
+    | Loop
+    | Unknown of int
+
+  let of_int = function
+    | 3712 -> Complete
+    | 3713 -> Loop
+    | value -> Unknown value
+
+  let to_int = function
+    | Complete -> 3712
+    | Loop -> 3713
+    | Unknown value -> value
+end
+
 module Table_selection_mode = struct
   type t =
     | Single
@@ -2230,6 +2319,23 @@ module Table_column_kind = struct
     | Text -> 3024
     | Check -> 3025
     | Progress -> 3026
+    | Unknown value -> value
+end
+
+module Date_selection_mode = struct
+  type t =
+    | Single
+    | Range
+    | Unknown of int
+
+  let of_int = function
+    | 3328 -> Single
+    | 3329 -> Range
+    | value -> Unknown value
+
+  let to_int = function
+    | Single -> 3328
+    | Range -> 3329
     | Unknown value -> value
 end
 
@@ -2328,6 +2434,7 @@ module Search_flags = struct
   type t = int
   let match_case = 1
   let whole_word = 2
+  let regex = 4
   let ( + ) = ( lor )
   let of_int value = value
   let to_int value = value
@@ -2350,6 +2457,54 @@ module Marker_kind = struct
     | Error -> 848
     | Warning -> 849
     | Info -> 850
+    | Unknown value -> value
+end
+
+module Rich_text_style = struct
+  type t = int
+  let bold = 1
+  let italic = 2
+  let underline = 4
+  let strikethrough = 8
+  let code = 16
+  let link = 32
+  let ( + ) = ( lor )
+  let of_int value = value
+  let to_int value = value
+end
+
+module Rich_text_block = struct
+  type t =
+    | Paragraph
+    | Heading_1
+    | Heading_2
+    | Heading_3
+    | Bullet_list
+    | Numbered_list
+    | Quote
+    | Code_block
+    | Unknown of int
+
+  let of_int = function
+    | 3264 -> Paragraph
+    | 3265 -> Heading_1
+    | 3266 -> Heading_2
+    | 3267 -> Heading_3
+    | 3268 -> Bullet_list
+    | 3269 -> Numbered_list
+    | 3270 -> Quote
+    | 3271 -> Code_block
+    | value -> Unknown value
+
+  let to_int = function
+    | Paragraph -> 3264
+    | Heading_1 -> 3265
+    | Heading_2 -> 3266
+    | Heading_3 -> 3267
+    | Bullet_list -> 3268
+    | Numbered_list -> 3269
+    | Quote -> 3270
+    | Code_block -> 3271
     | Unknown value -> value
 end
 
@@ -2899,6 +3054,32 @@ module Haptic = struct
     | Success -> 3124
     | Warning -> 3125
     | Error -> 3126
+    | Unknown value -> value
+end
+
+module Device_request = struct
+  type t =
+    | Open_files
+    | Save_file
+    | Select_folder
+    | Take_photo
+    | Pick_photos
+    | Unknown of int
+
+  let of_int = function
+    | 3152 -> Open_files
+    | 3153 -> Save_file
+    | 3154 -> Select_folder
+    | 3155 -> Take_photo
+    | 3156 -> Pick_photos
+    | value -> Unknown value
+
+  let to_int = function
+    | Open_files -> 3152
+    | Save_file -> 3153
+    | Select_folder -> 3154
+    | Take_photo -> 3155
+    | Pick_photos -> 3156
     | Unknown value -> value
 end
 

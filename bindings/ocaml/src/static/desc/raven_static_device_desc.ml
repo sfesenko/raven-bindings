@@ -21,6 +21,7 @@ module Chunk1 (F : Ctypes.FOREIGN) = struct
   let rhaptic_is_supported = foreign "Rhaptic_is_supported" (void @-> returning (Raven_common.Helpers.bool_typ))
   let rhaptic_play = foreign "Rhaptic_play" (int @-> returning (Raven_common.Helpers.bool_typ))
   let rshare_show = foreign "Rshare_show" (ptr r_share_desc @-> r_device_callback @-> ptr void @-> returning (void))
+  let rdevice_set_restored_callback = foreign "Rdevice_set_restored_callback" (r_device_restored_callback @-> ptr void @-> returning (void))
 end
 
 module Functions (F : Ctypes.FOREIGN) = struct

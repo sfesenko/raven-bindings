@@ -51,6 +51,14 @@ val label_set_mermaid : Types.widget -> bool -> unit
 
 val label_get_mermaid : Types.widget -> bool
 
+(** Markdown: shows a floating copy button in the top-right corner
+    of fenced code blocks (on by default; CodeCopy="false" in XML turns it
+    off). Clicking it copies the raw code of the block to the clipboard.
+*)
+val label_set_code_copy : Types.widget -> bool -> unit
+
+val label_get_code_copy : Types.widget -> bool
+
 (** The text of a Markdown label without its marks, as a reader sees it. Valid until the next call. *)
 val label_get_plain_text : Types.widget -> string
 
@@ -174,6 +182,81 @@ val image_set_loop_count : Types.widget -> int -> unit
 
 (** Returns: The plays of the animation (0: forever), the file's unless it was set. *)
 val image_get_loop_count : Types.widget -> int
+
+(** A LottieView with no animation; it plays the one it is given (Rlottie_view_load_file). *)
+val lottie_view_create : unit -> (Types.widget, Error.t) result
+
+(** Loads a Lottie file (.json) and plays it from its start unless
+    autoplay is off. XML: Source (relative to the XML file).
+    Returns: R_FALSE when it cannot be read or is not a Lottie animation (Rlottie_view_get_error); the view is then empty.
+*)
+val lottie_view_load_file : Types.widget -> string -> bool
+
+(** R_TRUE when the view holds an animation. *)
+val lottie_view_is_loaded : Types.widget -> bool
+
+(** Returns: Why the last load failed (with the byte of the JSON where it went wrong), or "". *)
+val lottie_view_get_error : Types.widget -> string
+
+(** Returns: The name the file gives the animation ("nm"), or "". *)
+val lottie_view_get_name : Types.widget -> string
+
+(** Plays from the frame it is on (from the start of its segment again when it had completed). *)
+val lottie_view_play : Types.widget -> unit
+
+(** Stops on the frame it is on. *)
+val lottie_view_pause : Types.widget -> unit
+
+(** Stops and goes back to the start of its segment (its end, played backwards). *)
+val lottie_view_stop : Types.widget -> unit
+
+val lottie_view_is_playing : Types.widget -> bool
+
+(** R_FALSE: an animation loaded waits for Rlottie_view_play (default R_TRUE). XML: AutoPlay. *)
+val lottie_view_set_autoplay : Types.widget -> bool -> unit
+
+(** Shows a frame (from 0 to Rlottie_view_get_frame_count; fractions allowed), playing on from it if it plays. XML: Frame. *)
+val lottie_view_set_frame : Types.widget -> float -> unit
+
+val lottie_view_get_frame : Types.widget -> float
+
+(** Shows the frame at `progress` (0..1) of its segment. XML: Progress. *)
+val lottie_view_set_progress : Types.widget -> float -> unit
+
+val lottie_view_get_progress : Types.widget -> float
+
+(** R_TRUE (the default): it starts its segment again when it reaches its end; R_FALSE: it stops there. XML: Loop. *)
+val lottie_view_set_loop : Types.widget -> bool -> unit
+
+val lottie_view_get_loop : Types.widget -> bool
+
+(** Speed of the playback (1: as the file says, 2: twice as fast, negative: backwards). XML: Speed. *)
+val lottie_view_set_speed : Types.widget -> float -> unit
+
+val lottie_view_get_speed : Types.widget -> float
+
+(** Plays only the frames from `from_frame` to `to_frame` (an intro,
+    then a loop of its middle). `to_frame` <= `from_frame` plays the whole
+    animation again. XML: Segment="from, to".
+*)
+val lottie_view_set_segment : Types.widget -> from_frame:float -> to_frame:float -> unit
+
+val lottie_view_get_segment : Types.widget -> float * float
+
+(** Returns: The frames of the animation (its end frame); 0 without an animation. *)
+val lottie_view_get_frame_count : Types.widget -> float
+
+(** Returns: The frames per second of the animation. *)
+val lottie_view_get_frame_rate : Types.widget -> float
+
+(** Returns: The seconds one play of the whole animation lasts at speed 1. *)
+val lottie_view_get_duration : Types.widget -> float
+
+(** The size of the animation, in its units (the size the view asks for unless it is given one). *)
+val lottie_view_get_size : Types.widget -> float * float
+
+(** How the animation fits the view (default R_STRETCH_FIT), as an Image. XML: Stretch. *)
+val lottie_view_set_stretch : Types.widget -> Types.Stretch.t -> unit
 
 val text_input_set_text : Types.widget -> string -> unit
 
@@ -711,6 +794,98 @@ val table_is_cell_checked : Types.widget -> row:int -> column:int -> bool
 (** Stored rows: writes "1" or "0" in the cell (no callback is called). *)
 val table_set_cell_checked : Types.widget -> row:int -> column:int -> bool -> unit
 
+(** Adds a node at the end of the children of `parent` (0: the top
+    level), with its cells separated by '|' as in Rtable_add_row (NULL:
+    empty). Returns: The number naming the node (> 0), or 0 on error.
+*)
+val tree_table_add_node : Types.widget -> int -> string option -> int
+
+(** Adds a node among the children of `parent` at `index` (from 0; -1 or past the end: last). *)
+val tree_table_insert_node : Types.widget -> parent:int -> index:int -> string option -> int
+
+(** Removes a node and every node under it. *)
+val tree_table_remove_node : Types.widget -> int -> unit
+
+(** Moves a node, with its subtree, among the children of `parent` at
+    `index` (-1: last). A node cannot go under itself. Returns: R_TRUE when moved.
+*)
+val tree_table_move_node : Types.widget -> node:int -> parent:int -> index:int -> bool
+
+(** R_TRUE for a node of the tree table (0, the root, included). Virtual: a node expanded or shown. *)
+val tree_table_is_node_valid : Types.widget -> int -> bool
+
+(** Stored nodes, shown or not (the root not counted). *)
+val tree_table_get_node_count : Types.widget -> int
+
+(** The parent of a node (0 at the top level), -1 for none. Virtual: of a node expanded or shown. *)
+val tree_table_get_parent : Types.widget -> int -> int
+
+(** Children of a node (0: the top-level nodes). Virtual: asks the application. *)
+val tree_table_get_child_count : Types.widget -> int -> int
+
+(** The child of a node at `index`, or 0. Virtual: asks the application. *)
+val tree_table_get_child : Types.widget -> node:int -> index:int -> int
+
+(** Level of a node: 0 at the top, -1 for none. Virtual: of a node expanded or shown. *)
+val tree_table_get_depth : Types.widget -> int -> int
+
+(** The text of a cell of a stored node, shown or not. *)
+val tree_table_set_node_cell : Types.widget -> node:int -> column:int -> string -> unit
+
+(** The text of a cell of a node (virtual: asks the application). "" for none. *)
+val tree_table_get_node_cell : Types.widget -> node:int -> column:int -> string
+
+(** An icon before the text of the first column (Ricon_get("folder"), any texture), R_INVALID_ID for none. *)
+val tree_table_set_node_icon : Types.widget -> int -> Types.texture option -> unit
+
+val tree_table_get_node_icon : Types.widget -> int -> Types.texture option
+
+(** A stored node shows a chevron before it has children
+    (HasChildren="true"): opening it calls the expanded callback, where the
+    application adds them (now, or later when they are loaded).
+*)
+val tree_table_set_node_has_children : Types.widget -> int -> bool -> unit
+
+(** Opens or closes a node (a node inside a closed one keeps the state it is given). *)
+val tree_table_set_expanded : Types.widget -> int -> bool -> unit
+
+val tree_table_is_expanded : Types.widget -> int -> bool
+
+(** Opens a node and every node under it (0: the whole tree). Virtual: asks for every node under it. *)
+val tree_table_expand_all : Types.widget -> int -> unit
+
+(** Closes a node and every node under it (0: the whole tree). *)
+val tree_table_collapse_all : Types.widget -> int -> unit
+
+(** The node shown at a row, 0 for none. *)
+val tree_table_get_row_node : Types.widget -> int -> int
+
+(** The row a node is shown at, -1 when it is inside a closed node (or does not exist). *)
+val tree_table_get_node_row : Types.widget -> int -> int
+
+(** Opens the parents of a stored node and scrolls to it. *)
+val tree_table_reveal_node : Types.widget -> int -> unit
+
+(** Reveals a node and makes it the selection (0: none); the selection callback is not called. *)
+val tree_table_select_node : Types.widget -> int -> unit
+
+(** The node of the selected row (the last one clicked in multiple selection), 0 for none. *)
+val tree_table_get_selected_node : Types.widget -> int
+
+(** Virtual tree: the children of `node` changed (0: anything, after a
+    sort for instance). Their counts are asked again; the nodes that were
+    open stay open, found again by their numbers.
+*)
+val tree_table_refresh : Types.widget -> int -> unit
+
+(** Vertical lines that join the children of a node (GuideLines="true"). *)
+val tree_table_set_guide_lines : Types.widget -> bool -> unit
+
+val tree_table_get_guide_lines : Types.widget -> bool
+
+(** Typing the first letters of a name goes to it (TypeSearch, on by default). *)
+val tree_table_set_type_search : Types.widget -> bool -> unit
+
 (** Sets the date (today when the picker is created). An invalid date is refused. *)
 val date_picker_set_date : Types.widget -> year:int -> month:int -> day:int -> unit
 
@@ -746,6 +921,59 @@ val date_picker_set_instant : Types.widget -> float -> unit
 
 (** The first instant of the date in the zone: its midnight (or, where the clocks skip midnight, the time they go to). *)
 val date_picker_get_instant : Types.widget -> float
+
+(** One date (default) or a range of two. In the range mode the field
+    shows "first – last" in the Format of the picker (the placeholder while
+    there is no range) and the calendar shows two months unless
+    Rdate_picker_set_month_count says another number.
+*)
+val date_picker_set_selection_mode : Types.widget -> Types.Date_selection_mode.t -> unit
+
+val date_picker_get_selection_mode : Types.widget -> Types.Date_selection_mode.t
+
+(** Sets the range (no callback is called): the ends are swapped if the
+    first is the later, and kept inside the bounds of Rdate_picker_set_range.
+    The date (Rdate_picker_get_date) becomes the first day. Selection="YYYY-MM-DD/YYYY-MM-DD" in XML.
+*)
+val date_picker_set_selection : Types.widget -> start_year:int -> start_month:int -> start_day:int -> end_year:int -> end_month:int -> end_day:int -> unit
+
+(** The range, first and last day included; R_FALSE (and zeros) when there is none. Any pointer may be NULL. *)
+val date_picker_get_selection : Types.widget -> bool * int * int * int * int * int * int
+
+(** No range any more: the field shows its placeholder. *)
+val date_picker_clear_selection : Types.widget -> unit
+
+(** The range as instants of the time zone of the picker: the first
+    instant of the first day, and the first instant of the day after the
+    last one (an end excluded, so that the range holds its last day whole).
+    R_FALSE (and zeros) when there is no range.
+*)
+val date_picker_get_selection_instants : Types.widget -> bool * float * float
+
+(** The months the calendar shows side by side, 1 to 3; 0 (default): 2 for a range, 1 for a date. Months="2" in XML. *)
+val date_picker_set_month_count : Types.widget -> int -> unit
+
+(** The months the calendar shows (the default resolved). *)
+val date_picker_get_month_count : Types.widget -> int
+
+(** The fewest and the most days a range chosen by the user can have,
+    both ends counted (2 days = 1 night); 0: no limit. The days that would
+    break them cannot be clicked as the second end. MinDays, MaxDays in XML.
+*)
+val date_picker_set_selection_limits : Types.widget -> min_days:int -> max_days:int -> unit
+
+(** Shown, dimmed, while a range picker has no range; NULL: "Start date – End date" (Raven.DateRangePlaceholder). *)
+val date_picker_set_placeholder : Types.widget -> string option -> unit
+
+(** Adds a preset to the column at the left of the calendar: a click
+    chooses its range at once. Presets="Today|Yesterday|Last7Days|Last30Days|ThisMonth|LastMonth"
+    in XML adds those computed from the day they are used (their names: Raven.DatePresetToday...).
+*)
+val date_picker_add_preset : Types.widget -> string -> start_year:int -> start_month:int -> start_day:int -> end_year:int -> end_month:int -> end_day:int -> unit
+
+val date_picker_clear_presets : Types.widget -> unit
+
+val date_picker_get_preset_count : Types.widget -> int
 
 val time_picker_set_time : Types.widget -> hour:int -> minute:int -> second:int -> unit
 
@@ -1343,6 +1571,153 @@ val system_web_view_is_loading : Types.widget -> bool
 
 (** Returns: Why the last page could not be shown, or "" when all is well. *)
 val system_web_view_get_error : Types.widget -> string
+
+(** Returns: R_TRUE when the system can play media here (the framework is there). *)
+val media_is_supported : unit -> bool
+
+(** Returns: The framework that plays: "AVFoundation", "Media Foundation", "GStreamer"; "" where none. *)
+val media_get_backend_name : unit -> string
+
+(** A player with nothing loaded, for sound or for pictures drawn by the application. *)
+val media_player_create : unit -> (Types.media_player, Error.t) result
+
+(** Stops and deletes a player made by Rmedia_player_create (the one of a VideoView goes with it). *)
+val media_player_destroy : Types.media_player -> unit
+
+(** Returns: R_TRUE while the player exists (a sound of Rsound_play is gone once it ended). *)
+val media_player_is_valid : Types.media_player -> bool
+
+(** Opens a file; it is then paused at its start (R_MEDIA_LOADING,
+    then R_MEDIA_PAUSED). What was loaded before is stopped.
+    Returns: R_FALSE when it cannot even be opened (the state is then R_MEDIA_ERROR).
+*)
+val media_player_load_file : Types.media_player -> string -> bool
+
+(** Opens an address ("https://...", "file:///..."), where the system streams it. *)
+val media_player_load_url : Types.media_player -> string -> bool
+
+(** Stops and lets go of what is loaded (R_MEDIA_EMPTY). *)
+val media_player_close : Types.media_player -> unit
+
+(** Returns: The file or address loaded, "" when none. *)
+val media_player_get_source : Types.media_player -> string
+
+(** Plays. While it loads, it plays as soon as it can; at its end, it starts again. *)
+val media_player_play : Types.media_player -> unit
+
+val media_player_pause : Types.media_player -> unit
+
+(** Pauses and goes back to the start. *)
+val media_player_stop : Types.media_player -> unit
+
+(** Goes to a time, in seconds from the start (playing or paused, it stays so). *)
+val media_player_seek : Types.media_player -> float -> unit
+
+val media_player_get_state : Types.media_player -> Types.Media_state.t
+
+(** Returns: Seconds from the start. *)
+val media_player_get_position : Types.media_player -> float
+
+(** Returns: Seconds; 0 while it loads, and for a live stream. *)
+val media_player_get_duration : Types.media_player -> float
+
+(** Returns: R_TRUE when it has a picture; `width` and `height` (may be NULL) receive its size in pixels. *)
+val media_player_get_video_size : Types.media_player -> bool * int * int
+
+val media_player_has_audio : Types.media_player -> bool
+
+(** Returns: Why it cannot be played, "" when all is well. *)
+val media_player_get_error : Types.media_player -> string
+
+(** The loudness, 0 (silent) to 1 (as recorded, the default). *)
+val media_player_set_volume : Types.media_player -> float -> unit
+
+val media_player_get_volume : Types.media_player -> float
+
+val media_player_set_muted : Types.media_player -> bool -> unit
+
+val media_player_is_muted : Types.media_player -> bool
+
+(** R_TRUE: at its end it starts again (R_MEDIA_EVENT_ENDED is not sent). *)
+val media_player_set_loop : Types.media_player -> bool -> unit
+
+val media_player_get_loop : Types.media_player -> bool
+
+(** The speed: 1 normal, 0.5 half, 2 twice (0.25 to 4; the sound follows where the system can). *)
+val media_player_set_rate : Types.media_player -> float -> unit
+
+val media_player_get_rate : Types.media_player -> float
+
+(** The picture of now, as a texture to draw (Rdraw_image, an
+    Image): brought up to date by this call, so call it each time you
+    draw, from the UI thread. The same texture all along, while the size of
+    the picture stays the same. R_INVALID_ID before the first picture.
+*)
+val media_player_get_texture : Types.media_player -> Types.texture option
+
+(** Returns: The pictures taken from the stream since it was loaded (a measure of the frame rate, a test). *)
+val media_player_get_frame_count : Types.media_player -> int
+
+(** Plays a sound once, for the interface (a click, a chime), and
+    forgets it: the player it makes deletes itself at the end, or on an
+    error. Several play at once.
+    volume 0 to 1.
+    Returns: That player, valid until the sound ends (to stop it sooner);
+    R_INVALID_ID when it cannot be played.
+*)
+val sound_play : string -> float -> (Types.media_player, Error.t) result
+
+(** Stops every sound of Rsound_play. *)
+val sound_stop_all : unit -> unit
+
+(** VideoView: the picture of a media player, fitted in the widget as an
+    Image (Rvideo_view_set_stretch), with controls over it when asked:
+    play / pause, the time, a bar to go anywhere in it, the sound and its
+    loudness, and full screen when the application handles it. The
+    keyboard: Space or K plays and pauses, Left / Right go 5 seconds back
+    and forth, Home / End to the start and the end, Up / Down change the
+    loudness, M turns the sound off and on. A sound without picture shows
+    its name. Where media cannot be played (Rmedia_is_supported) it shows
+    why.
+
+    The action of the widget (Rwidget_set_action, OnChanged in XML) is
+    fired each time its state changes.
+*)
+val video_view_create : unit -> (Types.widget, Error.t) result
+
+(** Returns: Its player, for every Rmedia_player_* function (they also take the VideoView itself). *)
+val video_view_get_player : Types.widget -> Types.media_player option
+
+(** Shortcuts for Rmedia_player_load_file / _load_url on its player; with AutoPlay, it plays. *)
+val video_view_load_file : Types.widget -> string -> bool
+
+val video_view_load_url : Types.widget -> string -> bool
+
+(** R_TRUE: what is loaded plays at once (XML AutoPlay). Default R_FALSE. *)
+val video_view_set_autoplay : Types.widget -> bool -> unit
+
+val video_view_get_autoplay : Types.widget -> bool
+
+(** How the picture fills the widget, as an Image: R_STRETCH_FIT (the default) keeps all of it. *)
+val video_view_set_stretch : Types.widget -> Types.Stretch.t -> unit
+
+val video_view_get_stretch : Types.widget -> Types.Stretch.t
+
+(** R_TRUE shows the controls over the bottom of the picture (XML
+    Controls): always while it does not play, while the pointer moves
+    over it or the keyboard uses them; they hide 3 seconds after. Default R_FALSE.
+*)
+val video_view_set_controls : Types.widget -> bool -> unit
+
+val video_view_get_controls : Types.widget -> bool
+
+(** Returns: R_TRUE while the controls are shown (they hide while it plays). *)
+val video_view_are_controls_visible : Types.widget -> bool
+
+(** The state the button shows (also set by its clicks). *)
+val video_view_set_fullscreen : Types.widget -> bool -> unit
+
+val video_view_is_fullscreen : Types.widget -> bool
 
 val pdf_document_create : unit -> (Types.resource, Error.t) result
 

@@ -10,6 +10,19 @@ val test_set_deterministic : bool -> unit
 
 val test_is_deterministic : unit -> bool
 
+(** Media players (raven_controls.h, VIDEO AND SOUND) made from now
+    on play a fake clip instead of their file: `duration` seconds of
+    `width` x `height` pictures, `fps` per second, computed from the time
+    (the red channel of the top-left pixel is the number of the picture,
+    modulo 256), with a sound track. It plays on the clock of the
+    animations, so with Rtest_set_deterministic each frame is 1/60 s of
+    it. It opens at the first frame after the load; a source whose name
+    contains "invalid" fails then, one that ends in .wav, .mp3, .m4a, .aac,
+    .ogg or .flac has no picture. Rmedia_is_supported is then R_TRUE.
+    A duration of 0 or less gives the media of the system back.
+*)
+val test_set_fake_media : float -> width:int -> height:int -> float -> unit
+
 (** Returns: What the goldens of this run are made with, "OS-backend":
     "macos-metal", "linux-vulkan", "windows-vulkan", "web-webgl"... and
     "null" with the null backend.
