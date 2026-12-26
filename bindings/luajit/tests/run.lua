@@ -15,6 +15,7 @@ require("tests.phase3_test")(h)
 require("tests.phase4_test")(h)
 require("tests.phase4_runtime_test")(h)
 require("tests.generated_classes_test")(h)
+require("tests.new_api_test")(h)
 require("tests.cross_binding_test")(h)
 
 h.finish()

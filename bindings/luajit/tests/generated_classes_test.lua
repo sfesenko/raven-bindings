@@ -19,8 +19,8 @@ local EXPECTED_GENERATED = {
 }
 
 local EXPECTED_HANDWRITTEN = {
-	"Widget", "Window", "TreeItem", "Label", "Button", "TextInput",
-	"Checkbox", "Slider", "ProgressBar", "ComboBox", "ListView",
+	"Widget", "Window", "TreeItem", "MediaPlayer", "Label", "Button",
+	"TextInput", "Checkbox", "Slider", "ProgressBar", "ComboBox", "ListView",
 }
 
 local EXPECTED_GENERATED_EVENTS = 80
@@ -32,7 +32,8 @@ local function is_convert_kind(kind)
 	if kind == "string" or kind == "number" or kind == "int"
 			or kind == "bool" or kind == "index" or kind == "id"
 			or kind == "widget" or kind == "tree_item"
-			or kind == "tree_item_or_zero" or kind == "window" then
+			or kind == "tree_item_or_zero" or kind == "window"
+			or kind == "media_player" then
 		return true
 	end
 	return type(kind) == "string" and kind:sub(1, 5) == "enum:" and #kind > 5
@@ -62,8 +63,9 @@ local function validate_tables(name, spec, raw, generated)
 		if type(spec.base) ~= "string" then
 			error(where .. ".base must be a string")
 		end
-	elseif name ~= "Widget" and name ~= "TreeItem" then
-		-- Only the Widget base and the borrowed TreeItem omit base.
+	elseif name ~= "Widget" and name ~= "TreeItem" and name ~= "MediaPlayer" then
+		-- Only the Widget base, the borrowed TreeItem and the standalone
+		-- MediaPlayer omit base.
 		if generated[name] == nil then
 			error(where .. " has no base")
 		end
@@ -192,7 +194,8 @@ return function(h)
 				h.eq(tonumber(raw[spec.widget_type]) ~= nil, true,
 					name .. " widget type is numeric")
 				concrete = concrete + 1
-			elseif name ~= "Widget" and name ~= "Window" and name ~= "TreeItem" then
+			elseif name ~= "Widget" and name ~= "Window" and name ~= "TreeItem"
+					and name ~= "MediaPlayer" then
 				error("non-special class has no widget_type: " .. name)
 			end
 		end
@@ -266,6 +269,16 @@ return function(h)
 			special.TreeItem = true
 			created = created + 1
 
+			-- MediaPlayer is created through App:media_player, not Rwidget_create.
+			local player = assert(app:media_player())
+			h.eq(player._class.name, "MediaPlayer", "media player wrapper resolves to MediaPlayer")
+			h.eq(player:is_valid(), true, "MediaPlayer is valid")
+			validate_members("MediaPlayer", merged.MediaPlayer, player._class)
+			player:destroy()
+			exercised.MediaPlayer = true
+			special.MediaPlayer = true
+			created = created + 1
+
 			for name, spec in pairs(merged) do
 				if spec.widget_type ~= nil then
 					local id = raw.Rwidget_create(raw[spec.widget_type])
@@ -281,8 +294,8 @@ return function(h)
 				end
 			end
 
-			h.eq(created, #EXPECTED_GENERATED + 10,
-				"instances created (including Window and TreeItem)")
+			h.eq(created, #EXPECTED_GENERATED + 11,
+				"instances created (including Window, TreeItem and MediaPlayer)")
 			h.eq(generated_created, #EXPECTED_GENERATED, "generated class instances created")
 			local exercised_count = count_keys(exercised)
 			h.eq(exercised_count, #EXPECTED_GENERATED + #EXPECTED_HANDWRITTEN,

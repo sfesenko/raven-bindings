@@ -44,16 +44,21 @@ the named backend constant.
 ## Handles and class tables
 
 `App:wrap(id)` wraps a raw handle as its class object; `app:window(xml)` and
-`app:window_file(path)` create and wrap windows. Widget handles wrap as their
+`app:window_file(path)` create and wrap windows, and `app:media_player()`
+creates and wraps a standalone `MediaPlayer`. Widget handles wrap as their
 `RWidgetType` class (with `Widget` as the fallback), window handles as
-`Window`, and tree-item handles as `TreeItem`. Wrapping is cached per App
+`Window`, tree-item handles as `TreeItem`, and media-player handles as
+`MediaPlayer`. Classification checks widgets, windows and tree items
+before media players because C's `Rmedia_player_is_valid` also accepts a
+`VideoView` widget handle; `VideoView.player` wraps that widget's internal
+`MediaPlayer`. Wrapping is cached per App
 epoch; invalid, destroyed, or stale handles return `nil` (and methods that
 return a `Rid` handle return `nil` for an invalid result). Object arguments
 accept either a wrapper table or a raw numeric handle id: wrapper arguments are
 checked locally for a live, non-disposed object from the same App session and
 epoch, and are additionally classified by handle kind before any native call
-(normal widget arguments reject `Window` and `TreeItem`; audited
-`tree_item`/`window` parameters accept those kinds). Wrapper validity checks (`M.check`) are local session/epoch/disposed checks;
+(normal widget arguments reject `Window`, `TreeItem` and `MediaPlayer`; audited
+`tree_item`/`window`/`media_player` parameters accept those kinds). Wrapper validity checks (`M.check`) are local session/epoch/disposed checks;
 explicit `:is_valid()` still performs a read-only native query and retires the
 wrapper when it notices native destruction. Native-only destruction is
 reconciled by typed subtree pruning hooks or by the periodic `App:step`
@@ -61,7 +66,14 @@ fallback sweep (every 60 steps, not on every frame), not by a blanket per-call
 native sweep. Compiled class getter/setter/method
 closures are indexed at build time, so normal property/method access does not
 normalise keys with `gsub` on every lookup. `TreeItem` objects expose `id`, `text`, `is_valid()` and
-`destroy()`.
+`destroy()`. `MediaPlayer` objects expose `id`, `source`, `state`, `position`,
+`duration`, `video_size`, `has_audio`, `error`, `volume`, `muted`, `loop`,
+`rate`, `frame_count`, transport methods (`play`, `pause`, `stop`, `seek`,
+`close`, `load_file`, `load_url`), `is_valid()` and `destroy()`. A `VideoView`'s
+internal player is owned by the view: its `destroy()` is refused and the view
+destruction invalidates the player wrapper. The media-event callback
+(`Rmedia_player_set_event_callback`) remains raw-only with the other
+render/worker callbacks; `Rsound_play` also stays in `raven.raw`.
 
 The hand-written class specs are in `raven/classes.lua`; the generator emits
 `raven/generated_classes.lua` for the remaining widgets that have a C API.
@@ -70,9 +82,11 @@ defined in both (the generated class names are checked against the
 `HANDWRITTEN` set in `tools/bindgen/gen_luajit_classes.py`). The cached
 hand-written specs table is never mutated; the merged table is built once and
 shared by Apps. Generated classes are built lazily on first use and inherit
-from `Widget`; unknown widget types still fall back to `Widget`. Media-player
-handles (`Rmedia_player_*`, `Rsound_play`) are not widget objects and remain
-available through `raven.raw`.
+from `Widget`; unknown widget types still fall back to `Widget`. `MediaPlayer`
+is a standalone hand-written class (no `Widget` base), created by
+`App:media_player()` or obtained from `VideoView.player`; the media-event
+callback (`Rmedia_player_set_event_callback`) and `Rsound_play` stay in
+`raven.raw`.
 
 ## Values and validation
 
@@ -109,7 +123,8 @@ calling Raven:
   are rejected.
 - **Indices** require a positive integer (`>= 1`, finite, integral); see
   [Indexing convention](#indexing-convention). **Ids** are positive integer
-  identifiers (Timeline/NodeGraph/BlockEditor/MapView) passed through unchanged.
+  identifiers (Timeline, NodeGraph nodes/links/pins/groups, TreeTable nodes,
+  BlockEditor and MapView) passed through unchanged.
 - **Widget handles** require a live wrapper table from the same App session and
   epoch or a raw numeric handle id; other tables/primitives are rejected.
   Normal `widget` arguments reject `Window` and `TreeItem` wrappers, audited
@@ -176,15 +191,31 @@ getters for empty widgets return `nil` instead of wrapping C's default 0:
 `Image.frame`, `TabView.active` and `PdfView.page` check their audited count
 function first.
 
-Timeline, NodeGraph, BlockEditor and MapView use opaque integer object IDs in C
-(they start at `1`; `0` means none and MapView returns `-1` on error). Generated
-specs still use the `"index"` kind; explicit `id_args`, `id_return` and
-property `id` markers tell the runtime that these arguments/returns are opaque
-1-based IDs rather than 0-based dense offsets: positive IDs pass through
-unchanged, non-positive returns become `nil`, and `nil` is returned for `0`
-event arguments. Timeline track/item IDs are never reused by C, so use the
-returned ID rather than assuming dense ordering; `get_track(1)`, `get_item(1)`
-and `get_selected(1)` are dense 1-based lookups that return IDs.
+Timeline, NodeGraph, TreeTable, BlockEditor and MapView use opaque integer
+object IDs in C (they start at `1`; `0` means none and MapView returns `-1` on
+error). Generated specs still use the `"index"` kind; explicit `id_args`,
+`id_return` and property `id` markers tell the runtime that these
+arguments/returns are opaque 1-based IDs rather than 0-based dense offsets:
+positive IDs pass through unchanged, non-positive returns become `nil`, and
+`nil` is returned for `0` event arguments. Timeline track/item IDs are never
+reused by C, so use the returned ID rather than assuming dense ordering;
+`get_track(1)`, `get_item(1)` and `get_selected(1)` are dense 1-based lookups
+that return IDs. NodeGraph group IDs come from `add_group`/`get_group_at` and
+are passed unchanged to group methods and `on_group_changed`/`on_group_removed`;
+`get_group(index)` is a dense 1-based lookup that returns a group ID.
+TreeTable node IDs come from `add_node`/`insert_node`/`get_child`/`get_parent`
+and are passed unchanged to node methods and `on_expanded`; `get_row_node(row)`
+takes a dense 1-based visible row and returns a node ID, `get_node_row(node)`
+returns a 1-based visible row (or `nil` when hidden/missing), and
+`selected_node` returns a node ID. `get_child(node, index)` and the node-cell
+column arguments are dense 1-based indices. TreeTable node arguments that C
+documents with the root sentinel `0` (`add_node(0, ...)`, `insert_node(0, ...)`,
+`move_node(..., 0, ...)`, `get_parent`, `get_child_count`, `get_child`,
+`get_depth`, `is_node_valid`, `is_expanded`, `expand_all`, `collapse_all`,
+`select_node(0)`, `refresh(0)`) remain plain `int` arguments so `0` is accepted;
+concrete node operations (`remove_node`, `move_node` node, `get_node_row`,
+`get_node_cell`, `set_node_cell`, `set_node_icon`, `set_node_has_children`,
+`set_expanded`, `reveal_node`) require positive node IDs.
 
 Two audited exceptions:
 
@@ -195,7 +226,8 @@ Two audited exceptions:
   "whole row" on input (for example `Rtable_sort` column `-1`,
   `Rtile_view_set_drop_highlight` `-1`, `Rtable_set_cell_text_color` column
   `-1`, `Rtext_editor_add_marker` `to_column` `-1`, `Rtimeline_set_item` track
-  `0`). The object API requires a positive index for these parameters; use
+  `0`, `Rtree_table_insert_node`/`move_node` `index` `-1` to append). The
+  object API requires a positive index for these parameters; use
   `raven.raw` directly for sentinel input operations. The one documented tree
   handle exception is `TreeView:set_drop_highlight(0, ...)`: that parameter
   accepts `0` as well as `TreeItem`/raw ids because C documents `R_INVALID_ID,

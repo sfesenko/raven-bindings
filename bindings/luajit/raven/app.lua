@@ -543,7 +543,7 @@ function App:off(action)
 	return self
 end
 
--- Wrap a raw handle (widget, window or tree item) as its class object.
+-- Wrap a raw handle (widget, window, tree item or media player) as its class object.
 function App:wrap(id)
 	return runtime.wrap(self, id)
 end
@@ -567,6 +567,14 @@ function App:window_file(path)
 	if type(path) ~= "string" then error("window_file expects a path", 2) end
 	runtime.assert_ui_thread(self, "App:window_file")
 	local id = check_created(self, self._raw.Rwindow_create_from_xml_file(path), "window")
+	return self:wrap(id)
+end
+
+-- Create a standalone MediaPlayer (sounds and video/sound players). A VideoView
+-- exposes its own player as the `player` property instead.
+function App:media_player()
+	runtime.assert_ui_thread(self, "App:media_player")
+	local id = check_created(self, self._raw.Rmedia_player_create(), "media player")
 	return self:wrap(id)
 end
 

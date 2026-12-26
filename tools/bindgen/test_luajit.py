@@ -1193,6 +1193,103 @@ end
         self.assertEqual(specs["DockArea"]["methods"]["save_layout"]["returns"], "string")
         self.assertEqual(specs["BlockEditor"]["properties"]["view"]["kind"], "table")
 
+    def test_media_player_and_tree_graph_id_metadata(self):
+        parsed = lua.parse_classes_lua()
+        self.assertIn("MediaPlayer", lua.HANDWRITTEN)
+        player = parsed["MediaPlayer"]
+        self.assertIsNone(player["base"])
+        self.assertIsNone(player["widget_type"])
+        self.assertIn("video_size", player["properties"])
+        self.assertIn("state", player["properties"])
+        self.assertIn("is_valid", player["methods"])
+        self.assertIn("destroy", player["methods"])
+        self.assertEqual(player["events"], {})
+
+        specs = self.generated_map()
+        self.assertEqual(specs["VideoView"]["properties"]["player"], {
+            "get": "Rvideo_view_get_player",
+            "kind": "media_player",
+        })
+        self.assertEqual(
+            lua.RID_RETURN_PROPERTIES["Rvideo_view_get_player"],
+            "media_player")
+        generated = self.generated_text()
+        self.assertIn(
+            '["player"] = { get = { fn = "Rvideo_view_get_player" }, '
+            'kind = "media_player" }', generated)
+
+        graph = specs["NodeGraph"]
+        self.assertEqual(graph["methods"]["add_group"], {
+            "fn": "Rnode_graph_add_group",
+            "args": ["string", "number", "number", "number", "number"],
+            "returns": "index",
+            "id_return": True,
+        })
+        self.assertEqual(graph["methods"]["get_group"], {
+            "fn": "Rnode_graph_get_group",
+            "args": ["index"],
+            "returns": "index",
+            "id_return": True,
+        })
+        self.assertEqual(graph["methods"]["get_group_at"], {
+            "fn": "Rnode_graph_get_group_at",
+            "args": ["number", "number"],
+            "returns": "index",
+            "id_return": True,
+        })
+        for name in ("remove_group", "set_group_title", "get_group_title",
+                     "set_group_rect", "set_group_color", "is_group_selected"):
+            self.assertEqual(graph["methods"][name]["args"][0], "index", name)
+            self.assertIn(1, graph["methods"][name]["id_args"], name)
+        for name in ("group_changed", "group_removed"):
+            self.assertEqual(graph["events"][name]["args"], ["index"], name)
+            self.assertEqual(graph["events"][name]["id_args"], [1], name)
+
+        tree = specs["TreeTable"]
+        self.assertEqual(tree["properties"]["selected_node"], {
+            "get": "Rtree_table_get_selected_node",
+            "kind": "index",
+            "id": True,
+        })
+        for name in ("add_node", "insert_node", "get_child", "get_parent",
+                     "get_row_node"):
+            method = tree["methods"][name]
+            self.assertEqual(method["returns"], "index", name)
+            self.assertTrue(method.get("id_return"), name)
+        self.assertEqual(tree["methods"]["add_node"]["args"],
+                         ["int", "string"])
+        self.assertEqual(tree["methods"]["insert_node"]["args"],
+                         ["int", "index", "string"])
+        self.assertEqual(tree["methods"]["move_node"]["args"],
+                         ["index", "int", "index"])
+        self.assertEqual(tree["methods"]["move_node"]["id_args"], [1])
+        self.assertEqual(tree["methods"]["get_child"]["args"],
+                         ["int", "index"])
+        self.assertEqual(tree["methods"]["get_row_node"]["args"], ["index"])
+        self.assertEqual(tree["methods"]["get_node_row"], {
+            "fn": "Rtree_table_get_node_row",
+            "args": ["index"],
+            "id_args": [1],
+            "returns": "index",
+        })
+        self.assertNotIn("id_return", tree["methods"]["get_node_row"])
+        self.assertEqual(tree["methods"]["set_node_cell"]["args"],
+                         ["index", "index", "string"])
+        self.assertEqual(tree["methods"]["set_node_cell"]["id_args"], [1])
+        self.assertEqual(tree["methods"]["get_node_cell"]["args"],
+                         ["index", "index"])
+        self.assertEqual(tree["methods"]["get_node_cell"]["id_args"], [1])
+        self.assertEqual(tree["methods"]["set_expanded"]["id_args"], [1])
+        self.assertEqual(tree["events"]["expanded"]["args"],
+                         ["index", "bool"])
+        self.assertEqual(tree["events"]["expanded"]["id_args"], [1])
+        # Root-node sentinels (0) remain plain int parameters.
+        self.assertEqual(tree["methods"]["get_child_count"]["args"], ["int"])
+        self.assertEqual(tree["methods"]["expand_all"]["args"], ["int"])
+        self.assertEqual(tree["methods"]["collapse_all"]["args"], ["int"])
+        self.assertEqual(tree["methods"]["select_node"]["args"], ["int"])
+        self.assertEqual(tree["methods"]["refresh"]["args"], ["int"])
+
     def test_thirteen_rid_return_methods_are_explicit_widget_returns(self):
         specs = self.generated_map()
         expected = {
@@ -1327,6 +1424,14 @@ end
         stale_props["Rmissing_getter"] = "tree_item"
         with mock.patch.object(lua, "RID_RETURN_PROPERTIES", stale_props):
             with self.assertRaisesRegex(ValueError, "RID_RETURN_PROPERTIES names missing function"):
+                lua.validate_callback_inventory(self.api)
+        bad_props = dict(lua.RID_RETURN_PROPERTIES)
+        bad_props["Rvideo_view_get_player"] = "bogus"
+        with mock.patch.object(lua, "RID_RETURN_PROPERTIES", bad_props):
+            with self.assertRaisesRegex(
+                    ValueError,
+                    "RID_RETURN_PROPERTIES entry Rvideo_view_get_player "
+                    "has unknown handle kind"):
                 lua.validate_callback_inventory(self.api)
         stale_methods = dict(lua.RID_RETURN_METHODS)
         stale_methods["Rmissing_method"] = "widget"

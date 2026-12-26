@@ -39,7 +39,7 @@ DEFAULT_CLASSES_PATH = os.path.normpath(
 # Curated by hand in raven/classes.lua; not generated here.  This must match
 # the classes actually declared in classes.lua (validate_handwritten_classes).
 HANDWRITTEN = {
-    "Widget", "Window", "TreeItem",
+    "Widget", "Window", "TreeItem", "MediaPlayer",
     "Label", "Button", "TextInput", "Checkbox", "Slider",
     "ProgressBar", "ComboBox", "ListView",
 }
@@ -102,6 +102,7 @@ RID_RETURN_METHODS = {
 # setter is listed in TREE_ITEM_PARAMS above.
 RID_RETURN_PROPERTIES = {
     "Rtree_view_get_selected_item": "tree_item",
+    "Rvideo_view_get_player": "media_player",
 }
 
 def boolean_params():
@@ -254,6 +255,13 @@ INDEX_PARAMS = {
     "Rtimeline_get_track": {"index"},
     "Rtimeline_get_item": {"index"},
     "Rtimeline_get_selected": {"index"},
+    "Rnode_graph_get_group": {"index"},
+    "Rtree_table_get_child": {"index"},
+    "Rtree_table_get_node_cell": {"column"},
+    "Rtree_table_get_row_node": {"row"},
+    "Rtree_table_insert_node": {"index"},
+    "Rtree_table_move_node": {"index"},
+    "Rtree_table_set_node_cell": {"column"},
 }
 
 INDEX_RETURNS = {
@@ -291,6 +299,7 @@ INDEX_RETURNS = {
     "Rtile_view_get_section_at",
     "Rtile_view_get_selection",
     "Rtile_view_get_item_at",
+    "Rtree_table_get_node_row",
 }
 
 ID_PARAMS = {
@@ -377,6 +386,22 @@ ID_PARAMS = {
     "Rtimeline_set_item_style": {"item"},
     "Rtimeline_select": {"item"},
     "Rtimeline_is_selected": {"item"},
+    "Rnode_graph_is_group_selected": {"group"},
+    "Rnode_graph_get_group_rect": {"group"},
+    "Rnode_graph_get_group_title": {"group"},
+    "Rnode_graph_remove_group": {"group"},
+    "Rnode_graph_set_group_color": {"group"},
+    "Rnode_graph_set_group_rect": {"group"},
+    "Rnode_graph_set_group_title": {"group"},
+    "Rtree_table_get_node_cell": {"node"},
+    "Rtree_table_get_node_row": {"node"},
+    "Rtree_table_move_node": {"node"},
+    "Rtree_table_remove_node": {"node"},
+    "Rtree_table_reveal_node": {"node"},
+    "Rtree_table_set_expanded": {"node"},
+    "Rtree_table_set_node_cell": {"node"},
+    "Rtree_table_set_node_has_children": {"node"},
+    "Rtree_table_set_node_icon": {"node"},
 }
 
 ID_RETURNS = {
@@ -414,6 +439,15 @@ ID_RETURNS = {
     "Rtimeline_get_item_track",
     "Rtimeline_get_item",
     "Rtimeline_get_selected",
+    "Rnode_graph_add_group",
+    "Rnode_graph_get_group",
+    "Rnode_graph_get_group_at",
+    "Rtree_table_add_node",
+    "Rtree_table_get_child",
+    "Rtree_table_get_parent",
+    "Rtree_table_get_row_node",
+    "Rtree_table_get_selected_node",
+    "Rtree_table_insert_node",
 }
 
 EVENT_INDEX_ARGS = {
@@ -502,6 +536,9 @@ EVENT_ID_ARGS = {
     "Rnode_graph_set_canvas_activated_callback": {"item"},
     "Rnode_graph_set_wire_dropped_callback": {"item"},
     "Rnode_graph_set_pin_clicked_callback": {"item"},
+    "Rnode_graph_set_group_changed_callback": {"item"},
+    "Rnode_graph_set_group_removed_callback": {"item"},
+    "Rtree_table_set_expanded_callback": {"node"},
     "Rtimeline_set_changed_callback": {"item"},
     "Rtimeline_set_selection_callback": {"item"},
     "Rtimeline_set_activated_callback": {"item"},
@@ -1477,7 +1514,7 @@ def _validate_index_metadata(api):
                 raise ValueError(
                     "Lua: %s entry %s returns %s, not a Rid"
                     % (category, name, funcs[name].ret))
-            if kind not in ("widget", "tree_item", "window"):
+            if kind not in ("widget", "tree_item", "window", "media_player"):
                 raise ValueError(
                     "Lua: %s entry %s has unknown handle kind %s"
                     % (category, name, kind))

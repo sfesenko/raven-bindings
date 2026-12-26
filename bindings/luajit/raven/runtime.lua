@@ -103,7 +103,7 @@ local function is_convert_kind(kind)
 	if kind == "string" or kind == "number" or kind == "int"
 			or kind == "bool" or kind == "index" or kind == "id"
 			or kind == "widget" or kind == "tree_item" or kind == "window"
-			or kind == "tree_item_or_zero" then
+			or kind == "media_player" or kind == "tree_item_or_zero" then
 		return true
 	end
 	return type(kind) == "string" and kind:sub(1, 5) == "enum:" and #kind > 5
@@ -171,13 +171,15 @@ local function native_enum_name(raw, type_name, value, what, noun)
 end
 
 local function convert_handle(value, expected, what, app, allow_zero)
-	local desc
+	local desc, label
 	if expected == "widget" then
-		desc = "a widget object or raw widget id"
+		desc, label = "a widget object or raw widget id", "widget"
 	elseif expected == "tree_item" then
-		desc = "a TreeItem object or raw tree item id"
+		desc, label = "a TreeItem object or raw tree item id", "TreeItem"
+	elseif expected == "media_player" then
+		desc, label = "a MediaPlayer object or raw media player id", "MediaPlayer"
 	else
-		desc = "a Window object or raw window id"
+		desc, label = "a Window object or raw window id", "Window"
 	end
 	if type(value) == "number" then
 		local minimum = allow_zero and 0 or 1
@@ -193,31 +195,34 @@ local function convert_handle(value, expected, what, app, allow_zero)
 		end
 		if get_internal(value, "_disposed") then
 			error(("%s expects a live %s, got a destroyed object"):format(
-				what, expected == "tree_item" and "TreeItem" or
-				(expected == "window" and "Window" or "widget")), 3)
+				what, label), 3)
 		end
 		local value_app = get_internal(value, "_app")
 		if app and value_app ~= app then
 			error(("%s expects a %s from this App session"):format(
-				what, expected == "tree_item" and "TreeItem" or
-				(expected == "window" and "Window" or "widget")), 3)
+				what, label), 3)
 		end
 		if app and get_internal(value, "_epoch") ~= app._epoch then
 			error(("%s expects a live %s from the current App session"):format(
-				what, expected == "tree_item" and "TreeItem" or
-				(expected == "window" and "Window" or "widget")), 3)
+				what, label), 3)
 		end
 		if expected == "widget" then
 			if class.kind == "window" then
 				error(what .. " expects a widget, got a Window", 3)
 			elseif class.kind == "tree_item" then
 				error(("%s expects a widget, got a TreeItem"):format(what), 3)
+			elseif class.kind == "media_player" then
+				error(("%s expects a widget, got a MediaPlayer"):format(what), 3)
 			elseif class.kind ~= nil and class.kind ~= "widget" then
 				error(("%s expects a widget, got %s"):format(what, class.name), 3)
 			end
 		elseif expected == "tree_item" then
 			if class.kind ~= "tree_item" then
 				error(("%s expects a TreeItem, got %s"):format(what, class.name), 3)
+			end
+		elseif expected == "media_player" then
+			if class.kind ~= "media_player" then
+				error(("%s expects a MediaPlayer, got %s"):format(what, class.name), 3)
 			end
 		elseif class.kind ~= "window" then
 			error(("%s expects a Window, got %s"):format(what, class.name), 3)
@@ -280,7 +285,8 @@ local function convert_to(raw, kind, value, what, allow_nil, app)
 		return positive_integer(value, what) - 1
 	elseif kind == "id" then
 		return positive_integer(value, what)
-	elseif kind == "widget" or kind == "tree_item" or kind == "window" then
+	elseif kind == "widget" or kind == "tree_item" or kind == "window"
+			or kind == "media_player" then
 		if value == nil and allow_nil then
 			return raw.R_INVALID_ID
 		end
@@ -390,7 +396,7 @@ local function convert_from(raw, kind, value, what)
 		if number <= 0 then return nil end
 		return number
 	elseif kind == "widget" or kind == "tree_item" or kind == "tree_item_or_zero"
-			or kind == "window" then
+			or kind == "window" or kind == "media_player" then
 		return value
 	end
 	error(("unknown result kind %s for %s"):format(tostring(kind), what), 3)
@@ -414,9 +420,17 @@ local function convert_event(raw, app, kind, value, what)
 		return native_number(value, what, "callback")
 	elseif kind == "int" then
 		return native_integer(value, what, "callback")
-	elseif kind == "widget" or kind == "tree_item" or kind == "window" then
+	elseif kind == "widget" or kind == "tree_item" or kind == "window"
+			or kind == "media_player" then
 		if not app or not app.wrap then return nil end
-		return app:wrap(value)
+		local object = app:wrap(value)
+		if object and kind ~= "widget" then
+			local object_class = get_internal(object, "_class")
+			local wanted = kind == "tree_item" and "tree_item"
+				or kind == "window" and "window" or "media_player"
+			if object_class == nil or object_class.kind ~= wanted then return nil end
+		end
+		return object
 	elseif kind and kind:sub(1, 5) == "enum:" then
 		return native_enum_name(raw, kind:sub(6), value, what, "callback")
 	end
@@ -428,6 +442,9 @@ local function is_valid(raw, class, id)
 		return raw.Rwindow_is_valid(id) ~= 0
 	elseif class.kind == "tree_item" then
 		return raw.Rtree_item_is_valid ~= nil and raw.Rtree_item_is_valid(id) ~= 0
+	elseif class.kind == "media_player" then
+		return raw.Rmedia_player_is_valid ~= nil
+			and raw.Rmedia_player_is_valid(id) ~= 0
 	end
 	return raw.Rwidget_is_valid(id) ~= 0
 end
@@ -435,6 +452,8 @@ end
 local function is_handle_valid(raw, id)
 	return raw.Rwidget_is_valid(id) ~= 0 or raw.Rwindow_is_valid(id) ~= 0
 		or (raw.Rtree_item_is_valid ~= nil and raw.Rtree_item_is_valid(id) ~= 0)
+		or (raw.Rmedia_player_is_valid ~= nil
+			and raw.Rmedia_player_is_valid(id) ~= 0)
 end
 
 local function release_registry(app, id)
@@ -723,6 +742,18 @@ local function destroy_object(self, raw, fn)
 		prune_ids(app, ids)
 		return self
 	end
+	if class.kind == "media_player" then
+		if not is_valid(raw, class, id) then
+			set_internal(self, "_disposed", true)
+			if app._wrappers and app._wrappers[id] == self then app._wrappers[id] = nil end
+			return self
+		end
+		M.assert_ui_thread(app, class.name .. ":destroy")
+		fn(id)
+		if is_valid(raw, class, id) then return self end
+		prune_ids(app, { [id] = true })
+		return self
+	end
 	if not is_valid(raw, class, id) then
 		sweep_dead(app)
 		set_internal(self, "_disposed", true)
@@ -804,6 +835,15 @@ local POPUP_SNAPSHOT_FUNCTIONS = {
 	Rlabel_set_selectable = true,
 	Rlist_view_scroll_to_item = true,
 	Rmap_view_animate_to = true,
+	Rmedia_player_close = true,
+	Rmedia_player_load_file = true,
+	Rmedia_player_load_url = true,
+	Rmedia_player_pause = true,
+	Rmedia_player_play = true,
+	Rmedia_player_seek = true,
+	Rmedia_player_set_muted = true,
+	Rmedia_player_set_volume = true,
+	Rmedia_player_stop = true,
 	Rmenu_open = true,
 	Rmermaid_view_save_png = true,
 	Rnode_graph_clear = true,
@@ -1021,7 +1061,8 @@ local function compile_property(raw, name, class, spec)
 				local result = fn(id)
 				if convert_kind == "widget" or convert_kind == "tree_item"
 						or convert_kind == "tree_item_or_zero"
-						or convert_kind == "window" then
+						or convert_kind == "window"
+						or convert_kind == "media_player" then
 					if result == nil or result == 0 or result == raw.R_INVALID_ID then
 						return nil
 					end
@@ -1036,8 +1077,12 @@ local function compile_property(raw, name, class, spec)
 						return nil
 					elseif convert_kind == "window" and object_class.kind ~= "window" then
 						return nil
+					elseif convert_kind == "media_player"
+							and object_class.kind ~= "media_player" then
+						return nil
 					elseif convert_kind == "widget"
-							and (object_class.kind == "window" or object_class.kind == "tree_item") then
+							and (object_class.kind == "window" or object_class.kind == "tree_item"
+								or object_class.kind == "media_player") then
 						return nil
 					end
 					return object
@@ -1225,10 +1270,17 @@ local function compile_method(raw, class, name, spec)
 				end
 			end
 		end
-		if returns == "widget" then
+		if returns == "widget" or returns == "media_player" then
 			if result == nil or result == 0 or result == raw.R_INVALID_ID then return nil end
-			if app and app.wrap then return app:wrap(result) end
-			return nil
+			local object = app and app.wrap and app:wrap(result)
+			if not object then return nil end
+			if returns == "media_player" then
+				local object_class = get_internal(object, "_class")
+				if object_class == nil or object_class.kind ~= "media_player" then
+					return nil
+				end
+			end
+			return object
 		elseif return_kind then
 			return convert_from(raw, return_kind, result, what)
 		end
@@ -2222,6 +2274,9 @@ function M.wrap(app, id)
 			}
 			classes.TreeItem = class
 		end
+	elseif raw.Rmedia_player_is_valid and raw.Rmedia_player_is_valid(id) ~= 0 then
+		class = classes.MediaPlayer
+		if not class then return nil end
 	else
 		return nil
 	end
@@ -2229,6 +2284,7 @@ function M.wrap(app, id)
 	local object = M.new_object(app, id, class)
 	app._wrappers[id] = object
 	if class.kind ~= "window" and class.kind ~= "tree_item"
+			and class.kind ~= "media_player"
 			and raw.Rwidget_get_window then
 		local window = raw.Rwidget_get_window(id)
 		if window ~= nil and window ~= 0 and window ~= raw.R_INVALID_ID
