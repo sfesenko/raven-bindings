@@ -44,7 +44,7 @@ git -C "$src" -c core.autocrlf=false checkout -q --detach FETCH_HEAD
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     if ! cl_path=$(command -v cl 2>/dev/null); then
-      echo "install-luajit-tools.sh: MSVC cl.exe is not on PATH (run msvc-dev-cmd first)" >&2
+      echo "install-luajit-tools.sh: MSVC cl.exe is not on PATH (run setup-msvc-dev first)" >&2
       exit 1
     fi
     if ! command -v cygpath >/dev/null 2>&1; then
