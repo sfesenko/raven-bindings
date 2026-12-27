@@ -11,9 +11,7 @@
 #   RAVEN_LIBRARY           shared library for the dynamic build
 #   RAVEN_STATIC_PREFIX     installed static Raven prefix
 #
-# The static build installs the current Raven build into RAVEN_STATIC_PREFIX and
-# cleans the OCaml binding first: dune caches the pkg-config flags and does not
-# notice a change of PKG_CONFIG_PATH.
+# The static build installs the current Raven build into RAVEN_STATIC_PREFIX.
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -88,9 +86,7 @@ if [[ "$STATIC" == 1 ]]; then
     pkg_config_path="$pkg_config_path$(path_list_sep)$PKG_CONFIG_PATH"
   fi
   export PKG_CONFIG_PATH="$pkg_config_path"
-  # Dune caches the flags that the configure rule wrote and does not track
-  # PKG_CONFIG_PATH: only a clean build picks up a new static prefix.
-  (cd "$BINDING_DIR" && dune clean && dune build @install)
+  (cd "$BINDING_DIR" && dune build @install)
   if [[ ${#TEST[@]} -gt 0 ]]; then
     # the same regression tests, against the static implementation
     (cd "$BINDING_DIR" && RAVEN_STATIC_TESTS=1 dune runtest)

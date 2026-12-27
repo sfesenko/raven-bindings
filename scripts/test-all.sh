@@ -256,7 +256,6 @@ run_ocaml() {
         pkg_config_path="$pkg_config_path$(path_list_sep)$PKG_CONFIG_PATH"
       fi
       export PKG_CONFIG_PATH="$pkg_config_path"
-      dune clean
       env -u RAVEN_LIBRARY -u RAVEN_LIB_DIR RAVEN_STATIC_TESTS=1 dune runtest
     )
     "$ROOT/samples/ocaml/widget_factory/build.sh" --static --test

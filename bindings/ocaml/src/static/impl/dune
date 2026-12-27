@@ -69,6 +69,14 @@
 
 (rule
  (targets c_flags.sexp c_library_flags.sexp)
+ ; Remember the pkg-config environment: changing the static Raven prefix must
+ ; rerun configure even without `dune clean`.
+ (deps
+  (env_var PKG_CONFIG)
+  (env_var PKG_CONFIG_PATH)
+  (env_var PKG_CONFIG_LIBDIR)
+  (env_var PKG_CONFIG_SYSROOT_DIR)
+  (env_var PKG_CONFIG_ARGN))
  (action (run ./configure.exe)))
 
 (library

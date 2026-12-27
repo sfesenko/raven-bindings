@@ -76,7 +76,7 @@ if [[ "$STATIC" == 1 ]]; then
     pkg_config_path="$pkg_config_path$(path_list_sep)$PKG_CONFIG_PATH"
   fi
   export PKG_CONFIG_PATH="$pkg_config_path"
-  (cd "$BINDING_DIR" && dune clean && dune build @install)
+  (cd "$BINDING_DIR" && dune build @install)
   if [[ ${#TEST[@]} -gt 0 ]]; then
     (cd "$BINDING_DIR" && RAVEN_STATIC_TESTS=1 dune runtest)
   fi
