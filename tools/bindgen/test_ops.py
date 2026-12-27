@@ -416,7 +416,9 @@ class CheckResultsTest(unittest.TestCase):
         return [
             f"{name} ({os_name})"
             for name in names
-            for os_name in self.OSES
+            for os_name in (
+                ("ubuntu-24.04",) if name == "bindgen" else self.OSES
+            )
         ]
 
     def run_check(self, needs, jobs):
@@ -452,7 +454,7 @@ class CheckResultsTest(unittest.TestCase):
         )
         self.run_check(self.needs(outputs, overrides), jobs)
 
-    def test_bindgen_only_runs_bindgen_on_every_os(self):
+    def test_bindgen_only_runs_bindgen_on_linux(self):
         outputs = {key: "false" for key in self.all_outputs("false")}
         outputs["bindgen"] = "true"
         overrides = {"bindgen": "success"}
@@ -462,6 +464,17 @@ class CheckResultsTest(unittest.TestCase):
             + ["ci-ok"]
         )
         self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_unexpected_bindgen_leg_fails_when_selected(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["bindgen"] = "true"
+        overrides = {"bindgen": "success"}
+        jobs = (
+            ["changes", "bindgen (ubuntu-24.04)", "bindgen (windows-latest)",
+             "ci-ok"]
+        )
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs)
 
     def test_missing_suite_when_selected_fails(self):
         outputs = self.all_outputs("false")
@@ -583,6 +596,104 @@ class CheckResultsTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 self.check.fetch_jobs_from_api()
+
+
+class CheckOpamLocksTest(unittest.TestCase):
+    """Fixture tests for scripts/ci/check-opam-locks.sh's lock restore trap."""
+
+    def make_fixture(self, opam_body):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        ocaml = root / "bindings" / "ocaml"
+        ocaml.mkdir(parents=True)
+        script_dir = root / "scripts" / "ci"
+        script_dir.mkdir(parents=True)
+        target = script_dir / "check-opam-locks.sh"
+        shutil.copyfile(
+            Path(ROOT, "scripts", "ci", "check-opam-locks.sh"), target)
+        target.chmod(0o755)
+        for name in ("raven-gui", "raven-gui-static"):
+            opam = (
+                'opam-version: "2.0"\n'
+                f'name: "{name}"\n'
+                'version: "0.3.1"\n')
+            (ocaml / f"{name}.opam").write_text(opam, encoding="utf-8")
+            (ocaml / f"{name}.opam.locked").write_text(
+                opam + 'depends: [\n  "ocaml" {= "5.2.1"}\n]\n',
+                encoding="utf-8")
+        (root / ".gitignore").write_text("/bin/\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c",
+             "user.email=test@example.invalid", "commit", "-q", "-m", "fixture"],
+            cwd=root, check=True)
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        opam = bin_dir / "opam"
+        opam.write_text("#!/usr/bin/env bash\n" + opam_body, encoding="utf-8")
+        opam.chmod(0o755)
+        return root
+
+    def locks(self, root):
+        return {
+            path.name: path.read_text(encoding="utf-8")
+            for path in (root / "bindings" / "ocaml").glob("*.opam.locked")
+        }
+
+    def run_check(self, root):
+        env = dict(
+            os.environ,
+            PATH=f"{root / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}")
+        return subprocess.run(
+            [str(root / "scripts" / "ci" / "check-opam-locks.sh")],
+            cwd=root, env=env, text=True, capture_output=True)
+
+    def test_opam_failure_restores_lock_files(self):
+        root = self.make_fixture(
+            'echo "simulated lock failure" >&2\nexit 1\n')
+        expected = self.locks(root)
+        result = self.run_check(root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("simulated lock failure", result.stderr)
+        self.assertEqual(self.locks(root), expected)
+
+    def test_stale_locks_fail_and_restore_originals(self):
+        root = self.make_fixture("exit 0\n")
+        expected = self.locks(root)
+        result = self.run_check(root)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("checked-in opam lock files are stale", result.stderr)
+        self.assertEqual(self.locks(root), expected)
+
+    def test_matching_locks_pass_and_leave_worktree_clean(self):
+        root = self.make_fixture(
+            'for f in ./*.opam; do\n'
+            '  git show "HEAD:bindings/ocaml/${f#./}.locked" > "${f}.locked"\n'
+            'done\n'
+            'exit 0\n')
+        expected = self.locks(root)
+        result = self.run_check(root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.locks(root), expected)
+        status = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=root,
+            text=True, capture_output=True, check=True)
+        self.assertEqual(status.stdout, "")
+
+    def test_unexpected_new_lock_file_fails_and_is_removed(self):
+        root = self.make_fixture(
+            'for f in ./*.opam; do\n'
+            '  git show "HEAD:bindings/ocaml/${f#./}.locked" > "${f}.locked"\n'
+            'done\n'
+            'cp raven-gui.opam.locked raven-extra.opam.locked\n'
+            'exit 0\n')
+        expected = self.locks(root)
+        result = self.run_check(root)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("checked-in opam lock files are stale", result.stderr)
+        self.assertEqual(self.locks(root), expected)
 
 
 class PackagingDocsTest(unittest.TestCase):

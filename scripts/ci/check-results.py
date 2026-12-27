@@ -27,9 +27,15 @@ JOB_TRIGGERS = {
 }
 EXPECTED_JOBS = {"changes", *JOB_TRIGGERS}
 MATRIX_OSES = ("ubuntu-24.04", "windows-latest", "macos-latest")
+# Bindgen is platform-independent Python tooling; the remaining suites keep
+# the three-OS matrix.
+MATRIX_OSES_BY_JOB = {"bindgen": ("ubuntu-24.04",)}
 MATRIX_JOBS = set(JOB_TRIGGERS)
 MATRIX_LEGS = {
-    job: {f"{job} ({os_name})" for os_name in MATRIX_OSES}
+    job: {
+        f"{job} ({os_name})"
+        for os_name in MATRIX_OSES_BY_JOB.get(job, MATRIX_OSES)
+    }
     for job in MATRIX_JOBS
 }
 
@@ -40,7 +46,7 @@ def fail(message):
 
 
 def normalize_job_name(name):
-    """Strip matrix suffixes such as 'portability (windows-latest)'."""
+    """Strip matrix suffixes such as 'fsharp (windows-latest)'."""
     if not isinstance(name, str):
         return ""
     return name.split(" (", 1)[0].strip()

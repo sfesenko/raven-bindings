@@ -30,8 +30,9 @@ Run all suites with `scripts/test-all.sh --full`.
 - CI runs the full `--full` suite matrix on **Linux (`ubuntu-24.04` x64),
   Windows (`windows-latest` x64) and macOS (`macos-latest` arm64)**.
 - Each OS builds Raven shared + static once per revision and runs the same
-  bindgen, F#, OCaml, LuaJIT and C/Nim suites, including the OCaml static
-  build/tests and F# Native AOT static builds/tests.
+  F#, OCaml, LuaJIT and C/Nim suites, including the OCaml static build/tests
+  and F# Native AOT static builds/tests. The Python bindgen suite runs on
+  Linux.
 
 ## Layers and guarantees
 
