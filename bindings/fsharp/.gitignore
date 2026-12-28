@@ -1,2 +1,5 @@
 /bin/
 /obj/
+# staged by scripts/pack-fsharp.sh before dotnet pack
+/shared/
+/static/

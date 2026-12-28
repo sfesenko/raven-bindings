@@ -215,6 +215,36 @@ jobs:
             export RAVEN_STATIC_PREFIX="${GITHUB_WORKSPACE}/.ci/raven-static/msvc"
           fi
           scripts/test-all.sh --full --suite fsharp
+      - name: Stage Linux Raven prefixes for package
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          mkdir -p .ci/prefixes/linux-x64
+          cp -a .ci/raven-shared .ci/raven-static .ci/prefixes/linux-x64/
+      - name: Download macOS Raven prefixes for package
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/download-artifact@v8
+        with:
+          name: raven-prefixes-macos-latest
+          path: .ci/prefixes/osx-arm64
+      - name: Download Windows Raven prefixes for package
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/download-artifact@v8
+        with:
+          name: raven-prefixes-windows-latest
+          path: .ci/prefixes/win-x64
+      - name: Pack Raven.FSharp
+        if: matrix.os == 'ubuntu-24.04'
+        run: scripts/pack-fsharp.sh --prefixes .ci/prefixes --output bindings/fsharp/bin/Release
+      - name: Smoke test Raven.FSharp package
+        if: matrix.os == 'ubuntu-24.04'
+        run: scripts/test-fsharp-nupkg.sh bindings/fsharp/bin/Release
+      - name: Upload Raven.FSharp package
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/upload-artifact@v7
+        with:
+          name: raven-fsharp-nupkg
+          path: bindings/fsharp/bin/Release/Raven.FSharp.*.nupkg
+          if-no-files-found: error
 
   ocaml:
     name: ocaml (${{ matrix.os }})

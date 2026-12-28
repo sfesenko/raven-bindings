@@ -51,8 +51,8 @@ Static linking is Native AOT only; JIT cannot link `libraven.a`.
 [`Raven.FSharp.Static.targets`](../../../bindings/fsharp/Raven.FSharp.Static.targets),
 takes the archive from `RAVEN_STATIC_LIB` or `Raven/build-static` /
 `Raven/build`, and checks that no shared Raven library is present. Linux x64 is
-validated; macOS and Windows need their own AOT validation. Static archives
-are not part of the NuGet package.
+validated; macOS and Windows need their own AOT validation. The NuGet package
+ships its own static archives under `static/<rid>/`.
 
 Both shared and static builds run the same scenarios and checksums. CI runs
 the full suite with `scripts/test-all.sh --full`.

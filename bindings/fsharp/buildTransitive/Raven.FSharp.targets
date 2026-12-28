@@ -1,0 +1,50 @@
+<Project>
+  <!--
+    Auto-imported from the Raven.FSharp NuGet package. Static Native AOT
+    consumers set RavenStatic=true; the matching archive is selected from
+    static/$(RuntimeIdentifier)/ in the package unless RavenStaticLibrary is
+    set explicitly (for example to use a different toolchain or build). JIT
+    consumers get the matching shared library from shared/ beside the app.
+  -->
+  <PropertyGroup>
+    <_RavenPackageRid>$(RuntimeIdentifier)</_RavenPackageRid>
+    <_RavenPackageRid Condition="'$(_RavenPackageRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_RavenPackageRid>
+
+    <_RavenStaticLibraryName Condition="$([System.String]::Copy('$(_RavenPackageRid)').StartsWith('win'))">raven.lib</_RavenStaticLibraryName>
+    <_RavenStaticLibraryName Condition="'$(_RavenStaticLibraryName)' == ''">libraven.a</_RavenStaticLibraryName>
+
+    <_RavenSharedLibraryName Condition="$([System.String]::Copy('$(_RavenPackageRid)').StartsWith('win'))">raven.dll</_RavenSharedLibraryName>
+    <_RavenSharedLibraryName Condition="'$(_RavenSharedLibraryName)' == '' and $([System.String]::Copy('$(_RavenPackageRid)').StartsWith('osx'))">libraven.dylib</_RavenSharedLibraryName>
+    <_RavenSharedLibraryName Condition="'$(_RavenSharedLibraryName)' == ''">libraven.so</_RavenSharedLibraryName>
+
+    <_RavenSharedLibrary>$(MSBuildThisFileDirectory)../shared/$(_RavenPackageRid)/$(_RavenSharedLibraryName)</_RavenSharedLibrary>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RavenStatic)' == 'true' and '$(RavenStaticLibrary)' == '' and '$(RuntimeIdentifier)' != ''">
+    <RavenStaticLibrary>$(MSBuildThisFileDirectory)../static/$(RuntimeIdentifier)/$(_RavenStaticLibraryName)</RavenStaticLibrary>
+  </PropertyGroup>
+
+  <Target Name="RavenFSharpSharedCheck"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(RavenStatic)' != 'true' and '$(_RavenPackageRid)' != '' and !Exists('$(_RavenSharedLibrary)') and '$(RAVEN_LIBRARY)' == '' and '$(RAVEN_LIB_DIR)' == '' and '$(RavenSkipPackagedNativeCheck)' != 'true'">
+    <Error Text="Raven.FSharp package has no native library for '$(_RavenPackageRid)' (expected '$(_RavenSharedLibrary)'). Supported RIDs: linux-x64, osx-arm64, win-x64." />
+  </Target>
+
+  <Target Name="RavenFSharpCopyShared"
+          AfterTargets="Build"
+          Condition="'$(RavenStatic)' != 'true' and '$(RAVEN_LIBRARY)' == '' and '$(RAVEN_LIB_DIR)' == '' and Exists('$(_RavenSharedLibrary)')">
+    <Copy SourceFiles="$(_RavenSharedLibrary)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="RavenFSharpCopySharedToPublish"
+          AfterTargets="Publish"
+          Condition="'$(RavenStatic)' != 'true' and '$(RAVEN_LIBRARY)' == '' and '$(RAVEN_LIB_DIR)' == '' and Exists('$(_RavenSharedLibrary)')">
+    <Copy SourceFiles="$(_RavenSharedLibrary)"
+          DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)../Raven.FSharp.Static.targets" />
+</Project>

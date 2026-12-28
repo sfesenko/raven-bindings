@@ -12,6 +12,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- shared/win-x64/raven.dll is a native library, not a managed reference -->
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <IsAotCompatible>true</IsAotCompatible>
@@ -35,5 +37,14 @@
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="Raven.FSharp.Static.targets" Pack="true" PackagePath="\" />
+    <None Include="buildTransitive\Raven.FSharp.targets" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="shared\**\*" Pack="true" PackagePath="shared\" />
+    <None Include="static\**\*" Pack="true" PackagePath="static\" />
   </ItemGroup>
+
+  <Target Name="RavenFSharpPackCheck" BeforeTargets="GenerateNuspec" Condition="'$(IsPackable)' == 'true'">
+    <Error Condition="!Exists('shared/linux-x64/libraven.so') Or !Exists('shared/osx-arm64/libraven.dylib') Or !Exists('shared/win-x64/raven.dll') Or !Exists('static/linux-x64/libraven.a') Or !Exists('static/osx-arm64/libraven.a') Or !Exists('static/win-x64/raven.lib')"
+           Text="Raven.FSharp native libraries are not staged; run scripts/pack-fsharp.sh instead of dotnet pack." />
+  </Target>
 </Project>
