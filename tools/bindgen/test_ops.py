@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -396,8 +397,8 @@ class CheckResultsTest(unittest.TestCase):
 
     def needs(self, outputs, overrides=None):
         names = [
-            "changes", "bindgen", "raven", "fsharp", "ocaml", "luajit",
-            "c-nim",
+            "changes", "bindgen", "raven", "fsharp", "fsharp-package",
+            "ocaml", "luajit", "c-nim",
         ]
         needs = {name: {"result": "skipped", "outputs": {}}
                  for name in names}
@@ -412,19 +413,22 @@ class CheckResultsTest(unittest.TestCase):
             "ocaml": value, "luajit": value, "c_nim": value,
         }
 
-    def matrix_legs(self, *names):
+    def matrix_legs(self, *names, oses=None):
+        oses = self.OSES if oses is None else oses
         return [
             f"{name} ({os_name})"
             for name in names
             for os_name in (
-                ("ubuntu-24.04",) if name == "bindgen" else self.OSES
+                ("ubuntu-24.04",) if name == "bindgen" else oses
             )
         ]
 
-    def run_check(self, needs, jobs):
+    def run_check(self, needs, jobs, oses=None):
+        oses = self.OSES if oses is None else oses
         env = {
             "NEEDS_JSON": json.dumps(needs),
             "CI_WORKFLOW_JOBS_JSON": json.dumps(jobs),
+            "CI_OSES": json.dumps(list(oses)),
         }
         with mock.patch.dict(os.environ, env, clear=False):
             with contextlib.redirect_stdout(io.StringIO()), \
@@ -435,10 +439,11 @@ class CheckResultsTest(unittest.TestCase):
         outputs = self.all_outputs("true")
         names = ("bindgen", "raven", "fsharp", "ocaml", "luajit", "c-nim")
         overrides = {name: "success" for name in names}
+        overrides["fsharp-package"] = "success"
         jobs = (
             ["changes"]
             + self.matrix_legs(*names)
-            + ["ci-ok"]
+            + ["fsharp-package", "ci-ok"]
         )
         self.run_check(self.needs(outputs, overrides), jobs)
 
@@ -446,13 +451,141 @@ class CheckResultsTest(unittest.TestCase):
         outputs = {key: "false" for key in self.all_outputs("false")}
         outputs["fsharp"] = "true"
         outputs["build"] = "true"
-        overrides = {"raven": "success", "fsharp": "success"}
+        overrides = {
+            "raven": "success", "fsharp": "success",
+            "fsharp-package": "success",
+        }
         jobs = (
             ["changes"]
             + self.matrix_legs("raven", "fsharp")
-            + ["ci-ok"]
+            + ["fsharp-package", "ci-ok"]
         )
         self.run_check(self.needs(outputs, overrides), jobs)
+
+    def test_selected_oses_limit_expected_matrix_legs(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["fsharp"] = "true"
+        outputs["build"] = "true"
+        overrides = {
+            "raven": "success", "fsharp": "success",
+            "fsharp-package": "success",
+        }
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "fsharp",
+                               oses=("ubuntu-24.04",))
+            + ["fsharp-package", "ci-ok"]
+        )
+        self.run_check(self.needs(outputs, overrides), jobs,
+                       oses=("ubuntu-24.04",))
+
+    def test_non_linux_selection_uses_selected_legs(self):
+        outputs = self.all_outputs("true")
+        names = ("bindgen", "raven", "fsharp", "ocaml", "luajit", "c-nim")
+        overrides = {name: "success" for name in names}
+        overrides["fsharp-package"] = "success"
+        oses = ("windows-latest",)
+        jobs = (
+            ["changes"]
+            + self.matrix_legs(*names, oses=oses)
+            + ["fsharp-package", "ci-ok"]
+        )
+        self.run_check(self.needs(outputs, overrides), jobs, oses=oses)
+
+    def test_unselected_os_leg_fails(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["fsharp"] = "true"
+        outputs["build"] = "true"
+        overrides = {
+            "raven": "success", "fsharp": "success",
+            "fsharp-package": "success",
+        }
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "fsharp")
+            + ["fsharp-package", "ci-ok"]
+        )
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs,
+                           oses=("ubuntu-24.04",))
+
+    def test_missing_fsharp_package_when_selected_fails(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["fsharp"] = "true"
+        outputs["build"] = "true"
+        overrides = {"raven": "success", "fsharp": "success"}
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "fsharp",
+                               oses=("ubuntu-24.04",))
+            + ["ci-ok"]
+        )
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs,
+                           oses=("ubuntu-24.04",))
+
+    def test_skipped_fsharp_package_when_selected_fails(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["fsharp"] = "true"
+        outputs["build"] = "true"
+        overrides = {"raven": "success", "fsharp": "success"}
+        oses = ("ubuntu-24.04",)
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "fsharp", oses=oses)
+            + ["fsharp-package", "ci-ok"]
+        )
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs, oses=oses)
+
+    def test_failed_fsharp_package_fails(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["fsharp"] = "true"
+        outputs["build"] = "true"
+        overrides = {
+            "raven": "success", "fsharp": "success",
+            "fsharp-package": "failure",
+        }
+        oses = ("ubuntu-24.04",)
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "fsharp", oses=oses)
+            + ["fsharp-package", "ci-ok"]
+        )
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs, oses=oses)
+
+    def test_unexpected_fsharp_package_matrix_leg_fails(self):
+        outputs = {key: "false" for key in self.all_outputs("false")}
+        outputs["fsharp"] = "true"
+        outputs["build"] = "true"
+        overrides = {
+            "raven": "success", "fsharp": "success",
+            "fsharp-package": "success",
+        }
+        oses = ("ubuntu-24.04",)
+        jobs = (
+            ["changes"]
+            + self.matrix_legs("raven", "fsharp", oses=oses)
+            + ["fsharp-package", "fsharp-package (ubuntu-24.04)", "ci-ok"]
+        )
+        with self.assertRaises(SystemExit):
+            self.run_check(self.needs(outputs, overrides), jobs, oses=oses)
+
+    def test_bad_ci_oses_fails(self):
+        outputs = self.all_outputs("false")
+        jobs = ["changes", "ci-ok"]
+        for raw in ("not-json", '"ubuntu-24.04"', "[]", '[""]'):
+            with self.subTest(raw=raw):
+                with mock.patch.dict(os.environ, {"CI_OSES": raw}), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        self.check.selected_oses()
+        for oses in ([], ("ubuntu-24.04", "ubuntu-24.04"),
+                     ("ubuntu-22.04",)):
+            with self.subTest(oses=oses):
+                with self.assertRaises(SystemExit):
+                    self.run_check(self.needs(outputs), jobs, oses=oses)
 
     def test_bindgen_only_runs_bindgen_on_linux(self):
         outputs = {key: "false" for key in self.all_outputs("false")}
@@ -596,6 +729,204 @@ class CheckResultsTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 self.check.fetch_jobs_from_api()
+
+
+class SelectPlatformsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.select = load_script("ci/select-platforms.py")
+
+    def test_non_dispatch_defaults_to_linux(self):
+        self.assertEqual(self.select.select_oses("push", {}), ["ubuntu-24.04"])
+        self.assertEqual(
+            self.select.select_oses("pull_request", {"linux": "false"}),
+            ["ubuntu-24.04"])
+
+    def test_dispatch_selects_checked_platforms_in_order(self):
+        inputs = {"linux": "false", "windows": "true", "macos": "true"}
+        self.assertEqual(
+            self.select.select_oses("workflow_dispatch", inputs),
+            ["windows-latest", "macos-latest"])
+
+    def test_dispatch_requires_at_least_one_platform(self):
+        inputs = {"linux": "false", "windows": "false", "macos": "false"}
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                self.select.select_oses("workflow_dispatch", inputs)
+
+    def test_dispatch_rejects_invalid_boolean(self):
+        inputs = {"linux": "yes", "windows": "false", "macos": "false"}
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                self.select.select_oses("workflow_dispatch", inputs)
+
+    def test_dispatch_missing_inputs_fails(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                self.select.select_oses("workflow_dispatch", {})
+
+    def test_ocaml_matrix_includes_opam_roots(self):
+        self.assertEqual(
+            self.select.ocaml_matrix(
+                ["ubuntu-24.04", "windows-latest", "macos-latest"]),
+            {"include": [
+                {"os": "ubuntu-24.04", "opam_root": "~/.opam"},
+                {"os": "windows-latest", "opam_root": "C:/.opam"},
+                {"os": "macos-latest", "opam_root": "~/.opam"},
+            ]})
+
+    def test_main_writes_github_outputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "output"
+            env = {
+                "EVENT_NAME": "workflow_dispatch",
+                "INPUT_LINUX": "true",
+                "INPUT_WINDOWS": "false",
+                "INPUT_MACOS": "true",
+                "GITHUB_OUTPUT": str(output),
+            }
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.select.main()
+            lines = dict(line.split("=", 1)
+                         for line in output.read_text().splitlines())
+        self.assertEqual(json.loads(lines["ci_oses"]),
+                         ["ubuntu-24.04", "macos-latest"])
+        self.assertEqual(json.loads(lines["ocaml_matrix"]), {
+            "include": [
+                {"os": "ubuntu-24.04", "opam_root": "~/.opam"},
+                {"os": "macos-latest", "opam_root": "~/.opam"},
+            ]})
+
+
+class PackFSharpTest(unittest.TestCase):
+    LAYOUTS = {
+        "linux-x64": (
+            "raven-shared/lib/libraven.so",
+            "raven-static/lib/libraven.a",
+        ),
+        "osx-arm64": (
+            "raven-shared/lib/libraven.dylib",
+            "raven-static/lib/libraven.a",
+        ),
+        "win-x64": (
+            "raven-shared/bin/raven.dll",
+            "raven-static/msvc/lib/raven.lib",
+        ),
+    }
+    FAKE_DOTNET = """#!/usr/bin/env python3
+import pathlib
+import sys
+import zipfile
+
+args = sys.argv[1:]
+if not args or args[0] != "pack":
+    raise SystemExit(f"unexpected dotnet args: {args}")
+project = pathlib.Path(args[1]).resolve().parent
+output = pathlib.Path(args[args.index("--output") + 1])
+text = (project / "Raven.FSharp.fsproj").read_text(encoding="utf-8")
+version = text.split("<Version>")[1].split("</Version>")[0]
+package = output / f"Raven.FSharp.{version}.nupkg"
+output.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(package, "w") as archive:
+    archive.writestr("buildTransitive/Raven.FSharp.targets", "")
+    archive.writestr("Raven.FSharp.Static.targets", "")
+    for folder in ("shared", "static"):
+        base = project / folder
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob("*")):
+            if path.is_symlink():
+                raise SystemExit(f"staged file is a symlink: {path}")
+            if path.is_file():
+                rel = path.relative_to(base).as_posix()
+                archive.write(path, f"{folder}/{rel}")
+"""
+
+    def make_fixture(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        scripts = root / "scripts"
+        scripts.mkdir(parents=True)
+        script = scripts / "pack-fsharp.sh"
+        shutil.copyfile(Path(ROOT) / "scripts" / "pack-fsharp.sh", script)
+        script.chmod(0o755)
+        fsproj_dir = root / "bindings" / "fsharp"
+        fsproj_dir.mkdir(parents=True)
+        (fsproj_dir / "Raven.FSharp.fsproj").write_text(
+            "<Project>\n  <PropertyGroup>\n    <Version>1.2.3</Version>\n"
+            "  </PropertyGroup>\n</Project>\n",
+            encoding="utf-8")
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        dotnet = bin_dir / "dotnet"
+        dotnet.write_text(self.FAKE_DOTNET, encoding="utf-8")
+        dotnet.chmod(0o755)
+        prefixes = root / "prefixes"
+        prefixes.mkdir()
+        output = root / "out"
+        return root, script, bin_dir, prefixes, output
+
+    def add_lib(self, prefixes, rid, kind, content=None):
+        shared_rel, static_rel = self.LAYOUTS[rid]
+        rel = shared_rel if kind == "shared" else static_rel
+        path = prefixes / rid / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(
+            content if content is not None else f"{rid}-{kind}".encode())
+        return path
+
+    def run_pack(self, root, script, bin_dir, prefixes, output):
+        env = os.environ.copy()
+        env["PATH"] = os.pathsep.join(
+            [str(bin_dir), env.get("PATH", "")])
+        return subprocess.run(
+            [str(script), "--prefixes", str(prefixes),
+             "--output", str(output)],
+            cwd=root, env=env, text=True, capture_output=True)
+
+    def test_single_rid_package_dereferences_shared_symlink(self):
+        root, script, bin_dir, prefixes, output = self.make_fixture()
+        lib_dir = prefixes / "linux-x64" / "raven-shared" / "lib"
+        lib_dir.mkdir(parents=True)
+        target = lib_dir / "libraven.so.0.3.1"
+        target.write_bytes(b"linux-shared")
+        (lib_dir / "libraven.so").symlink_to(target.name)
+        self.add_lib(prefixes, "linux-x64", "static", b"linux-static")
+        result = self.run_pack(root, script, bin_dir, prefixes, output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with zipfile.ZipFile(output / "Raven.FSharp.1.2.3.nupkg") as package:
+            self.assertEqual(
+                package.read("shared/linux-x64/libraven.so"),
+                b"linux-shared")
+            self.assertEqual(
+                package.read("static/linux-x64/libraven.a"),
+                b"linux-static")
+            names = set(package.namelist())
+        self.assertEqual(names, {
+            "buildTransitive/Raven.FSharp.targets",
+            "Raven.FSharp.Static.targets",
+            "shared/linux-x64/libraven.so",
+            "static/linux-x64/libraven.a",
+        })
+
+    def test_subset_package_contains_only_built_rids(self):
+        root, script, bin_dir, prefixes, output = self.make_fixture()
+        for rid in ("osx-arm64", "win-x64"):
+            self.add_lib(prefixes, rid, "shared")
+            self.add_lib(prefixes, rid, "static")
+        result = self.run_pack(root, script, bin_dir, prefixes, output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with zipfile.ZipFile(output / "Raven.FSharp.1.2.3.nupkg") as package:
+            names = set(package.namelist())
+        self.assertEqual(names, {
+            "buildTransitive/Raven.FSharp.targets",
+            "Raven.FSharp.Static.targets",
+            "shared/osx-arm64/libraven.dylib",
+            "static/osx-arm64/libraven.a",
+            "shared/win-x64/raven.dll",
+            "static/win-x64/raven.lib",
+        })
 
 
 class CheckOpamLocksTest(unittest.TestCase):

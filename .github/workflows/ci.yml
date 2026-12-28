@@ -5,6 +5,19 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      linux:
+        description: 'Ubuntu 24.04'
+        type: boolean
+        default: true
+      windows:
+        description: 'Windows latest'
+        type: boolean
+        default: false
+      macos:
+        description: 'macOS latest'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,11 +48,21 @@ jobs:
       ocaml: ${{ steps.filter.outputs.ocaml }}
       luajit: ${{ steps.filter.outputs.luajit }}
       c_nim: ${{ steps.filter.outputs.c_nim }}
+      ci_oses: ${{ steps.platforms.outputs.ci_oses }}
+      ocaml_matrix: ${{ steps.platforms.outputs.ocaml_matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Select build platforms
+        id: platforms
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_LINUX: ${{ inputs.linux }}
+          INPUT_WINDOWS: ${{ inputs.windows }}
+          INPUT_MACOS: ${{ inputs.macos }}
+        run: python3 scripts/ci/select-platforms.py
       - name: Detect changed suites
         id: filter
         env:
@@ -71,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.ci_oses) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -136,7 +159,7 @@ jobs:
         uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
-          name: raven-prefixes-${{ matrix.os }}
+          name: raven-libs-${{ matrix.os }}
           path: |
             .ci/raven-shared
             .ci/raven-static
@@ -161,7 +184,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.ci_oses) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -184,7 +207,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v8
         with:
-          name: raven-prefixes-${{ matrix.os }}
+          name: raven-libs-${{ matrix.os }}
           path: .ci
       - name: Install F# dependencies
         if: runner.os == 'Linux'
@@ -215,31 +238,53 @@ jobs:
             export RAVEN_STATIC_PREFIX="${GITHUB_WORKSPACE}/.ci/raven-static/msvc"
           fi
           scripts/test-all.sh --full --suite fsharp
-      - name: Stage Linux Raven prefixes for package
-        if: matrix.os == 'ubuntu-24.04'
+
+  fsharp-package:
+    needs: [changes, raven, fsharp]
+    if: needs.changes.outputs.fsharp == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+          check-latest: false
+          skip-lts-prepass: true
+      - name: Install F# smoke test dependencies
+        if: contains(fromJSON(needs.changes.outputs.ci_oses), 'ubuntu-24.04')
         run: |
-          mkdir -p .ci/prefixes/linux-x64
-          cp -a .ci/raven-shared .ci/raven-static .ci/prefixes/linux-x64/
-      - name: Download macOS Raven prefixes for package
-        if: matrix.os == 'ubuntu-24.04'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            zlib1g-dev \
+            libx11-dev
+      - name: Download Linux Raven prefixes
+        if: contains(fromJSON(needs.changes.outputs.ci_oses), 'ubuntu-24.04')
         uses: actions/download-artifact@v8
         with:
-          name: raven-prefixes-macos-latest
+          name: raven-libs-ubuntu-24.04
+          path: .ci/prefixes/linux-x64
+      - name: Download macOS Raven prefixes
+        if: contains(fromJSON(needs.changes.outputs.ci_oses), 'macos-latest')
+        uses: actions/download-artifact@v8
+        with:
+          name: raven-libs-macos-latest
           path: .ci/prefixes/osx-arm64
-      - name: Download Windows Raven prefixes for package
-        if: matrix.os == 'ubuntu-24.04'
+      - name: Download Windows Raven prefixes
+        if: contains(fromJSON(needs.changes.outputs.ci_oses), 'windows-latest')
         uses: actions/download-artifact@v8
         with:
-          name: raven-prefixes-windows-latest
+          name: raven-libs-windows-latest
           path: .ci/prefixes/win-x64
       - name: Pack Raven.FSharp
-        if: matrix.os == 'ubuntu-24.04'
         run: scripts/pack-fsharp.sh --prefixes .ci/prefixes --output bindings/fsharp/bin/Release
       - name: Smoke test Raven.FSharp package
-        if: matrix.os == 'ubuntu-24.04'
+        if: contains(fromJSON(needs.changes.outputs.ci_oses), 'ubuntu-24.04')
         run: scripts/test-fsharp-nupkg.sh bindings/fsharp/bin/Release
       - name: Upload Raven.FSharp package
-        if: matrix.os == 'ubuntu-24.04'
         uses: actions/upload-artifact@v7
         with:
           name: raven-fsharp-nupkg
@@ -252,14 +297,7 @@ jobs:
     if: needs.changes.outputs.ocaml == 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            opam_root: ~/.opam
-          - os: windows-latest
-            opam_root: C:/.opam
-          - os: macos-latest
-            opam_root: ~/.opam
+      matrix: ${{ fromJSON(needs.changes.outputs.ocaml_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -284,7 +322,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v8
         with:
-          name: raven-prefixes-${{ matrix.os }}
+          name: raven-libs-${{ matrix.os }}
           path: .ci
       - name: Install OCaml dependencies
         if: runner.os == 'Linux'
@@ -364,7 +402,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.ci_oses) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -387,7 +425,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v8
         with:
-          name: raven-prefixes-${{ matrix.os }}
+          name: raven-libs-${{ matrix.os }}
           path: .ci
       - name: Install LuaJIT dependencies
         if: runner.os == 'Linux'
@@ -441,7 +479,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.ci_oses) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -465,7 +503,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v8
         with:
-          name: raven-prefixes-${{ matrix.os }}
+          name: raven-libs-${{ matrix.os }}
           path: .ci
       - name: Configure Windows C toolchain
         if: runner.os == 'Windows'
@@ -488,7 +526,7 @@ jobs:
   ci-ok:
     # Require this check in branch protection: a failed changes or raven job
     # skips the suite jobs, and skipped jobs report success.
-    needs: [changes, bindgen, raven, fsharp, ocaml, luajit, c-nim]
+    needs: [changes, bindgen, raven, fsharp, fsharp-package, ocaml, luajit, c-nim]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -499,5 +537,6 @@ jobs:
       - name: Check job results
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          CI_OSES: ${{ needs.changes.outputs.ci_oses }}
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/check-results.py

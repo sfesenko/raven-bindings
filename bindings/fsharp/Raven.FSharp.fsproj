@@ -43,8 +43,25 @@
     <None Include="static\**\*" Pack="true" PackagePath="static\" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <_RavenLinuxShared Condition="Exists('$(MSBuildThisFileDirectory)shared/linux-x64/libraven.so')">true</_RavenLinuxShared>
+    <_RavenLinuxStatic Condition="Exists('$(MSBuildThisFileDirectory)static/linux-x64/libraven.a')">true</_RavenLinuxStatic>
+    <_RavenMacShared Condition="Exists('$(MSBuildThisFileDirectory)shared/osx-arm64/libraven.dylib')">true</_RavenMacShared>
+    <_RavenMacStatic Condition="Exists('$(MSBuildThisFileDirectory)static/osx-arm64/libraven.a')">true</_RavenMacStatic>
+    <_RavenWinShared Condition="Exists('$(MSBuildThisFileDirectory)shared/win-x64/raven.dll')">true</_RavenWinShared>
+    <_RavenWinStatic Condition="Exists('$(MSBuildThisFileDirectory)static/win-x64/raven.lib')">true</_RavenWinStatic>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <_RavenAnyStaged Condition="'$(_RavenLinuxShared)' == 'true' And '$(_RavenLinuxStatic)' == 'true'">true</_RavenAnyStaged>
+    <_RavenAnyStaged Condition="'$(_RavenMacShared)' == 'true' And '$(_RavenMacStatic)' == 'true'">true</_RavenAnyStaged>
+    <_RavenAnyStaged Condition="'$(_RavenWinShared)' == 'true' And '$(_RavenWinStatic)' == 'true'">true</_RavenAnyStaged>
+  </PropertyGroup>
+
   <Target Name="RavenFSharpPackCheck" BeforeTargets="GenerateNuspec" Condition="'$(IsPackable)' == 'true'">
-    <Error Condition="!Exists('shared/linux-x64/libraven.so') Or !Exists('shared/osx-arm64/libraven.dylib') Or !Exists('shared/win-x64/raven.dll') Or !Exists('static/linux-x64/libraven.a') Or !Exists('static/osx-arm64/libraven.a') Or !Exists('static/win-x64/raven.lib')"
+    <Error Condition="'$(_RavenLinuxShared)' != '$(_RavenLinuxStatic)' Or '$(_RavenMacShared)' != '$(_RavenMacStatic)' Or '$(_RavenWinShared)' != '$(_RavenWinStatic)'"
+           Text="Raven.FSharp native libraries are only partially staged; run scripts/pack-fsharp.sh instead of dotnet pack." />
+    <Error Condition="'$(_RavenAnyStaged)' != 'true'"
            Text="Raven.FSharp native libraries are not staged; run scripts/pack-fsharp.sh instead of dotnet pack." />
   </Target>
 </Project>

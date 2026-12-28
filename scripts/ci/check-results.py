@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Check that ci-ok's job results match what change detection selected.
 
-The workflow passes the whole `needs` context as JSON in NEEDS_JSON and lists
-the workflow's jobs through the GitHub Actions jobs API using the run id and
-repository (or `CI_WORKFLOW_JOBS_JSON` for local/fixture runs). The workflow's
-job list is compared against the jobs this gate knows, so a job that never
-made it into ci-ok.needs fails the gate instead of being ignored. Reads stdin
-when NEEDS_JSON is unset, which makes the check runnable locally against a
-captured or hand-written fixture.
+The workflow passes the whole `needs` context as JSON in NEEDS_JSON and the
+selected runner OS labels as a JSON list in CI_OSES, and lists the workflow's
+jobs through the GitHub Actions jobs API using the run id and repository (or
+`CI_WORKFLOW_JOBS_JSON` for local/fixture runs). The workflow's job list is
+compared against the jobs this gate knows, so a job that never made it into
+ci-ok.needs fails the gate instead of being ignored. Reads stdin when
+NEEDS_JSON is unset, which makes the check runnable locally against a captured
+or hand-written fixture; CI_OSES must always be set.
 """
 
 import json
@@ -21,23 +22,36 @@ JOB_TRIGGERS = {
     "bindgen": ("bindgen",),
     "raven": ("build",),
     "fsharp": ("fsharp",),
+    "fsharp-package": ("fsharp",),
     "ocaml": ("ocaml",),
     "luajit": ("luajit",),
     "c-nim": ("c_nim",),
 }
 EXPECTED_JOBS = {"changes", *JOB_TRIGGERS}
-MATRIX_OSES = ("ubuntu-24.04", "windows-latest", "macos-latest")
-# Bindgen is platform-independent Python tooling; the remaining suites keep
-# the three-OS matrix.
+MATRIX_JOBS = {"bindgen", "raven", "fsharp", "ocaml", "luajit", "c-nim"}
+# Bindgen is platform-independent Python tooling; the remaining matrix jobs
+# run on the platforms selected in CI_OSES. fsharp-package is a single job.
 MATRIX_OSES_BY_JOB = {"bindgen": ("ubuntu-24.04",)}
-MATRIX_JOBS = set(JOB_TRIGGERS)
-MATRIX_LEGS = {
-    job: {
-        f"{job} ({os_name})"
-        for os_name in MATRIX_OSES_BY_JOB.get(job, MATRIX_OSES)
-    }
-    for job in MATRIX_JOBS
-}
+VALID_OSES = {"ubuntu-24.04", "windows-latest", "macos-latest"}
+
+
+def selected_oses():
+    raw = os.environ.get("CI_OSES")
+    if not raw:
+        fail("CI_OSES is not set")
+    try:
+        oses = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        fail(f"invalid CI_OSES JSON: {exc}")
+    if (not isinstance(oses, list) or not oses
+            or not all(isinstance(name, str) and name for name in oses)):
+        fail("CI_OSES must be a non-empty JSON list of OS names")
+    if len(set(oses)) != len(oses):
+        fail("CI_OSES must not contain duplicates")
+    unknown = sorted(set(oses) - VALID_OSES)
+    if unknown:
+        fail(f"CI_OSES contains unknown OS names: {unknown}")
+    return tuple(oses)
 
 
 def fail(message):
@@ -49,7 +63,9 @@ def normalize_job_name(name):
     """Strip matrix suffixes such as 'fsharp (windows-latest)'."""
     if not isinstance(name, str):
         return ""
-    return name.split(" (", 1)[0].strip()
+    name = name.strip()
+    base = name.split(" (", 1)[0].strip()
+    return base if base in MATRIX_JOBS else name
 
 
 def load_needs():
@@ -146,6 +162,15 @@ def main():
     if changes.get("result") != "success":
         fail(f"change detection did not succeed: {changes.get('result')}")
 
+    oses = selected_oses()
+    matrix_legs = {
+        job: {
+            f"{job} ({os_name})"
+            for os_name in MATRIX_OSES_BY_JOB.get(job, oses)
+        }
+        for job in MATRIX_JOBS
+    }
+
     outputs = changes.get("outputs", {})
     for job, trigger_outputs in JOB_TRIGGERS.items():
         selected = []
@@ -155,8 +180,8 @@ def main():
                 fail(f"no expected result for {job}: {expected!r}")
             selected.append(expected == "true")
         expected_run = any(selected)
-        if expected_run and job in MATRIX_LEGS:
-            expected_legs = MATRIX_LEGS[job]
+        if expected_run and job in MATRIX_JOBS:
+            expected_legs = matrix_legs[job]
             missing_legs = expected_legs - raw_jobs
             extra_legs = {
                 name for name in raw_jobs
@@ -167,6 +192,8 @@ def main():
                     f"{job} has wrong workflow legs: "
                     f"missing {sorted(missing_legs)}, extra {sorted(extra_legs)}"
                 )
+        if expected_run and job not in jobs:
+            fail(f"{job} is missing from the workflow jobs")
         actual = needs[job].get("result")
         if expected_run and actual != "success":
             fail(f"{job} was expected to run but was {actual}")

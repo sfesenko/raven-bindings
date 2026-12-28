@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Build Raven.FSharp.nupkg with the per-platform native libraries.
+# Build Raven.FSharp.nupkg with the native libraries that are available.
 #
 #   ./pack-fsharp.sh --prefixes <dir> [--output <dir>]
 #
-# <dir> holds the Raven install prefixes from the build matrix:
+# <dir> holds Raven install prefixes for any non-empty subset of:
 #   linux-x64/raven-shared/lib/libraven.so
 #   linux-x64/raven-static/lib/libraven.a
 #   osx-arm64/raven-shared/lib/libraven.dylib
 #   osx-arm64/raven-static/lib/libraven.a
 #   win-x64/raven-shared/bin/raven.dll
 #   win-x64/raven-static/msvc/lib/raven.lib
+#
+# Every present platform must have both its shared and static library; absent
+# platforms are omitted from the package.
 #
 # Shared libraries go to shared/<rid>/ (copied beside the app by
 # buildTransitive/Raven.FSharp.targets; JIT builds). Static archives go to
@@ -22,7 +25,7 @@ PREFIXES="$ROOT/.ci/prefixes"
 OUTPUT="$FSPROJ_DIR/bin/Release"
 
 usage() {
-  sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while (($#)); do
@@ -76,28 +79,60 @@ cleanup
 
 copy_lib() {
   local src=$1 dest=$2
-  if [[ ! -f "$src" ]]; then
-    echo "pack-fsharp.sh: missing native library: $src" >&2
-    exit 1
-  fi
   mkdir -p "$(dirname -- "$dest")"
   # -L: the shared-library install prefixes use version symlinks on Unix.
   cp -L -- "$src" "$dest"
   chmod 644 -- "$dest"
 }
 
-copy_lib "$PREFIXES/linux-x64/raven-shared/lib/libraven.so" \
-  "$STAGE_SHARED/linux-x64/libraven.so"
-copy_lib "$PREFIXES/linux-x64/raven-static/lib/libraven.a" \
-  "$STAGE_STATIC/linux-x64/libraven.a"
-copy_lib "$PREFIXES/osx-arm64/raven-shared/lib/libraven.dylib" \
-  "$STAGE_SHARED/osx-arm64/libraven.dylib"
-copy_lib "$PREFIXES/osx-arm64/raven-static/lib/libraven.a" \
-  "$STAGE_STATIC/osx-arm64/libraven.a"
-copy_lib "$PREFIXES/win-x64/raven-shared/bin/raven.dll" \
-  "$STAGE_SHARED/win-x64/raven.dll"
-copy_lib "$PREFIXES/win-x64/raven-static/msvc/lib/raven.lib" \
-  "$STAGE_STATIC/win-x64/raven.lib"
+set_rid_layout() {
+  case "$1" in
+    linux-x64)
+      SHARED_SRC=raven-shared/lib/libraven.so
+      STATIC_SRC=raven-static/lib/libraven.a
+      SHARED_NAME=libraven.so
+      STATIC_NAME=libraven.a
+      ;;
+    osx-arm64)
+      SHARED_SRC=raven-shared/lib/libraven.dylib
+      STATIC_SRC=raven-static/lib/libraven.a
+      SHARED_NAME=libraven.dylib
+      STATIC_NAME=libraven.a
+      ;;
+    win-x64)
+      SHARED_SRC=raven-shared/bin/raven.dll
+      STATIC_SRC=raven-static/msvc/lib/raven.lib
+      SHARED_NAME=raven.dll
+      STATIC_NAME=raven.lib
+      ;;
+    *)
+      echo "pack-fsharp.sh: unknown RID: $1" >&2
+      exit 1
+      ;;
+  esac
+}
+
+staged_rids=()
+for rid in linux-x64 osx-arm64 win-x64; do
+  if [[ ! -d "$PREFIXES/$rid" ]]; then
+    continue
+  fi
+  set_rid_layout "$rid"
+  shared_src="$PREFIXES/$rid/$SHARED_SRC"
+  static_src="$PREFIXES/$rid/$STATIC_SRC"
+  if [[ ! -f "$shared_src" || ! -f "$static_src" ]]; then
+    echo "pack-fsharp.sh: incomplete prefix for $rid: expected $shared_src and $static_src" >&2
+    exit 1
+  fi
+  copy_lib "$shared_src" "$STAGE_SHARED/$rid/$SHARED_NAME"
+  copy_lib "$static_src" "$STAGE_STATIC/$rid/$STATIC_NAME"
+  staged_rids+=("$rid")
+done
+
+if ((${#staged_rids[@]} == 0)); then
+  echo "pack-fsharp.sh: no Raven prefixes found in $PREFIXES" >&2
+  exit 1
+fi
 
 package="$OUTPUT/Raven.FSharp.$VERSION.nupkg"
 rm -f -- "$package"
@@ -111,20 +146,25 @@ if [[ ! -f "$package" ]]; then
   exit 1
 fi
 
-python3 - "$package" <<'PY'
+python3 - "$package" "${staged_rids[@]}" <<'PY'
 import sys
 import zipfile
+
+rid_files = {
+    "linux-x64": ("libraven.so", "libraven.a"),
+    "osx-arm64": ("libraven.dylib", "libraven.a"),
+    "win-x64": ("raven.dll", "raven.lib"),
+}
 
 expected = {
     "buildTransitive/Raven.FSharp.targets",
     "Raven.FSharp.Static.targets",
-    "shared/linux-x64/libraven.so",
-    "shared/osx-arm64/libraven.dylib",
-    "shared/win-x64/raven.dll",
-    "static/linux-x64/libraven.a",
-    "static/osx-arm64/libraven.a",
-    "static/win-x64/raven.lib",
 }
+for rid in sys.argv[2:]:
+    shared, static = rid_files[rid]
+    expected.add(f"shared/{rid}/{shared}")
+    expected.add(f"static/{rid}/{static}")
+
 with zipfile.ZipFile(sys.argv[1]) as package:
     names = set(package.namelist())
 missing = sorted(expected - names)

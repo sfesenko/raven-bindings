@@ -27,7 +27,7 @@
   <Target Name="RavenFSharpSharedCheck"
           BeforeTargets="BeforeBuild"
           Condition="'$(RavenStatic)' != 'true' and '$(_RavenPackageRid)' != '' and !Exists('$(_RavenSharedLibrary)') and '$(RAVEN_LIBRARY)' == '' and '$(RAVEN_LIB_DIR)' == '' and '$(RavenSkipPackagedNativeCheck)' != 'true'">
-    <Error Text="Raven.FSharp package has no native library for '$(_RavenPackageRid)' (expected '$(_RavenSharedLibrary)'). Supported RIDs: linux-x64, osx-arm64, win-x64." />
+    <Error Text="Raven.FSharp package has no native library for '$(_RavenPackageRid)' (expected '$(_RavenSharedLibrary)')." />
   </Target>
 
   <Target Name="RavenFSharpCopyShared"

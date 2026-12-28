@@ -98,7 +98,7 @@ With the NuGet package, set:
 <RavenStatic>true</RavenStatic>
 ```
 
-The package supplies shared and static libraries for `linux-x64`, `osx-arm64` and `win-x64` (static `raven.lib` is MSVC); `buildTransitive/Raven.FSharp.targets` selects the matching static archive. Override with `RavenStaticLibrary` when needed.
+The package contains shared and static libraries for the platforms it was packed with (`linux-x64`, `osx-arm64`, `win-x64`; static `raven.lib` is MSVC); `buildTransitive/Raven.FSharp.targets` selects the matching static archive. Override with `RavenStaticLibrary` when needed.
 
 Source checkout:
 
@@ -166,7 +166,7 @@ processed. `samples/fsharp/counter_elmish` is the complete sample.
 scripts/pack-fsharp.sh --prefixes <dir> --output bindings/fsharp/bin/Release
 ```
 
-CI assembles `Raven.FSharp.nupkg` with native libraries and attaches it as the `raven-fsharp-nupkg` artifact.
+CI assembles `Raven.FSharp.nupkg` with native libraries and attaches it as the `raven-fsharp-nupkg` artifact. Push/PR runs pack `linux-x64`; run the CI workflow manually with the `windows`/`macos` inputs checked to include those platforms.
 
 `Raven.FSharp.Elmish` is built separately from `bindings/fsharp-elmish`.
 
