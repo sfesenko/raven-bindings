@@ -1,3 +1,9 @@
+# Full --full suite: Linux (ubuntu-24.04 x64) on pushes/PRs; manual
+# workflow_dispatch can also enable Windows (windows-latest x64) and macOS
+# (macos-latest arm64). Each selected OS builds Raven shared + static once per
+# revision and runs the F#, OCaml, LuaJIT and C/Nim suites, including OCaml
+# static tests and F# Native AOT static builds/tests; the Python bindgen suite
+# runs on Linux. The F# NuGet package contains libraries for selected platforms.
 name: ci
 
 on:

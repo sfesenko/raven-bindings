@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Bump the Raven submodule and all binding package metadata transactionally.
 
+All package metadata (the OCaml opam/dune files, both F# package projects, the
+LuaJIT rockspec and the README bindings version line) tracks the Raven
+submodule version.
+
 Usage:
   scripts/bump_raven.py <origin-ref> [--dry-run]
 

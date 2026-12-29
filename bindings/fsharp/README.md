@@ -11,6 +11,11 @@ F# bindings for Raven:
 - NuGet package (`Raven.FSharp`) or a matching native Raven library built with CMake.
 - Native AOT publishing needs a `RuntimeIdentifier`.
 
+The binding is generated from Raven's headers and shares their ABI version.
+`Core.getVersion()` returns the loaded native version. Unlike the OCaml and
+LuaJIT loaders, the F# binding does not negotiate `Rget_version()` at load
+time; match the native library to the package version.
+
 ## Loading
 
 `Raven.Raw` resolves `libraven` in order:
@@ -181,6 +186,13 @@ scripts/test-all.sh --full --suite fsharp
 ```
 
 ## Raw API
+
+`Raven.Raw` is the C API itself: raw `Rid` handles, C pointers and structures,
+callbacks and 0-based indices where C uses them. It performs no session,
+handle, ownership, UI-thread or callback-exception checks; callers must keep
+handles and callbacks alive, follow C's ownership rules and call from a valid
+Raven session. Raw structs and callback signatures are layout- and ABI-coupled
+to the matching Raven headers.
 
 ```fsharp
 open Raven.Raw
