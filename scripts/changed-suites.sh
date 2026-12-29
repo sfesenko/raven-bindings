@@ -9,22 +9,32 @@
 # Writes booleans to GITHUB_OUTPUT (or stdout when it is not set):
 # bindgen, build, fsharp, ocaml, luajit, c_nim.
 #
-# A missing, zero or unknown base compares against the empty tree, so every
-# suite runs instead of silently skipping. A valid base that is not an
-# ancestor is still diffed directly, which lists every differing path.
+# A missing, zero or unknown base on a non-default branch (e.g. PUSH_BEFORE_SHA
+# on a newly created branch) compares content against the default branch, so a
+# branch with the same content as master is a no-op. A missing, zero or unknown
+# base on the default branch, and any workflow_dispatch, has no branch
+# difference to compare, so every suite runs. Diffs are between trees, not
+# commits, so rewritten history and force pushes are handled by content alone.
 set -euo pipefail
 
 BASE=${BASE_SHA:-${PR_BASE_SHA:-${PUSH_BEFORE_SHA:-}}}
-EMPTY_TREE=$(git hash-object -t tree /dev/null)
+EVENT_NAME=${EVENT_NAME:-${GITHUB_EVENT_NAME:-}}
+REF_NAME=${REF_NAME:-${GITHUB_REF_NAME:-}}
+DEFAULT_BRANCH=${DEFAULT_BRANCH:-master}
 
-if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-  BASE=$EMPTY_TREE
+if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+  base_tree=$(git rev-parse "$BASE^{tree}")
+elif [[ "$EVENT_NAME" != "workflow_dispatch" && -n "$REF_NAME" && "$REF_NAME" != "$DEFAULT_BRANCH" ]] &&
+  base_tree=$(git rev-parse --verify "origin/$DEFAULT_BRANCH^{tree}" 2>/dev/null); then
+  : # new/unknown base on a non-default branch: diff content against default branch
+else
+  base_tree=$(git hash-object -t tree /dev/null)
 fi
 
 changed=$(mktemp)
 trap 'rm -f "$changed"' EXIT
-if ! git diff -z --name-only --no-renames "$BASE" HEAD > "$changed"; then
-  echo "changed-suites: git diff $BASE..HEAD failed" >&2
+if ! git diff -z --name-only --no-renames "$base_tree" HEAD > "$changed"; then
+  echo "changed-suites: git diff $base_tree..HEAD failed" >&2
   exit 1
 fi
 
