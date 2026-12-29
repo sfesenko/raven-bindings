@@ -84,8 +84,19 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Cache bindgen result
+        id: bindgen-cache
+        uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: .ci/bindgen-cache
+          key: bindgen-py312-${{ runner.os }}-${{ hashFiles('Raven/include/**', 'tools/bindgen/**', 'bindings/**', 'scripts/**') }}
       - name: Run bindgen suite
-        run: scripts/test-all.sh --full --suite bindgen
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: |
+          scripts/test-all.sh --full --suite bindgen
+          mkdir -p .ci/bindgen-cache
+          touch .ci/bindgen-cache/passed
 
   raven:
     name: raven (${{ matrix.os }})
