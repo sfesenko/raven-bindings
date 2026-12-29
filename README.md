@@ -1,3 +1,5 @@
+[![CI](https://github.com/sfesenko/raven-bindings/actions/workflows/ci.yml/badge.svg)](https://github.com/sfesenko/raven-bindings/actions/workflows/ci.yml)
+
 # Raven GUI bindings
 
 Bindings and samples for [Raven](https://github.com/oscar-soirey/Raven).
