@@ -1,7 +1,7 @@
 ; The same regression tests, against the static implementation. The static
 ; library needs Raven installed and found by pkg-config, so the test is only
-; enabled when RAVEN_STATIC_TESTS is set (the sample's build.sh --static --test
-; does it); a tree without Raven still builds.
+; enabled when RAVEN_STATIC_TESTS is set (scripts/samples.sh ocaml
+; widget_factory --static --test does it); a tree without Raven still builds.
 
 (rule
  (targets test_raven.ml)

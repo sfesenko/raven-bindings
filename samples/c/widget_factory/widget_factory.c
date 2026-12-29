@@ -5,7 +5,7 @@
  * OCaml and F# samples, but calls Raven's C API directly: there is no binding
  * layer between this program and the library.
  *
- *   ./build.sh
+ *   scripts/samples.sh c widget_factory
  *   ./widget_factory --test
  *   ./widget_factory --bench
  */

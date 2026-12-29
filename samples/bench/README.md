@@ -10,7 +10,7 @@ code.
 Local run with the current Raven checkout:
 
 ```sh
-samples/bench/report.sh --build-raven --iterations 9
+scripts/samples.sh bench report --build-raven --iterations 9
 ```
 
 That builds Raven into `.ci`, rebuilds the samples, validates every variant and
@@ -18,12 +18,11 @@ checksum, and regenerates `results.md` and `results_spread.md`. To use existing
 builds instead, omit `--build-raven`; to only collect data, run:
 
 ```sh
-cd samples/bench
-./run_all.sh --build --iterations 9
-python3 aggregate.py
+scripts/samples.sh bench run --build --iterations 9
+python3 samples/bench/aggregate.py
 ```
 
-`run_all.sh` records `results.csv` and `environment.txt`; each `results.csv`
+`scripts/samples.sh bench run` records `results.csv` and `environment.txt`; each `results.csv`
 row includes `binary_bytes` and `binary_stripped_bytes`, the raw and stripped
 sizes of the artifact being run. `aggregate.py` writes `results.md` (medians,
 including `Binary (MB)`, `Binary stripped (MB)` and the C-baseline comparison)
@@ -43,7 +42,7 @@ tracking. The checked-in report is the stable-machine run; the workflow shows th
 same-run C-baseline ratios and catches benchmark breakage.
 
 Each implementation has a `--bench` mode that runs the same fixed sequence and
-prints one JSON line (`bench: {...}`). `run_all.sh` invokes it under
+prints one JSON line (`bench: {...}`). `scripts/samples.sh bench run` invokes it under
 `/usr/bin/time` and records elapsed time, peak RSS and the JSON. Every benchmark
 runs on Raven's null/headless backend, so the numbers are API-to-frame
 measurements, not GPU or input-to-photon measurements.

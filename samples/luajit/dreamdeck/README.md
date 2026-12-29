@@ -7,14 +7,13 @@ Everything on screen is drawn by Raven and the actions are scripted in Lua.
 ## Run
 
 ```sh
-cd samples/luajit/dreamdeck
-./run.sh            # open the window
-./run.sh --test     # headless checks
+scripts/samples.sh luajit dreamdeck            # open the window
+scripts/samples.sh luajit dreamdeck --test     # headless checks
 ```
 
-`run.sh` uses `RAVEN_DIR` (default: the sibling `Raven` checkout) and
-`RAVEN_LIBRARY` (default: `Raven/build-shared/libraven.so`). LuaJIT loads the
-shared library through its FFI; there is no static mode.
+Run from the repository root. The runner uses `RAVEN_DIR` (default: the sibling
+`Raven` checkout) and `RAVEN_LIBRARY` (default: `Raven/build-shared/libraven.so`).
+LuaJIT loads the shared library through its FFI; there is no static mode.
 
 ## What to try
 

@@ -3,19 +3,23 @@
 A small MVU application built on `Raven.FSharp.Elmish`.
 
 ```sh
-./run.sh                    # open the window (shared library, JIT)
-./run.sh --test             # headless test
-./run.sh --static           # native AOT binary with Raven linked in
-./run.sh --static --test    # static headless test
+scripts/samples.sh fsharp counter_elmish                  # open the window (shared library, JIT)
+scripts/samples.sh fsharp counter_elmish --test           # headless test
+scripts/samples.sh fsharp counter_elmish --static         # native AOT binary with Raven linked in
+scripts/samples.sh fsharp counter_elmish --static --test  # static headless test
 ```
 
+Run from the repository root.
+
 `ui.xml` has the `count` label, the `increment` button and the `volume` slider.
-`Ui.fs` is generated from it; `run.sh` checks that the generated file is
+`Ui.fs` is generated from it; the runner checks that the generated file is
 current before building:
 
 ```sh
-dotnet run --project ../../../bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
-  --input ui.xml --output Ui.fs --namespace CounterElmish --check
+dotnet run --project bindings/fsharp/tools/XmlGen/XmlGen.fsproj -- \
+  --input samples/fsharp/counter_elmish/ui.xml \
+  --output samples/fsharp/counter_elmish/Ui.fs \
+  --namespace CounterElmish --check
 ```
 
 `Program.fs` defines the Elmish pieces: `Model` holds the count, slider value
@@ -32,8 +36,5 @@ message, a background command is applied on the UI thread, and a text binding
 does not steal focus.
 
 The binding’s own tests are in
-[`bindings/fsharp-elmish/tests`](../../../bindings/fsharp-elmish/tests):
-
-```sh
-../../../bindings/fsharp-elmish/tests/run.sh
-```
+[`bindings/fsharp-elmish/tests`](../../../bindings/fsharp-elmish/tests) and run
+with `scripts/test-all.sh --suite fsharp`.

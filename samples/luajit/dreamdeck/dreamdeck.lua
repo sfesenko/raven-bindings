@@ -1,7 +1,7 @@
 -- Dreamdeck: a mock multi-agent workspace in Raven, driven from LuaJIT.
 --
---   ./run.sh              open the window
---   ./run.sh --test       headless checks (selftest.lua)
+--   scripts/samples.sh luajit dreamdeck              open the window
+--   scripts/samples.sh luajit dreamdeck --test       headless checks (selftest.lua)
 --
 -- The interface is described in ui.xml; this file finds its named widgets and
 -- gives them their behavior. Both halves use the same public API: XML builds

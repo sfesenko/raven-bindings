@@ -8,13 +8,13 @@ independent of the GUI, so `selftest.lua` runs headless.
 ## Run
 
 ```sh
-./run.sh            # open the Lua version
-./run.sh --fennel   # open the Fennel version (calc.fnl)
-./run.sh --test     # headless arithmetic checks and Fennel compile check
+scripts/samples.sh luajit calc            # open the Lua version
+scripts/samples.sh luajit calc --fennel   # open the Fennel version (calc.fnl)
+scripts/samples.sh luajit calc --test     # headless arithmetic checks and Fennel compile check
 ```
 
-`run.sh` uses `RAVEN_DIR` (default: the sibling `Raven` submodule) and
-`RAVEN_LIBRARY` (default: `Raven/build-shared/libraven.so`).
+Run from the repository root. The runner uses `RAVEN_DIR` (default: the sibling
+`Raven` submodule) and `RAVEN_LIBRARY` (default: `Raven/build-shared/libraven.so`).
 
 `calc.fnl` is a Fennel version; it requires the `fennel` executable at run
 time.

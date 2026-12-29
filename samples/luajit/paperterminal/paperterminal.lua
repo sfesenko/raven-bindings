@@ -1,7 +1,7 @@
 -- Paperterminal: a DreamCoder-style desktop mockup in Raven, driven from LuaJIT.
 --
---   ./run.sh              open the window
---   ./run.sh --test       headless checks (selftest.lua)
+--   scripts/samples.sh luajit paperterminal              open the window
+--   scripts/samples.sh luajit paperterminal --test       headless checks (selftest.lua)
 --
 -- ui.xml describes the desktop, the three framed windows and the taskbar.
 -- This file paints the procedurally drawn parts and wires up scripted behavior.

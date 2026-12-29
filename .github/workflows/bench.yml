@@ -66,7 +66,7 @@ jobs:
         # Do not summarize or upload a stale report if the run fails early.
         run: rm -f samples/bench/results.csv samples/bench/results.md samples/bench/results_spread.md samples/bench/environment.txt
       - name: Build Raven and run report
-        run: ./samples/bench/report.sh --build-raven --iterations "$BENCH_ITERATIONS"
+        run: scripts/samples.sh bench report --build-raven --iterations "$BENCH_ITERATIONS"
       - name: Write job summary
         if: always()
         run: |

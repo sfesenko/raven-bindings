@@ -5,14 +5,13 @@ A widget factory using `ui.xml`, with pages 1–3 plus the docking page.
 ## Run
 
 ```sh
-cd samples/luajit/widget_factory
-./run.sh --test     # headless test
-./run.sh            # open the window
+scripts/samples.sh luajit widget_factory --test     # headless test
+scripts/samples.sh luajit widget_factory            # open the window
 ```
 
-`run.sh` uses `RAVEN_DIR` (default: the sibling `Raven` checkout) and
-`RAVEN_LIBRARY` (default: `Raven/build-shared/libraven.so`). LuaJIT’s FFI loads
-the shared library; there is no static mode.
+Run from the repository root. The runner uses `RAVEN_DIR` (default: the sibling
+`Raven` checkout) and `RAVEN_LIBRARY` (default: `Raven/build-shared/libraven.so`).
+LuaJIT’s FFI loads the shared library; there is no static mode.
 
 ## What it does
 

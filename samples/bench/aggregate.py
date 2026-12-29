@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Aggregate benchmark runs into Markdown reports.
 
-The CSV is written by run_all.sh; validation here makes the report fail loudly
-instead of publishing a partial or inconsistent run. `--check` validates without
-rewriting the reports, which is what the local and CI wrappers use first.
+The CSV is written by scripts/samples.sh bench run; validation here makes the
+report fail loudly instead of publishing a partial or inconsistent run.
+`--check` validates without rewriting the reports.
 """
 
 import argparse

@@ -9,13 +9,13 @@ taskbar. It is an interface mockup, not an agent.
 ## Run
 
 ```bash
-cd samples/luajit/paperterminal
-./run.sh           # open the window
-./run.sh --test    # headless checks
+scripts/samples.sh luajit paperterminal           # open the window
+scripts/samples.sh luajit paperterminal --test    # headless checks
 ```
 
-`run.sh` uses `../../../Raven/build-shared/libraven.so`; set `RAVEN_DIR` or
-`RAVEN_LIBRARY` to override. The window opens at 1440×810 (minimum 1100×640).
+Run from the repository root. The runner uses
+`Raven/build-shared/libraven.so`; set `RAVEN_DIR` or `RAVEN_LIBRARY` to
+override. The window opens at 1440×810 (minimum 1100×640).
 
 ## What's in it
 
@@ -35,7 +35,6 @@ cd samples/luajit/paperterminal
 ui.xml            desktop Canvas, three frames, taskbar, static content
 paperterminal.lua palette, desktop/titlebar/taskbar paint, scripted behavior
 selftest.lua      headless checks
-run.sh            runner
 docs/desktop.svg  layout sketch
 ```
 

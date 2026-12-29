@@ -4,8 +4,7 @@
 #   scripts/ci/check-opam-locks.sh
 #
 # Expects an opam switch with the compiler version recorded in the lock files
-# and the dependencies already installed by scripts/ci/install-opam-deps.sh.
-# This script does not install or upgrade packages.
+# and the dependencies already installed. Does not install packages.
 set -euo pipefail
 shopt -s nullglob
 

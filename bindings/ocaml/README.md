@@ -515,12 +515,9 @@ PKG_CONFIG_PATH=/path/to/raven/lib/pkgconfig RAVEN_STATIC_TESTS=1 dune runtest
 The samples in `samples/ocaml` run against both implementations:
 
 ```sh
-cd samples/ocaml/widget_factory
-./build.sh --test             # dynamic
-./build.sh --static --test    # static, including the direct-stub pilot test
-
-cd samples/ocaml/custom_widget
-./build.sh --test             # custom measure/paint and typed events
+scripts/samples.sh ocaml widget_factory --test
+scripts/samples.sh ocaml widget_factory --static --test
+scripts/samples.sh ocaml custom_widget --test
 ```
 
 The tests cover nullable texts, options, enums, creator results, `Widget.find`,

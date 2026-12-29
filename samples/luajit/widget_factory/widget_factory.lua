@@ -1,7 +1,7 @@
 -- A GTK-style widget factory for Raven, in LuaJIT.
 --
---   ./run.sh              shared libraven.so
---   ./run.sh --test       headless test
+--   scripts/samples.sh luajit widget_factory              shared libraven.so
+--   scripts/samples.sh luajit widget_factory --test       headless test
 --
 -- The library comes from RAVEN_LIBRARY, the layout from the folder of this
 -- script.

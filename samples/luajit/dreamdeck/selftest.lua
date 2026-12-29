@@ -1,6 +1,6 @@
 -- Headless checks for the dreamdeck sample.
 --
---   ./run.sh --test
+--   scripts/samples.sh luajit dreamdeck --test
 --
 -- The sample is loaded as a module so the checks can walk its widget tree and
 -- fire its actions without opening a window or starting a GPU.

@@ -14,11 +14,12 @@ The two executables add either the dynamic implementation or
 ## Run
 
 ```sh
-cd samples/ocaml/widget_factory
-./build.sh --test     # binding regression tests, then dynamic headless test
-./build.sh            # dynamic, open the window
-./build.sh --static --test
+scripts/samples.sh ocaml widget_factory --test     # binding regression tests, then dynamic headless test
+scripts/samples.sh ocaml widget_factory            # dynamic, open the window
+scripts/samples.sh ocaml widget_factory --static --test
 ```
+
+Run from the repository root.
 
 `--test` runs the binding’s regression tests (nullable texts, enums,
 `Widget.find`, action subscriptions across a GC, timer and error-callback
@@ -29,5 +30,6 @@ static-only direct string stubs through `Raven.Raw`.
 `compare.ml` is a micro-benchmark of the typed and raw layers:
 
 ```sh
+cd samples/ocaml/widget_factory
 RAVEN_LIBRARY=/path/to/libraven.so dune exec --root . ./compare.exe
 ```

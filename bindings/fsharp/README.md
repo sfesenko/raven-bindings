@@ -178,10 +178,7 @@ CI assembles `Raven.FSharp.nupkg` with native libraries and attaches it as the `
 ## Tests
 
 ```sh
-bindings/fsharp/tests/run.sh
-bindings/fsharp/tests/run.sh --static --test
-bindings/fsharp-elmish/tests/run.sh
-bindings/fsharp/tools/XmlGen/check.sh
+scripts/test-all.sh --suite fsharp
 scripts/test-all.sh --full --suite fsharp
 ```
 

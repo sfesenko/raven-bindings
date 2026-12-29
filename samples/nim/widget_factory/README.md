@@ -16,13 +16,12 @@ Every page uses splitters; controls update the status line and raise a toast.
 ## Build and run
 
 ```sh
-cd samples/nim/widget_factory
-./build.sh              # shared app, linked against libraven.so
-./build.sh --run        # build and start it
-./build.sh --test       # build and run the headless test
-./build.sh --static     # static app with libraven.a
-./build.sh --debug      # debug build (release by default)
+scripts/samples.sh nim widget_factory              # shared app, linked against libraven.so
+scripts/samples.sh nim widget_factory --run        # build and start it
+scripts/samples.sh nim widget_factory --test       # build and run the headless test
+scripts/samples.sh nim widget_factory --static     # static app with libraven.a
+scripts/samples.sh nim widget_factory --debug      # debug build (release by default)
 ```
 
-`build.sh` uses the sibling `Raven` checkout and its `build-shared/` (shared)
+Run from the repository root. The runner uses the sibling `Raven` checkout and its `build-shared/` (shared)
 or `build/` (static) folder. Override with `RAVEN_DIR` / `RAVEN_LIB_DIR`.
