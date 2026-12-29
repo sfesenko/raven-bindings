@@ -32,7 +32,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Install system dependencies
+        timeout-minutes: 10
         run: |
+          echo 'APT::Install-Recommends "false";' | sudo tee /etc/apt/apt.conf.d/99ci-no-recommends >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
@@ -56,6 +58,7 @@ jobs:
           check-latest: false
           skip-lts-prepass: true
       - uses: ocaml/setup-ocaml@v3
+        timeout-minutes: 10
         with:
           ocaml-compiler: '5.4.0'
           opam-local-packages: bindings/ocaml/*.opam

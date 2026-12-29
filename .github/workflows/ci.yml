@@ -146,7 +146,9 @@ jobs:
           key: ${{ steps.cache-key.outputs.key }}
       - name: Install build dependencies
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        timeout-minutes: 10
         run: |
+          echo 'APT::Install-Recommends "false";' | sudo tee /etc/apt/apt.conf.d/99ci-no-recommends >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
@@ -239,7 +241,9 @@ jobs:
           path: .ci
       - name: Install F# dependencies
         if: runner.os == 'Linux'
+        timeout-minutes: 10
         run: |
+          echo 'APT::Install-Recommends "false";' | sudo tee /etc/apt/apt.conf.d/99ci-no-recommends >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang \
@@ -283,7 +287,9 @@ jobs:
           skip-lts-prepass: true
       - name: Install F# smoke test dependencies
         if: contains(fromJSON(needs.changes.outputs.ci_oses), 'ubuntu-24.04')
+        timeout-minutes: 10
         run: |
+          echo 'APT::Install-Recommends "false";' | sudo tee /etc/apt/apt.conf.d/99ci-no-recommends >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang \
@@ -327,7 +333,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.ocaml_matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 10
     env:
       OCAML_VERSION: '5.2.1'
     steps:
@@ -357,7 +363,9 @@ jobs:
           path: .ci
       - name: Install OCaml dependencies
         if: runner.os == 'Linux'
+        timeout-minutes: 10
         run: |
+          echo 'APT::Install-Recommends "false";' | sudo tee /etc/apt/apt.conf.d/99ci-no-recommends >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
@@ -396,6 +404,7 @@ jobs:
             _opam
           key: opam-v3-${{ matrix.os }}-${{ runner.arch }}-${{ env.IMAGE_VERSION }}-ocaml-${{ env.OCAML_VERSION }}-${{ hashFiles('bindings/ocaml/*.opam.locked') }}
       - uses: ocaml/setup-ocaml@v3
+        timeout-minutes: 10
         with:
           ocaml-compiler: ${{ env.OCAML_VERSION }}
           windows-environment: msys2
@@ -466,7 +475,9 @@ jobs:
           path: .ci
       - name: Install LuaJIT dependencies
         if: runner.os == 'Linux'
+        timeout-minutes: 10
         run: |
+          echo 'APT::Install-Recommends "false";' | sudo tee /etc/apt/apt.conf.d/99ci-no-recommends >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
@@ -552,7 +563,9 @@ jobs:
           echo "CC=gcc" >> "$GITHUB_ENV"
       - name: Install C dependencies
         if: runner.os == 'Linux'
+        timeout-minutes: 10
         run: |
+          echo 'APT::Install-Recommends "false";' | sudo tee /etc/apt/apt.conf.d/99ci-no-recommends >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
